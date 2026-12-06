@@ -36,6 +36,7 @@ async function main(){
   const source=Number(process.env.RELEASE_SOURCE_SEQUENCE);
   const expectedBase=process.env.RELEASE_BASE_SHA;
   const runId=process.env.GITHUB_RUN_ID||String(Date.now());
+  const runAttempt=process.env.GITHUB_RUN_ATTEMPT||'1';
   if(!['alpha','beta','stable'].includes(channel)||!Number.isInteger(source)||source<0||!/^([a-f0-9]{40})$/.test(expectedBase||''))throw Error('RELEASE_CONTEXT_INVALID');
   const latestPath=join(site,channel+'.json');
   const envelope=JSON.parse(await readFile(latestPath,'utf8'));
@@ -61,7 +62,7 @@ async function main(){
   }
   const nextTree=await gh(token,'/repos/'+repository+'/git/trees',{method:'POST',body:{base_tree:commit.tree.sha,tree}});
   const nextCommit=await gh(token,'/repos/'+repository+'/git/commits',{method:'POST',body:{message:'release: '+channel+' '+manifest.version+' (sequence '+manifest.sequence+')',tree:nextTree.sha,parents:[expectedBase]}});
-  const branch='automation/release-'+channel+'-'+manifest.sequence+'-'+runId;
+  const branch='automation/release-'+channel+'-'+manifest.sequence+'-'+runId+'-'+runAttempt;
   await gh(token,'/repos/'+repository+'/git/refs',{method:'POST',body:{ref:'refs/heads/'+branch,sha:nextCommit.sha}});
   const pr=await gh(token,'/repos/'+repository+'/pulls',{method:'POST',body:{
     title:'Release '+channel+' '+manifest.version+' · sequence '+manifest.sequence,
