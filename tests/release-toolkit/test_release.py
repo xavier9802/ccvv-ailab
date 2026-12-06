@@ -32,9 +32,9 @@ class ReleaseTests(unittest.TestCase):
   p=self.envelope(m,name);return stage(SimpleNamespace(policy=self.p,public_key=self.pub,envelope=p,source=m['fromSequence'],highest=m['fromSequence'] if highest is None else highest,site=self.site))
  def test_roundtrip_cli(self):
   raw=self.d/'release.json';ap=self.d/'review.json';signed=self.d/'signed.json'
-  self.cli('prepare','--candidate',self.b,'--sequence',2,'--notes',self.notes,'--output',raw)
+  self.cli('prepare','--candidate',self.b,'--sequence',2,'--notes',self.notes,'--rollback-compatible','--output',raw)
   self.cli('review-template','--candidate',self.b,'--manifest',raw,'--report',self.report,'--output',ap)
-  r=json.loads(ap.read_text());self.assertTrue(all(v=='NOT_RUN' for v in r['checks'].values()));r['reviewer']='TEST ONLY';r['checks']={k:'PASS' for k in r['checks']};ap.write_bytes(encode(r))
+  r=json.loads(ap.read_text());self.assertTrue(all(v=='NOT_RUN' for v in r['checks'].values()));r['reviewer']='TEST ONLY';r['approvalSource']='https://github.com/xavier9802/ccvv-ailab/actions/runs/12345';r['checks']={k:'PASS' for k in r['checks']};r['waivers']={};ap.write_bytes(encode(r))
   args=['--candidate',self.b,'--manifest',raw,'--approval',ap,'--report',self.report,'--private-key',self.priv,'--public-key',self.pub,'--output',signed]
   self.cli('sign',*args);self.cli('verify','--envelope',signed,'--public-key',self.pub);self.cli('stage','--envelope',signed,'--public-key',self.pub,'--site',self.site)
   self.assertEqual((self.site/'stable.json').read_bytes(),signed.read_bytes());self.assertEqual((self.site/'stable/from-1.json').read_bytes(),signed.read_bytes());self.assertEqual(len(list(self.site.glob('releases/stable/2/*.json'))),1)
