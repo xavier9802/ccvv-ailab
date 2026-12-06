@@ -32,7 +32,7 @@ test('release API dispatches a valid administrator request through a GitHub App'
   calls.push({url,options});
   if(url.endsWith('/healthz'))return new Response(JSON.stringify({status:'ok'}),{status:200});
   if(url.endsWith('/v1/public-key'))return new Response(JSON.stringify({keyId:'ccvv-release-1',publicKey:'-----BEGIN PUBLIC KEY-----\\ntest\\n-----END PUBLIC KEY-----'}),{status:200});
-  if(url.endsWith('/access_tokens'))return new Response(JSON.stringify({token:'ghs_test'}),{status:201});
+  if(url.endsWith('/access_tokens'))return new Response(JSON.stringify({token:'ghs_test',permissions:{actions:'write',contents:'read'}}),{status:201});
   if(url.endsWith('/dispatches'))return new Response(null,{status:204});
   throw Error('unexpected endpoint');
  };
@@ -51,7 +51,7 @@ test('release API dispatches a valid administrator request through a GitHub App'
 
 test('release API rejects a request without rollback attestation',async()=>{
  const response=await releaseHandler(request('POST',{
-  version:'0.4.0-alpha.3',channel:'stable',sourceSequence:3,
+  version:'0.4.0-alpha.3',channel:'stable',releaseStage:'alpha',sourceSequence:3,
   notes:'Add automated release center and signer.',worker:true,rollbackCompatible:false
  }),store,env,async()=>{throw Error('must not call GitHub');});
  assert.equal(response.status,400);
