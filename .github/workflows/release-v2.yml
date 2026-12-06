@@ -322,7 +322,7 @@ jobs:
               if 'databaseMigration' in a['checks']: keys.append('databaseMigration')
               for key in keys:
                   a['checks'][key]='WAIVED'
-                  a['waivers'][key]='Nightly / Alpha release explicitly authorized by the protected release environment; this check was not run and is not claimed as PASS.'
+                  a['waivers'][key]='Alpha release stage explicitly authorized by the protected release environment; this check was not run and is not claimed as PASS.'
           elif any(v!='PASS' for v in a['checks'].values()):
               raise SystemExit('Beta/Stable requires every release gate to be PASS; NOT_RUN and WAIVED are blocked.')
           p.write_text(json.dumps(a,indent=2)+'\n')
