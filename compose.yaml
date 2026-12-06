@@ -189,8 +189,10 @@ services:
       RELEASE_SIGNER_AUDIENCE: ccvv-ailab-release-signer
       RELEASE_SIGNER_CHANNELS: nightly,beta,stable
       RELEASE_SIGNER_RELEASE_TOOLKIT_PATH: /app/infra/release-toolkit/release.py
+      RELEASE_SIGNER_REPLAY_DIR: /var/lib/release-signer/replay
     volumes:
       - ./runtime/release-signer:/run/release-signer:ro
+      - ./runtime/release-signer-state:/var/lib/release-signer
     networks: [ingress]
     user: '10001:10001'
     read_only: true
