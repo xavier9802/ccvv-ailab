@@ -13,7 +13,7 @@ test('GitHub App helper requests a narrowly scoped installation token',async()=>
   await writeFile(file,pair.privateKey.export({format:'pem',type:'pkcs8'}),{mode:0o600});
   const env={NP_RELEASE_GITHUB_APP_ID:'12345',NP_RELEASE_GITHUB_INSTALLATION_ID:'67890',NP_RELEASE_GITHUB_PRIVATE_KEY_FILE:file};
   let seen;
-  const fake=async(url,options)=>{seen={url,options};return new Response(JSON.stringify({token:'ghs_test'}),{status:201,headers:{'content-type':'application/json'}});};
+  const fake=async(url,options)=>{seen={url,options};return new Response(JSON.stringify({token:'ghs_test',permissions:{contents:'write',pull_requests:'write'}}),{status:201,headers:{'content-type':'application/json'}});};
   const token=await createInstallationToken('xavier9802/ccvv-ailab-releases',{contents:'write',pull_requests:'write'},env,fake);
   assert.equal(token,'ghs_test');
   assert.match(seen.url,/app\/installations\/67890\/access_tokens$/);
