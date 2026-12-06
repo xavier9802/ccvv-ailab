@@ -69,7 +69,7 @@ test('release API dispatches a valid administrator build request through a GitHu
 });
 
 test('release API reports ready when the GitHub App and trusted offline public key are configured',async()=>{
- const fake=async(url)=>{
+ const fake=async(url,options)=>{
   if(url.endsWith('/access_tokens'))return appTokenResponse(options);
   if(url.includes('/actions/workflows/release-v2.yml/runs'))return new Response(JSON.stringify({workflow_runs:[{id:7,run_number:2,status:'completed',conclusion:'success',created_at:'2026-12-06T10:00:00Z',updated_at:'2026-12-06T10:01:00Z',html_url:'https://github.com/xavier9802/ccvv-ailab/actions/runs/7',head_sha:'a'.repeat(40),actor:{login:'release-owner'}}]}),{status:200});
   if(url.includes('/actions/workflows/publish-signed-release.yml/runs'))return new Response(JSON.stringify({workflow_runs:[]}),{status:200});
