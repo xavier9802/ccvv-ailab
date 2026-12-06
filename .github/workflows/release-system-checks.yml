@@ -48,8 +48,10 @@ jobs:
           corepack prepare pnpm@10.11.0 --activate
           pnpm install --frozen-lockfile
           python -m pip install -r requirements-dev.txt
-      - name: Validate host installer syntax
-        run: bash -n scripts/install-release-system.sh
+      - name: Validate workflow YAML and host installer syntax
+        run: |
+          ruby -e 'require "yaml"; ARGV.each { |f| YAML.load_file(f, aliases: true) }' .github/workflows/release-v2.yml .github/workflows/release-system-checks.yml
+          bash -n scripts/install-release-system.sh
       - name: TypeScript and production build
         run: pnpm typecheck && pnpm build
       - name: Unit, worker and schema regression tests
