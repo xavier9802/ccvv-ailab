@@ -9,7 +9,8 @@ const date=(v:string)=>new Date(v).toLocaleString('zh-CN',{hour12:false});
 export default function ReleaseCenterPanel(){
  const [state,setState]=useState<State|null>(null);
  const [version,setVersion]=useState('0.4.0-alpha.3');
- const [channel,setChannel]=useState('nightly');
+ const [channel,setChannel]=useState('stable');
+ const [releaseStage,setReleaseStage]=useState('alpha');
  const [sourceSequence,setSourceSequence]=useState('3');
  const [notes,setNotes]=useState('应用管理入口与永久删除能力完善；发行中心自动化升级。');
  const [worker,setWorker]=useState(true);
@@ -30,7 +31,7 @@ export default function ReleaseCenterPanel(){
  async function submit(e:FormEvent){
   e.preventDefault();setBusy(true);setError('');setNotice('');
   try{
-   const r=await fetch('/api/releases',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({version,channel,sourceSequence:Number(sourceSequence),notes,worker,rollbackCompatible})});
+   const r=await fetch('/api/releases',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({version,channel,releaseStage,sourceSequence:Number(sourceSequence),notes,worker,rollbackCompatible})});
    const j=await r.json();if(!r.ok)throw Error(j.error||'RELEASE_DISPATCH_FAILED');
    setNotice('发行任务已提交。GitHub Actions 将执行构建、审批、签名和发行清单发布。');
    await load();
@@ -48,7 +49,8 @@ export default function ReleaseCenterPanel(){
    <form onSubmit={submit}>
     <div className="grid">
      <label>目标版本<input required value={version} onChange={e=>setVersion(e.target.value)} placeholder="例如 0.4.0-alpha.3"/></label>
-     <label>发行通道<select value={channel} onChange={e=>setChannel(e.target.value)}><option value="nightly">Nightly / Alpha 内测</option><option value="beta">Beta 公测</option><option value="stable">Stable 正式</option></select><small>通道决定更新源地址，不强制改变版本号格式。</small></label>
+     <label>更新通道<select value={channel} onChange={e=>setChannel(e.target.value)}><option value="stable">Stable 更新源</option><option value="beta">Beta 更新源</option><option value="nightly">Nightly 更新源</option></select><small>决定客户端从哪个更新源获取版本。现有安装默认使用 stable。</small></label>
+     <label>发行阶段<select value={releaseStage} onChange={e=>setReleaseStage(e.target.value)}><option value="alpha">Alpha 内测</option><option value="beta">Beta 公测</option><option value="stable">Stable 正式</option></select><small>决定发行审核门槛；Alpha 可记录明确的 WAIVED 项，不会伪装为 PASS。</small></label>
      <label>适用来源序号<input required type="number" min="0" max="2147483647" value={sourceSequence} onChange={e=>setSourceSequence(e.target.value)}/><small>默认 3；用于生成 from-3.json 升级路径。</small></label>
      <label>构建组件<select value={worker?'core-worker':'core'} onChange={e=>setWorker(e.target.value==='core-worker')}><option value="core-worker">Core + Worker</option><option value="core">仅 Core</option></select></label>
     </div>
@@ -62,7 +64,7 @@ export default function ReleaseCenterPanel(){
    <div className="stepgrid">
     {['构建与测试','镜像摘要与 SBOM','环境审批','隔离签名','发行仓库 PR','在线源验证'].map((x,i)=><div key={x}><span>{i+1}</span>{x}</div>)}
    </div>
-   <p>Nightly / Alpha 通道允许明确记录未执行的验收项及豁免原因；Beta / Stable 不接受未通过或未执行的发行门禁。签名服务不会代替实测，也不会把 NOT_RUN 自动改成 PASS。</p>
+   <p>Alpha 发行阶段允许明确记录未执行的验收项及豁免原因；Beta / Stable 发行阶段不接受未通过或未执行的发行门禁。更新通道与发行阶段彼此独立。签名服务不会代替实测，也不会把 NOT_RUN 自动改成 PASS。</p>
   </div>
   <div className="panel section">
    <div className="sectionhead"><h2>最近发行任务</h2><span className="muted">最近 10 次</span></div>
