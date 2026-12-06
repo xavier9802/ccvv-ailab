@@ -67,6 +67,7 @@ def candidate(path):
 
 def prepare(a):
     c=policy(a.policy);b,_=candidate(a.candidate);now=int(time.time());require(1<=a.days<=30,'EXPIRY_DAYS')
+    require(a.rollback_compatible,'ROLLBACK_COMPATIBILITY_ATTESTATION_REQUIRED')
     m={'format':1,'product':'ccvv-ailab','version':b['version'],'sequence':a.sequence,'fromSequence':a.source,'channel':c['channel'],'issuedAt':now,'expiresAt':now+a.days*86400,'components':b['components'],'migrations':load(a.migrations) if a.migrations else [],'notes':read(a.notes,32768).decode('utf-8'),'rollbackCompatible':True}
     check_manifest(m,c,a.source,a.highest,now);write_new(a.output,encode(m));print('UNSIGNED candidate; review exact hashes before signing:',sha(encode(m)))
 
@@ -76,16 +77,30 @@ def review_template(a):
     checks={'stagingUpgrade','rollbackCompatibility','performance','pwa','security','imageLicenses','backupRestore'}
     if m['migrations']:checks.add('databaseMigration')
     if 'runtime' in m['components']:checks.add('runtimeCompatibility')
-    obj={'reviewer':'','candidateSha256':bh,'manifestSha256':sha(raw),'reportSha256':sha(read(a.report,64*1024*1024)),'checks':{k:'NOT_RUN' for k in sorted(checks)}}
+    obj={'reviewer':'','approvalSource':'','candidateSha256':bh,'manifestSha256':sha(raw),'reportSha256':sha(read(a.report,64*1024*1024)),'checks':{k:'NOT_RUN' for k in sorted(checks)},'waivers':{}}
     write_new(a.output,encode(obj));print('Review template only; actual human reviewer must fill evidence and results.')
 
 def approval(a,m,bh,raw):
-    r=load(a.approval);required={'reviewer','candidateSha256','manifestSha256','reportSha256','checks'};require(isinstance(r,dict) and set(r)==required,'APPROVAL_FIELDS')
+    r=load(a.approval)
+    legacy={'reviewer','candidateSha256','manifestSha256','reportSha256','checks'}
+    current=legacy|{'approvalSource','waivers'}
+    require(isinstance(r,dict) and set(r) in (legacy,current),'APPROVAL_FIELDS')
     require(isinstance(r['reviewer'],str) and r['reviewer'].strip() and r['candidateSha256']==bh and r['manifestSha256']==sha(raw) and r['reportSha256']==sha(read(a.report,64*1024*1024)),'APPROVAL_BINDING')
     checks={'stagingUpgrade','rollbackCompatibility','performance','pwa','security','imageLicenses','backupRestore'}
     if m['migrations']:checks.add('databaseMigration')
     if 'runtime' in m['components']:checks.add('runtimeCompatibility')
-    require(isinstance(r['checks'],dict) and set(r['checks'])==checks and all(v=='PASS' for v in r['checks'].values()),'APPROVAL_GATE')
+    require(isinstance(r['checks'],dict) and set(r['checks'])==checks,'APPROVAL_GATE')
+    require(r['checks'].get('rollbackCompatibility')=='PASS','ROLLBACK_COMPATIBILITY_ATTESTATION_REQUIRED')
+    if set(r)==legacy:
+        require(all(v=='PASS' for v in r['checks'].values()),'APPROVAL_GATE')
+        return
+    require(isinstance(r['approvalSource'],str) and re.fullmatch(r'https://github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/actions/runs/[0-9]+',r['approvalSource']),'APPROVAL_SOURCE')
+    require(isinstance(r['waivers'],dict),'APPROVAL_WAIVERS')
+    waived={k for k,v in r['checks'].items() if v=='WAIVED'}
+    require(all(v in ('PASS','WAIVED') for v in r['checks'].values()) and set(r['waivers'])==waived,'APPROVAL_GATE')
+    for key,reason in r['waivers'].items():
+        require(isinstance(reason,str) and len(reason.strip())>=20,'WAIVER_REASON_REQUIRED')
+    require(not waived or m['channel']=='alpha','WAIVER_CHANNEL_BLOCKED')
 
 def key_private(path):
     """Reject a signing key that is reachable by principals other than the operator.
@@ -162,7 +177,7 @@ def main():
         s=sub.add_parser(name);s.add_argument('--policy',required=True);s.add_argument('--source',type=int,required=True);s.add_argument('--highest',type=int,required=True)
         if name in ['prepare','sign','review-template']:s.add_argument('--candidate',required=True);s.add_argument('--output',required=True)
         if name=='prepare':
-            s.add_argument('--sequence',type=int,required=True);s.add_argument('--days',type=int,default=14);s.add_argument('--notes',required=True);s.add_argument('--migrations');s.set_defaults(func=prepare)
+            s.add_argument('--sequence',type=int,required=True);s.add_argument('--days',type=int,default=14);s.add_argument('--notes',required=True);s.add_argument('--migrations');s.add_argument('--rollback-compatible',action='store_true');s.set_defaults(func=prepare)
         elif name=='review-template':
             s.add_argument('--manifest',required=True);s.add_argument('--report',required=True);s.set_defaults(func=review_template)
         else:
