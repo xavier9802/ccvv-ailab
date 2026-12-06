@@ -48,6 +48,7 @@ async function main(){
   const files=[
     {path:channel+'.json',local:latestPath},
     {path:channel+'/from-'+source+'.json',local:join(site,channel,'from-'+source+'.json')},
+    {path:'releases/'+channel+'-index.json',local:join(site,'releases',channel+'-index.json')},
     {path:'releases/'+channel+'/'+manifest.sequence+'/'+digest+'.json',local:join(site,'releases',channel,String(manifest.sequence),digest+'.json')}
   ];
   const token=await appToken();
