@@ -100,7 +100,7 @@ def approval(a,m,bh,raw):
     require(all(v in ('PASS','WAIVED') for v in r['checks'].values()) and set(r['waivers'])==waived,'APPROVAL_GATE')
     for key,reason in r['waivers'].items():
         require(isinstance(reason,str) and len(reason.strip())>=20,'WAIVER_REASON_REQUIRED')
-    require(not waived or m['channel']=='alpha','WAIVER_CHANNEL_BLOCKED')
+    require(not waived or m['channel']=='nightly','WAIVER_CHANNEL_BLOCKED')
 
 def key_private(path):
     """Reject a signing key that is reachable by principals other than the operator.
