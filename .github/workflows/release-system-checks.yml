@@ -52,6 +52,8 @@ jobs:
         run: bash -n scripts/install-release-system.sh
       - name: TypeScript and production build
         run: pnpm typecheck && pnpm build
+      - name: Unit, worker and schema regression tests
+        run: pnpm test:local && pnpm test:worker && pnpm test:schema
       - name: Release signer and admin API tests
         run: pnpm test:release-system
       - name: Release toolkit tests
