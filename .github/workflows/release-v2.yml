@@ -11,8 +11,8 @@ on:
         description: Release channel
         required: true
         type: choice
-        options: [alpha, beta, stable]
-        default: alpha
+        options: [nightly, beta, stable]
+        default: nightly
       source_sequence:
         description: Installed source sequence for this upgrade path
         required: true
@@ -35,15 +35,48 @@ on:
 
 permissions: {}
 concurrency:
-  group: ccvv-release-${{ inputs.channel }}-${{ inputs.source_sequence }}
+  group: ccvv-release-${{ inputs.channel }}
   cancel-in-progress: false
 
 env:
-  SYFT_VERSION: v1.40.0
-  SYFT_SHA256: f551cd16da3a5456f5245bb8045b98594263a678a9d2a07b462a05be0357b795
+  SYFT_VERSION: v1.57.2
+  SYFT_SHA256: ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b
 
 jobs:
+  preflight:
+    if: github.event.repository.private && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    env:
+      RELEASE_VERSION: ${{ inputs.version }}
+      RELEASE_CHANNEL: ${{ inputs.channel }}
+      SOURCE_SEQUENCE: ${{ inputs.source_sequence }}
+      ROLLBACK_COMPATIBLE: ${{ inputs.rollback_compatible }}
+      RELEASE_SIGNER_URL: ${{ vars.RELEASE_SIGNER_URL }}
+      RELEASE_KEY_ID: ${{ vars.RELEASE_KEY_ID }}
+      RELEASE_APP_ID: ${{ secrets.RELEASE_APP_ID }}
+      RELEASE_APP_INSTALLATION_ID: ${{ secrets.RELEASE_APP_INSTALLATION_ID }}
+      RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+    steps:
+      - name: Validate release request and one-time integrations
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_VERSION" =~ ^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
+          [[ "$RELEASE_CHANNEL" == nightly || "$RELEASE_CHANNEL" == beta || "$RELEASE_CHANNEL" == stable ]]
+          [[ "$SOURCE_SEQUENCE" =~ ^[0-9]+$ ]]
+          (( SOURCE_SEQUENCE <= 2147483647 ))
+          test "$ROLLBACK_COMPATIBLE" = true
+          [[ "$RELEASE_SIGNER_URL" =~ ^https://[^/]+/_release-signer$ ]]
+          [[ "$RELEASE_KEY_ID" =~ ^[A-Za-z0-9_-]{1,64}$ ]]
+          [[ "$RELEASE_APP_ID" =~ ^[0-9]+$ ]]
+          [[ "$RELEASE_APP_INSTALLATION_ID" =~ ^[0-9]+$ ]]
+          test -n "$RELEASE_APP_PRIVATE_KEY"
+          echo "Release request and required integrations are configured."
+
   tests:
+    needs: preflight
     if: github.event.repository.private && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -211,11 +244,14 @@ jobs:
           paths=list((site/'releases'/channel).glob('*/*.json')) if (site/'releases'/channel).exists() else []
           feed=site/(channel+'.json')
           candidates=paths+([feed] if feed.exists() else [])
+          version=os.environ['RELEASE_VERSION']
           for path in candidates:
               try:
                   envelope=json.loads(path.read_text())
                   manifest=json.loads(base64.b64decode(envelope['payload'],validate=True))
                   if manifest.get('channel')==channel:
+                      if manifest.get('version')==version:
+                          raise SystemExit(f'Version already exists in {channel}: {version}')
                       highest=max(highest,int(manifest['sequence']))
               except Exception as exc:
                   raise SystemExit(f'Existing release history is invalid: {path}: {exc}')
@@ -255,7 +291,7 @@ jobs:
           - License inventory gate: PASS (see candidate evidence)
           - Rollback compatibility: explicit publisher attestation; no real rollback drill is implied.
 
-          Alpha releases may carry explicit WAIVED records for staging upgrade, performance, PWA, security review beyond dependency audit, container image license review, and backup/restore drills. These are not represented as PASS.
+          Nightly / Alpha releases may carry explicit WAIVED records for staging upgrade, performance, PWA, security review beyond dependency audit, container image license review, and backup/restore drills. These are not represented as PASS.
           """.format(repo=os.environ['GITHUB_REPOSITORY'],run=os.environ['GITHUB_RUN_ID'],sha=os.environ['GITHUB_SHA'],version=os.environ['RELEASE_VERSION'],channel=os.environ['RELEASE_CHANNEL']))
           PY
           python3 infra/release-toolkit/release.py review-template --policy release-output/policy.json --source "$SOURCE_SEQUENCE" --highest "$HIGHEST" --candidate release-output/candidate/candidate.json --manifest release-output/manifest.json --report release-output/report.md --output release-output/approval.json
@@ -267,13 +303,13 @@ jobs:
           a['reviewer']='GitHub protected environment: release-signing'
           a['approvalSource']=f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
           a['checks']['rollbackCompatibility']='PASS'
-          if os.environ['RELEASE_CHANNEL']=='alpha':
+          if os.environ['RELEASE_CHANNEL']=='nightly':
               keys=['stagingUpgrade','performance','pwa','security','imageLicenses','backupRestore']
               if 'runtimeCompatibility' in a['checks']: keys.append('runtimeCompatibility')
               if 'databaseMigration' in a['checks']: keys.append('databaseMigration')
               for key in keys:
                   a['checks'][key]='WAIVED'
-                  a['waivers'][key]='Alpha release explicitly authorized by the protected release environment; this check was not run and is not claimed as PASS.'
+                  a['waivers'][key]='Nightly / Alpha release explicitly authorized by the protected release environment; this check was not run and is not claimed as PASS.'
           elif any(v!='PASS' for v in a['checks'].values()):
               raise SystemExit('Beta/Stable requires every release gate to be PASS; NOT_RUN and WAIVED are blocked.')
           p.write_text(json.dumps(a,indent=2)+'\n')
@@ -358,6 +394,7 @@ jobs:
           RELEASE_CHANNEL: ${{ inputs.channel }}
           RELEASE_SOURCE_SEQUENCE: ${{ inputs.source_sequence }}
           GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
           RELEASE_AUTO_MERGE: 'true'
         run: node infra/release-toolkit/publish-release.mjs
       - name: Release summary
