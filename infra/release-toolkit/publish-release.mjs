@@ -1,5 +1,5 @@
 import {createSign,createHash} from 'node:crypto';
-import {readFile,appendFile} from 'node:fs/promises';
+import {readFile,appendFile,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 
 const API='https://api.github.com';
@@ -37,7 +37,7 @@ async function main(){
   const expectedBase=process.env.RELEASE_BASE_SHA;
   const runId=process.env.GITHUB_RUN_ID||String(Date.now());
   const runAttempt=process.env.GITHUB_RUN_ATTEMPT||'1';
-  if(!['alpha','beta','stable'].includes(channel)||!Number.isInteger(source)||source<0||!/^([a-f0-9]{40})$/.test(expectedBase||''))throw Error('RELEASE_CONTEXT_INVALID');
+  if(!['nightly','beta','stable'].includes(channel)||!Number.isInteger(source)||source<0||!/^([a-f0-9]{40})$/.test(expectedBase||''))throw Error('RELEASE_CONTEXT_INVALID');
   const latestPath=join(site,channel+'.json');
   const envelope=JSON.parse(await readFile(latestPath,'utf8'));
   const payload=Buffer.from(envelope.payload,'base64');
@@ -96,6 +96,12 @@ async function main(){
   process.stdout.write(JSON.stringify(result,null,2)+'\n');
   if(process.env.GITHUB_STEP_SUMMARY){
     await appendFile(process.env.GITHUB_STEP_SUMMARY,'\n## Release feed publication\n- PR: '+pr.html_url+'\n- Version: '+manifest.version+'\n- Channel: '+channel+'\n- Sequence: '+manifest.sequence+'\n- '+mergeNote+'\n');
+  }
+  const resultFile=process.env.RELEASE_RESULT_FILE||join(site,'..','publish-result.json');
+  await writeFile(resultFile,JSON.stringify(result,null,2)+'\n',{mode:0o600});
+  if(process.env.RELEASE_AUTO_MERGE==='true'&&!merged){
+    process.stderr.write('Release feed PR was created but not merged: '+pr.html_url+'\n');
+    process.exitCode=1;
   }
 }
 
