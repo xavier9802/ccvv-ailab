@@ -9,10 +9,11 @@ Release System V2.0 replaces the repeated offline handoff with an administrator-
 3. A protected `release-signing` GitHub Environment gates the signing job. The job obtains a short-lived GitHub OIDC token.
 4. The isolated Release Signer validates the JWT signature and exact repository/workflow/ref/environment claims, checks candidate commit/run provenance, and delegates manifest, evidence, approval, anti-replay and Update Agent compatibility checks to the existing Release Toolkit.
 5. The signer uses the existing Ed25519 private key and key ID. It does not publish artifacts and has no database or Docker socket.
-6. The workflow verifies the signed envelope with the Update Agent verifier, stages the latest channel feed, source-specific `from-<sequence>.json` route and immutable archive, then opens a release-feed PR. The PR is merged only after the protected signing environment has authorized the run and the release repository permits the configured GitHub App to merge.
-7. The admin console shows the recent Actions runs and their status.
+6. The workflow verifies the signed envelope with the Update Agent verifier, stages the latest channel feed, source-specific `from-<sequence>.json` route and immutable archive, generates a validated `release-index.json`, includes the public Ed25519 key, then opens a release-feed PR. The PR is merged only after the protected signing environment has authorized the run and the release repository permits the configured GitHub App to merge.
+7. After GitHub Pages deployment, the workflow compares the online latest feed, source route, immutable archive, release index and public key byte-for-byte with the verified local files.
+8. The admin console shows the live public channel state, recent release history and recent Actions runs.
 
-The signing key is not downloaded to CI, included in a GitHub secret, copied into the public release repository, or returned by the signer. The existing trusted key must be mounted read-only on the isolated signer host.
+The Ed25519 private signing key is not downloaded to CI, included in a GitHub secret, copied into the public release repository, or returned by the signer. Only the matching public key is published for browser-side verification. The private key must remain mounted read-only on the isolated signer host.
 
 ## Update channels and release maturity
 
@@ -131,6 +132,19 @@ Create the GitHub Actions environment named exactly `release-signing` in the sou
 
 The workflow's signing job cannot receive an OIDC token until the protected environment gate is satisfied.
 
+### Publish the public verification key once
+
+After the signer host and GitHub Actions variables/secrets are configured, run **Actions → Publish Release Verification Key → Run workflow** on `main`.
+
+This workflow:
+- retrieves only the public Ed25519 key from the isolated signer;
+- validates its key ID and Ed25519 type;
+- refuses to replace an existing key ID with different key material;
+- publishes the key through a narrowly scoped GitHub App PR;
+- verifies that GitHub Pages serves the exact same public key.
+
+This is not a release, does not consume a channel sequence, and never transfers the private signing key. It allows the public Release Center to verify the existing signed Stable feed without waiting for another software release.
+
 ### Release repository publishing
 
 In `xavier9802/ccvv-ailab-releases`:
@@ -140,7 +154,7 @@ In `xavier9802/ccvv-ailab-releases`:
 - Protect `main`.
 - Permit the installed release GitHub App to merge the generated release PR after the source repository's protected environment approval. If branch protection blocks the merge, the workflow fails and leaves the PR open rather than reporting a published release.
 
-The public repository contains only signed release envelopes, the static release-center page and documentation. It must never contain source code, private candidate artifacts, SBOMs from private build metadata, signing keys, GitHub tokens, backups or customer data.
+The public repository contains only signed release envelopes, the static release-center page, the generated discovery index, public Ed25519 keys and public documentation. It must never contain source code, private candidate artifacts, SBOMs from private build metadata, signing keys, GitHub tokens, backups or customer data.
 
 ## Normal release operation
 
@@ -163,6 +177,8 @@ The workflow automatically:
 - obtains protected environment approval;
 - signs through the isolated signer using GitHub OIDC;
 - verifies the signature and stages the correct source route and immutable history;
+- regenerates the release history index from digest-addressed archives and refuses inconsistent latest pointers or source routes;
+- publishes the public verification key and verifies the index/key bytes after Pages deployment;
 - opens and attempts to merge the release PR;
 - records the run URL and result in the admin console.
 
