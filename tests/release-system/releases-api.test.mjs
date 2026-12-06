@@ -1,0 +1,54 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {releaseHandler} from '../../apps/platform-web/lib/releases.mjs';
+import {initial,bootstrap,passwordHash,signSession} from '../../apps/platform-web/lib/catalog.mjs';
+
+const env={
+ NODE_ENV:'development',NP_STORAGE:'local',NP_ADMIN_NAME:'admin',
+ NP_ADMIN_PASSWORD_HASH:passwordHash('release test password 123'),
+ NP_SESSION_SECRET:'release-session-secret-'.repeat(3),
+ NP_PUBLIC_ORIGIN:'http://localhost:3000',
+ NP_RELEASE_GITHUB_APP_ID:'123',NP_RELEASE_GITHUB_INSTALLATION_ID:'456',
+ NP_RELEASE_GITHUB_PRIVATE_KEY_FILE:'/tmp/test-app.pem'
+};
+const cookie='np_session='+signSession(bootstrap(env),env.NP_SESSION_SECRET);
+const store={read:async()=>initial()};
+const request=(method,body)=>new Request('http://localhost:3000/api/releases',{
+ method,headers:{cookie,origin:'http://localhost:3000','content-type':'application/json'},
+ ...(body?{body:JSON.stringify(body)}:{})
+});
+
+test('release API dispatches a valid administrator request through a GitHub App',async()=>{
+ const calls=[];
+ const fake=async(url,options)=>{
+  calls.push({url,options});
+  if(url.endsWith('/access_tokens'))return new Response(JSON.stringify({token:'ghs_test'}),{status:201});
+  if(url.endsWith('/dispatches'))return new Response(null,{status:204});
+  throw Error('unexpected endpoint');
+ };
+ const response=await releaseHandler(request('POST',{
+  version:'0.4.0-alpha.3',channel:'stable',sourceSequence:3,
+  notes:'Add automated release center and signer.',worker:true,rollbackCompatible:true
+ }),store,env,fake);
+ assert.equal(response.status,200,await response.clone().text());
+ assert.equal(calls.length,2);
+ const dispatch=JSON.parse(calls[1].options.body);
+ assert.equal(dispatch.ref,'main');
+ assert.equal(dispatch.inputs.source_sequence,'3');
+ assert.equal(dispatch.inputs.rollback_compatible,'true');
+});
+
+test('release API rejects a request without rollback attestation',async()=>{
+ const response=await releaseHandler(request('POST',{
+  version:'0.4.0-alpha.3',channel:'stable',sourceSequence:3,
+  notes:'Add automated release center and signer.',worker:true,rollbackCompatible:false
+ }),store,env,async()=>{throw Error('must not call GitHub');});
+ assert.equal(response.status,400);
+ assert.equal((await response.json()).error,'ROLLBACK_ATTESTATION_REQUIRED');
+});
+
+test('release API requires administrator authentication',async()=>{
+ const req=new Request('http://localhost:3000/api/releases',{method:'GET'});
+ const response=await releaseHandler(req,store,env,async()=>{throw Error('must not call GitHub');});
+ assert.equal(response.status,403);
+});
