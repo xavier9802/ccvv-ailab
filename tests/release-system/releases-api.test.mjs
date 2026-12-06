@@ -34,7 +34,7 @@ const request=(method,body)=>new Request('http://localhost:3000/api/releases',{
  method,headers:{cookie,origin:'http://localhost:3000','content-type':'application/json'},
  ...(body?{body:JSON.stringify(body)}:{})
 });
-const appTokenResponse=()=>new Response(JSON.stringify({token:'ghs_test',permissions:{actions:'write',contents:'read'}}),{status:201});
+const appTokenResponse=options=>new Response(JSON.stringify({token:'ghs_test',permissions:JSON.parse(options.body).permissions}),{status:201});
 const manifest=()=>{const now=Math.floor(Date.now()/1000);return {
  format:1,product:'ccvv-ailab',version:'0.4.0-alpha.3',sequence:4,fromSequence:3,channel:'stable',
  issuedAt:now-1,expiresAt:now+86400,
@@ -51,7 +51,7 @@ test('release API dispatches a valid administrator build request through a GitHu
  const calls=[];
  const fake=async(url,options)=>{
   calls.push({url,options});
-  if(url.endsWith('/access_tokens'))return appTokenResponse();
+  if(url.endsWith('/access_tokens'))return appTokenResponse(options);
   if(url.endsWith('/dispatches'))return new Response(null,{status:204});
   throw Error('unexpected endpoint '+url);
  };
