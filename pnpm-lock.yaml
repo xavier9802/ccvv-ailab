@@ -44,9 +44,6 @@ importers:
       tailwind-merge:
         specifier: 3.3.0
         version: 3.3.0
-      '@cloudbase/node-sdk':
-        specifier: 4.2.1
-        version: 4.2.1
       postgres:
         specifier: 3.4.5
         version: 3.4.5
@@ -77,19 +74,20 @@ importers:
         version: 5.9.3
 
   packages/providers:
-    dependencies:
+    devDependencies:
       '@cloudbase/node-sdk':
         specifier: 4.2.1
         version: 4.2.1
 
   services/deployment-worker:
     dependencies:
-      '@cloudbase/node-sdk':
-        specifier: 4.2.1
-        version: 4.2.1
       tencentcloud-sdk-nodejs-tcbr:
         specifier: 4.1.353
         version: 4.1.353
+    devDependencies:
+      '@cloudbase/node-sdk':
+        specifier: 4.2.1
+        version: 4.2.1
 
   services/selfhost-worker:
     dependencies:

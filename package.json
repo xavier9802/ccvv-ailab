@@ -29,7 +29,8 @@
     "test:installer": "node --test tests/installer/*.test.mjs",
     "npkg2": "node scripts/npkg2.mjs",
     "test:updater": "python3 -m unittest discover -s tests/updater -v && node --test tests/updater/*.test.mjs",
-    "test:release": "python3 -m unittest discover -s tests/release-toolkit -v"
+    "test:release": "python3 -m unittest discover -s tests/release-toolkit -v",
+    "test:release-system": "node --test tests/release-system/*.test.mjs"
   },
   "license": "UNLICENSED"
 }
