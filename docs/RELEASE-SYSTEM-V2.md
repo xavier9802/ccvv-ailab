@@ -166,7 +166,7 @@ The workflow automatically:
 - opens and attempts to merge the release PR;
 - records the run URL and result in the admin console.
 
-A Nightly run may record a real waiver for checks not executed. It cannot turn a waiver into PASS. Beta and Stable reject NOT_RUN and WAIVED checks. A failed merge does not count as publication.
+An Alpha-stage release may record a reasoned waiver for checks not executed. It cannot turn a waiver into PASS. Beta- and Stable-stage releases reject NOT_RUN and WAIVED checks. A failed merge does not count as publication.
 
 ## Sequence and rollback rules
 
