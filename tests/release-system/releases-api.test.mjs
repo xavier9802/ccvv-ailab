@@ -12,6 +12,7 @@ const env={
  NP_ADMIN_PASSWORD_HASH:passwordHash('release test password 123'),
  NP_SESSION_SECRET:'release-session-secret-'.repeat(3),
  NP_PUBLIC_ORIGIN:'http://localhost:3000',
+ NP_RELEASE_SIGNER_URL:'https://localhost:3000/_release-signer',NP_RELEASE_KEY_ID:'ccvv-release-1',
  NP_RELEASE_GITHUB_APP_ID:'123',NP_RELEASE_GITHUB_INSTALLATION_ID:'456',
  NP_RELEASE_GITHUB_PRIVATE_KEY_FILE:'/tmp/test-app.pem'
 };
