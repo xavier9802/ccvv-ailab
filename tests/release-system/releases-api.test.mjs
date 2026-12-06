@@ -37,7 +37,7 @@ test('release API dispatches a valid administrator request through a GitHub App'
   throw Error('unexpected endpoint');
  };
  const response=await releaseHandler(request('POST',{
-  version:'0.4.0-alpha.3',channel:'stable',sourceSequence:3,
+  version:'0.4.0-alpha.3',channel:'stable',releaseStage:'alpha',sourceSequence:3,
   notes:'Add automated release center and signer.',worker:true,rollbackCompatible:true
  }),store,env,fake);
  assert.equal(response.status,200,await response.clone().text());
@@ -45,6 +45,7 @@ test('release API dispatches a valid administrator request through a GitHub App'
  const dispatch=JSON.parse(calls[3].options.body);
  assert.equal(dispatch.ref,'main');
  assert.equal(dispatch.inputs.source_sequence,'3');
+ assert.equal(dispatch.inputs.release_stage,'alpha');
  assert.equal(dispatch.inputs.rollback_compatible,'true');
 });
 
