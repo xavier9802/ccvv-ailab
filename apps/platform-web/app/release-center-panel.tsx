@@ -48,7 +48,7 @@ export default function ReleaseCenterPanel(){
    <form onSubmit={submit}>
     <div className="grid">
      <label>目标版本<input required value={version} onChange={e=>setVersion(e.target.value)} placeholder="例如 0.4.0-alpha.3"/></label>
-     <label>发行通道<select value={channel} onChange={e=>{setChannel(e.target.value);setVersion(v=>v.replace(/-(alpha|beta)\.[0-9A-Za-z.-]+$/,'')+(e.target.value==='stable'?'':e.target.value==='alpha'?'-alpha.3':'-beta.1'));}}><option value="alpha">Alpha 内测</option><option value="beta">Beta 公测</option><option value="stable">Stable 正式</option></select></label>
+     <label>发行通道<select value={channel} onChange={e=>setChannel(e.target.value)}><option value="alpha">Alpha 内测</option><option value="beta">Beta 公测</option><option value="stable">稳定更新通道</option></select><small>通道决定更新源地址，不强制改变版本号格式。</small></label>
      <label>适用来源序号<input required type="number" min="0" max="2147483647" value={sourceSequence} onChange={e=>setSourceSequence(e.target.value)}/><small>默认 3；用于生成 from-3.json 升级路径。</small></label>
      <label>构建组件<select value={worker?'core-worker':'core'} onChange={e=>setWorker(e.target.value==='core-worker')}><option value="core-worker">Core + Worker</option><option value="core">仅 Core</option></select></label>
     </div>
