@@ -9,7 +9,7 @@ const date=(v:string)=>new Date(v).toLocaleString('zh-CN',{hour12:false});
 export default function ReleaseCenterPanel(){
  const [state,setState]=useState<State|null>(null);
  const [version,setVersion]=useState('0.4.0-alpha.3');
- const [channel,setChannel]=useState('stable');
+ const [channel,setChannel]=useState('nightly');
  const [sourceSequence,setSourceSequence]=useState('3');
  const [notes,setNotes]=useState('应用管理入口与永久删除能力完善；发行中心自动化升级。');
  const [worker,setWorker]=useState(true);
@@ -44,11 +44,11 @@ export default function ReleaseCenterPanel(){
    <p>从管理后台发起发行。构建与签名分离，签名服务只接受受保护 GitHub Actions 环境的短时 OIDC 身份；私钥不进入构建任务。</p>
    {error&&<div className="alert error" role="alert">{error}</div>}
    {notice&&<div className="alert success" role="status">{notice}</div>}
-   {!state?.configured&&<div className="alert warning">尚未配置 GitHub App。需要为平台配置受限的 GitHub App 凭证，并部署独立签名服务后才能发起发行。</div>}
+   {!state?.configured&&<div className="alert warning">发行服务尚未完成配置。需要配置 GitHub App、独立签名服务及匹配的受信任密钥后才能发起发行。</div>}
    <form onSubmit={submit}>
     <div className="grid">
      <label>目标版本<input required value={version} onChange={e=>setVersion(e.target.value)} placeholder="例如 0.4.0-alpha.3"/></label>
-     <label>发行通道<select value={channel} onChange={e=>setChannel(e.target.value)}><option value="alpha">Alpha 内测</option><option value="beta">Beta 公测</option><option value="stable">稳定更新通道</option></select><small>通道决定更新源地址，不强制改变版本号格式。</small></label>
+     <label>发行通道<select value={channel} onChange={e=>setChannel(e.target.value)}><option value="nightly">Nightly / Alpha 内测</option><option value="beta">Beta 公测</option><option value="stable">Stable 正式</option></select><small>通道决定更新源地址，不强制改变版本号格式。</small></label>
      <label>适用来源序号<input required type="number" min="0" max="2147483647" value={sourceSequence} onChange={e=>setSourceSequence(e.target.value)}/><small>默认 3；用于生成 from-3.json 升级路径。</small></label>
      <label>构建组件<select value={worker?'core-worker':'core'} onChange={e=>setWorker(e.target.value==='core-worker')}><option value="core-worker">Core + Worker</option><option value="core">仅 Core</option></select></label>
     </div>
@@ -62,7 +62,7 @@ export default function ReleaseCenterPanel(){
    <div className="stepgrid">
     {['构建与测试','镜像摘要与 SBOM','环境审批','隔离签名','发行仓库 PR','在线源验证'].map((x,i)=><div key={x}><span>{i+1}</span>{x}</div>)}
    </div>
-   <p>Alpha 通道允许明确记录未执行的验收项及豁免原因；Beta / Stable 不接受未通过或未执行的发行门禁。签名服务不会代替实测，也不会把 NOT_RUN 自动改成 PASS。</p>
+   <p>Nightly / Alpha 通道允许明确记录未执行的验收项及豁免原因；Beta / Stable 不接受未通过或未执行的发行门禁。签名服务不会代替实测，也不会把 NOT_RUN 自动改成 PASS。</p>
   </div>
   <div className="panel section">
    <div className="sectionhead"><h2>最近发行任务</h2><span className="muted">最近 10 次</span></div>
