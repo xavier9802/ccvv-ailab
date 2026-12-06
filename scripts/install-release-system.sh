@@ -56,9 +56,11 @@ openssl pkey -in "$RELEASE_GITHUB_APP_PRIVATE_KEY_SOURCE" -check -noout >/dev/nu
 
 SIGNER_DIR="$ROOT/runtime/release-signer"
 APP_DIR="$ROOT/runtime/release-app"
+REPLAY_DIR="$ROOT/runtime/release-signer-state"
 ROUTE_DIR="$ROOT/runtime/routes"
 install -d -o 10001 -g 10001 -m 0750 "$SIGNER_DIR"
 install -d -o 1000 -g 1000 -m 0750 "$APP_DIR"
+install -d -o 10001 -g 10001 -m 0700 "$REPLAY_DIR"
 install -d -o root -g root -m 0755 "$ROUTE_DIR"
 
 # Refuse accidental signing-key rotation. Rotation must be a separate, explicit trust migration.
