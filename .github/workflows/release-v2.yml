@@ -205,13 +205,13 @@ jobs:
     permissions:
       contents: read
     env:
-      RELEASE_VERSION: \${{ inputs.version }}
-      RELEASE_CHANNEL: \${{ inputs.channel }}
-      RELEASE_STAGE: \${{ inputs.release_stage }}
-      SOURCE_SEQUENCE: \${{ inputs.source_sequence }}
-      RELEASE_NOTES: \${{ inputs.notes }}
-      RELEASE_KEY_ID: \${{ vars.RELEASE_KEY_ID }}
-      RELEASE_WORKER: \${{ inputs.worker }}
+      RELEASE_VERSION: ${{ inputs.version }}
+      RELEASE_CHANNEL: ${{ inputs.channel }}
+      RELEASE_STAGE: ${{ inputs.release_stage }}
+      SOURCE_SEQUENCE: ${{ inputs.source_sequence }}
+      RELEASE_NOTES: ${{ inputs.notes }}
+      RELEASE_KEY_ID: ${{ vars.RELEASE_KEY_ID }}
+      RELEASE_WORKER: ${{ inputs.worker }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
         with:
@@ -316,8 +316,8 @@ jobs:
           cat > offline-signing-bundle/sign-offline.sh <<'EOF'
           #!/usr/bin/env bash
           set -Eeuo pipefail
-          ROOT="$(cd -- "$(dirname -- "\${BASH_SOURCE[0]}")" && pwd)"
-          SIGNING_DIR="\${CCVV_SIGNING_DIR:-$HOME/.ccvv-signing}"
+          ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+          SIGNING_DIR="${CCVV_SIGNING_DIR:-$HOME/.ccvv-signing}"
           PRIVATE_KEY="$SIGNING_DIR/release-private.pem"
           PUBLIC_KEY="$SIGNING_DIR/release-public.pem"
           test -f "$PRIVATE_KEY" || { echo "Missing offline Ed25519 private key: $PRIVATE_KEY" >&2; exit 1; }
@@ -337,7 +337,7 @@ jobs:
           chmod 700 offline-signing-bundle/sign-offline.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: offline-signing-bundle-\${{ inputs.channel }}-\${{ inputs.version }}
+          name: offline-signing-bundle-${{ inputs.channel }}-${{ inputs.version }}
           path: offline-signing-bundle/
           if-no-files-found: error
           retention-days: 14
@@ -346,10 +346,10 @@ jobs:
         run: |
           {
             echo "## CCVV AILAB offline signing package"
-            echo "- Version: \${{ inputs.version }}"
-            echo "- Update channel: \${{ inputs.channel }}"
-            echo "- Release stage: \${{ inputs.release_stage }}"
-            echo "- Source sequence: \${{ inputs.source_sequence }}"
+            echo "- Version: ${{ inputs.version }}"
+            echo "- Update channel: ${{ inputs.channel }}"
+            echo "- Release stage: ${{ inputs.release_stage }}"
+            echo "- Source sequence: ${{ inputs.source_sequence }}"
             echo "- Ed25519 private key remains offline and is not used by CI."
             echo "- Download the offline-signing-bundle artifact, sign locally, then upload signed.json in the admin console."
           } >> "$GITHUB_STEP_SUMMARY"
