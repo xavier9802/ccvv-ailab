@@ -12,7 +12,13 @@ on:
         required: true
         type: choice
         options: [nightly, beta, stable]
-        default: nightly
+        default: stable
+      release_stage:
+        description: Release maturity and approval gate
+        required: true
+        type: choice
+        options: [alpha, beta, stable]
+        default: alpha
       source_sequence:
         description: Installed source sequence for this upgrade path
         required: true
@@ -51,6 +57,7 @@ jobs:
     env:
       RELEASE_VERSION: ${{ inputs.version }}
       RELEASE_CHANNEL: ${{ inputs.channel }}
+      RELEASE_STAGE: ${{ inputs.release_stage }}
       SOURCE_SEQUENCE: ${{ inputs.source_sequence }}
       ROLLBACK_COMPATIBLE: ${{ inputs.rollback_compatible }}
       RELEASE_SIGNER_URL: ${{ vars.RELEASE_SIGNER_URL }}
@@ -66,6 +73,7 @@ jobs:
           set -euo pipefail
           [[ "$RELEASE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
           [[ "$RELEASE_CHANNEL" == nightly || "$RELEASE_CHANNEL" == beta || "$RELEASE_CHANNEL" == stable ]]
+          [[ "$RELEASE_STAGE" == alpha || "$RELEASE_STAGE" == beta || "$RELEASE_STAGE" == stable ]]
           [[ "$SOURCE_SEQUENCE" =~ ^[0-9]+$ ]]
           (( SOURCE_SEQUENCE <= 2147483647 ))
           test "$ROLLBACK_COMPATIBLE" = true
@@ -230,6 +238,7 @@ jobs:
         env:
           RELEASE_VERSION: ${{ inputs.version }}
           RELEASE_CHANNEL: ${{ inputs.channel }}
+          RELEASE_STAGE: ${{ inputs.release_stage }}
           SOURCE_SEQUENCE: ${{ inputs.source_sequence }}
           RELEASE_NOTES: ${{ inputs.notes }}
           RELEASE_KEY_ID: ${{ vars.RELEASE_KEY_ID }}
@@ -294,7 +303,7 @@ jobs:
           - License inventory gate: PASS (see candidate evidence)
           - Rollback compatibility: explicit publisher attestation; no real rollback drill is implied.
 
-          Nightly / Alpha releases may carry explicit WAIVED records for staging upgrade, performance, PWA, security review beyond dependency audit, container image license review, and backup/restore drills. These are not represented as PASS.
+          Alpha release stage may carry explicit WAIVED records for staging upgrade, performance, PWA, security review beyond dependency audit, container image license review, and backup/restore drills. These are not represented as PASS.
           """.format(repo=os.environ['GITHUB_REPOSITORY'],run=os.environ['GITHUB_RUN_ID'],sha=os.environ['GITHUB_SHA'],version=os.environ['RELEASE_VERSION'],channel=os.environ['RELEASE_CHANNEL']))
           PY
           python3 infra/release-toolkit/release.py review-template --policy release-output/policy.json --source "$SOURCE_SEQUENCE" --highest "$HIGHEST" --candidate release-output/candidate/candidate.json --manifest release-output/manifest.json --report release-output/report.md --output release-output/approval.json
@@ -305,8 +314,9 @@ jobs:
           a=json.loads(p.read_text())
           a['reviewer']='GitHub protected environment: release-signing'
           a['approvalSource']=f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
+          a['releaseStage']=os.environ['RELEASE_STAGE']
           a['checks']['rollbackCompatibility']='PASS'
-          if os.environ['RELEASE_CHANNEL']=='nightly':
+          if os.environ['RELEASE_STAGE']=='alpha':
               keys=['stagingUpgrade','performance','pwa','security','imageLicenses','backupRestore']
               if 'runtimeCompatibility' in a['checks']: keys.append('runtimeCompatibility')
               if 'databaseMigration' in a['checks']: keys.append('databaseMigration')
@@ -448,7 +458,8 @@ jobs:
           {
             echo "## CCVV AILAB Release System V2.0"
             echo "- Version: ${{ inputs.version }}"
-            echo "- Channel: ${{ inputs.channel }}"
+            echo "- Update channel: ${{ inputs.channel }}"
+            echo "- Release stage: ${{ inputs.release_stage }}"
             echo "- Source sequence: ${{ inputs.source_sequence }}"
             echo "- Signer: isolated OIDC-gated Ed25519 service"
             echo "- Feed publication: release repository PR / auto-merge (subject to branch protection)"
