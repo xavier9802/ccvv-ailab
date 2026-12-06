@@ -33,7 +33,7 @@ test('Production Compose does not deploy a server-side Ed25519 signer',()=>{
 test('Build workflow creates a private offline signing package without signing',()=>{
  assert.match(buildWorkflow,/offline-signing-bundle:/);
  assert.match(buildWorkflow,/sign-offline\.sh/);
- assert.match(buildWorkflow,/The Ed25519 private key remains offline/);
+ assert.match(buildWorkflow,/Ed25519 private key remains offline/);
  assert.doesNotMatch(buildWorkflow,/RELEASE_SIGNER_URL|ACTIONS_ID_TOKEN_REQUEST_TOKEN|release-signer/);
 });
 
