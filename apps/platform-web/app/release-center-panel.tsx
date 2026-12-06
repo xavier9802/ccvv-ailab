@@ -1,5 +1,5 @@
 'use client';
-import {useCallback,useEffect,useState} from 'react';
+import {useCallback,useEffect,useState,type FormEvent} from 'react';
 
 type Run={id:number;runNumber:number;status:string;conclusion:string|null;createdAt:string;updatedAt:string;url:string;actor?:string;headSha:string};
 type State={configured:boolean;workflowUrl?:string;runs:Run[]};
@@ -28,7 +28,7 @@ export default function ReleaseCenterPanel(){
  },[]);
  useEffect(()=>{void load();const timer=setInterval(()=>void load(),15000);return()=>clearInterval(timer);},[load]);
 
- async function submit(e:React.FormEvent){
+ async function submit(e:FormEvent){
   e.preventDefault();setBusy(true);setError('');setNotice('');
   try{
    const r=await fetch('/api/releases',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({version,channel,sourceSequence:Number(sourceSequence),notes,worker,rollbackCompatible})});
