@@ -23,7 +23,7 @@ The CLI does not publish to GitHub by itself. Normal publishing is performed by 
 
 ## Release channels
 
-The Update Agent and Release Toolkit support `nightly`, `beta` and `stable`. Nightly / Alpha may contain explicit, reasoned `WAIVED` checks. Beta and Stable require every release gate to be PASS. A waiver is never converted to PASS.
+The Update Agent feed channels are `nightly`, `beta` and `stable`. Release maturity is a separate `alpha`, `beta` or `stable` approval tier. Only Alpha maturity may contain explicit, reasoned `WAIVED` checks. Beta and Stable maturity require every release gate to be PASS. A waiver is never converted to PASS.
 
 ## Compatibility and safety
 
