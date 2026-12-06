@@ -171,6 +171,13 @@ def stage(a):
     for p in (archive,route.parent,target.parent):p.mkdir(parents=True,exist_ok=True)
     write_new(target,data);atomic(route,data,0o644)
     if replace_legacy:atomic(legacy,data,0o644)
+    # Channel history index is derived from signature-verified immutable archives.
+    history=[]
+    for item in sorted(archive.glob('*/*.json'),reverse=True):
+        require(not item.is_symlink() and not item.parent.is_symlink(),'SITE_SYMLINK_REJECTED')
+        old,old_hash,_=historical(item,c,pub)
+        history.append({'channel':ch,'version':old['version'],'sequence':old['sequence'],'fromSequence':old['fromSequence'],'issuedAt':old['issuedAt'],'expiresAt':old['expiresAt'],'keyId':c['keyId'],'payloadSha256':old_hash,'path':str(item.relative_to(root)).replace('\\\\','/')})
+    atomic(root/'releases'/f'{ch}-index.json',json.dumps({'format':1,'product':'ccvv-ailab','channel':ch,'generatedAt':int(time.time()),'releases':history},ensure_ascii=False,indent=2)+'\\n',0o644)
     print('Staged public files:',target.relative_to(root),route.relative_to(root),f'{ch}.json' if replace_legacy else '(legacy pointer unchanged)')
 
 def main():
