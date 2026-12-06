@@ -12,7 +12,7 @@ async function appJwt(env){
   const path=env.NP_RELEASE_GITHUB_PRIVATE_KEY_FILE||'';
   if(!/^\d+$/.test(appId)||!/^\d+$/.test(installationId)||!path)throw Error('RELEASE_CONTROL_NOT_CONFIGURED');
   const st=await lstat(path);
-  if(!st.isFile()||st.isSymbolicLink()||(st.mode&0o007)!==0)throw Error('GITHUB_APP_KEY_PERMISSIONS');
+  if(!st.isFile()||st.isSymbolicLink()||(st.mode&0o077)!==0)throw Error('GITHUB_APP_KEY_PERMISSIONS');
   const key=createPrivateKey(await readFile(path));
   if(key.asymmetricKeyType!=='rsa')throw Error('GITHUB_APP_KEY_INVALID');
   const now=Math.floor(Date.now()/1000);
