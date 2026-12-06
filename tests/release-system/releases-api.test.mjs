@@ -2,6 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {releaseHandler} from '../../apps/platform-web/lib/releases.mjs';
 import {initial,bootstrap,passwordHash,signSession} from '../../apps/platform-web/lib/catalog.mjs';
+import {generateKeyPairSync} from 'node:crypto';
+import {mkdtemp,writeFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 
 const env={
  NODE_ENV:'development',NP_STORAGE:'local',NP_ADMIN_NAME:'admin',
@@ -13,6 +17,9 @@ const env={
 };
 const cookie='np_session='+signSession(bootstrap(env),env.NP_SESSION_SECRET);
 const store={read:async()=>initial()};
+let tempDir,privateKeyFile;
+test.before(async()=>{tempDir=await mkdtemp(join(tmpdir(),'ccvv-release-api-'));privateKeyFile=join(tempDir,'app.pem');const pair=generateKeyPairSync('rsa',{modulusLength:2048});await writeFile(privateKeyFile,pair.privateKey.export({format:'pem',type:'pkcs8'}),{mode:0o600});env.NP_RELEASE_GITHUB_PRIVATE_KEY_FILE=privateKeyFile;});
+test.after(async()=>{if(tempDir)await rm(tempDir,{recursive:true,force:true});});
 const request=(method,body)=>new Request('http://localhost:3000/api/releases',{
  method,headers:{cookie,origin:'http://localhost:3000','content-type':'application/json'},
  ...(body?{body:JSON.stringify(body)}:{})
