@@ -1,3 +1,9 @@
+# 0.4.0-alpha.2 — App Admin & Permanent Deletion
+- Wire the optional Manifest 1.0 `entrypoints.admin` declaration to an app-owned management link, preferring attested/managed gateway paths and falling back to the registered HTTPS origin.
+- Add an administrator-only hard-delete preflight and typed-ID confirmation; re-check blockers in the catalog transaction, unpublish before removal, clean app-linked catalog/job history, preserve shared OCI images and append-only audit, and make retries idempotent.
+- Block deletion while installer/managed resources, gateway route reservations, or active/reconciliation jobs remain. External application business data is never deleted.
+- Added regression tests for entrypoint resolution, dependency blockers, cleanup and idempotent retry. Runtime/build/real-server validation remains pending.
+
 # 0.4.0-alpha — Unified Runtime & Application Installer
 - Signed NPKG V2 streaming business payload, bounded resumable upload and authenticated installer UI.
 - Opt-in dedicated installer Worker and shared static service; pinned common native image, independent containers, automatic route, lifecycle and verified failure cleanup.

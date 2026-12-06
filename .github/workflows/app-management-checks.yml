@@ -1,0 +1,39 @@
+name: App management checks
+on:
+  pull_request:
+    paths:
+      - 'apps/platform-web/app/console.tsx'
+      - 'apps/platform-web/lib/**'
+      - 'packages/contracts/**'
+      - 'tests/unit/product.test.mjs'
+      - 'tests/unit/routing.test.mjs'
+      - 'tests/selfhost/**'
+      - 'tests/installer/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/app-management-checks.yml'
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22.16.0'
+      - name: Install locked toolchain
+        run: corepack enable && corepack prepare pnpm@10.11.0 --activate && pnpm install --frozen-lockfile
+      - name: Typecheck
+        run: pnpm typecheck
+      - name: Build web application
+        run: pnpm build
+      - name: App management regression tests
+        run: pnpm test:product && node --test tests/unit/routing.test.mjs
+      - name: Self-host regression tests
+        run: pnpm test:selfhost
+      - name: Installer regression tests
+        run: pnpm test:installer
