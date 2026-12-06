@@ -94,7 +94,7 @@ def approval(a,m,bh,raw):
     if set(r)==legacy:
         require(all(v=='PASS' for v in r['checks'].values()),'APPROVAL_GATE')
         return
-    require(isinstance(r['approvalSource'],str) and re.fullmatch(r'https://github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/actions/runs/[0-9]+',r['approvalSource']),'APPROVAL_SOURCE')
+    require(isinstance(r['approvalSource'],str) and re.fullmatch(r'https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/actions/runs/[0-9]+',r['approvalSource']),'APPROVAL_SOURCE')
     require(isinstance(r['waivers'],dict),'APPROVAL_WAIVERS')
     waived={k for k,v in r['checks'].items() if v=='WAIVED'}
     require(all(v in ('PASS','WAIVED') for v in r['checks'].values()) and set(r['waivers'])==waived,'APPROVAL_GATE')
