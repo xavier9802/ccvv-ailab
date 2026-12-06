@@ -44,10 +44,10 @@ export async function releaseHandler(req,store,env=process.env,fetcher=fetch){
     const state=await store.read(),user=actor(state,session(req),env);
     if(user?.role!=='admin')return reply({error:'FORBIDDEN'},403);
     const appConfigured=!!(env.NP_RELEASE_GITHUB_APP_ID&&env.NP_RELEASE_GITHUB_INSTALLATION_ID&&env.NP_RELEASE_GITHUB_PRIVATE_KEY_FILE);
-    const feed=await releaseFeed(env,fetcher);
-    const feedState={feedHealthy:feed.healthy,feedUrl:feed.url,feedUpdatedAt:feed.generatedAt,feedChannels:feed.channels,feedReleases:feed.releases};
     const signerConfigured=!!(env.NP_RELEASE_SIGNER_URL&&env.NP_RELEASE_KEY_ID&&/^[A-Za-z0-9_-]{1,64}$/.test(env.NP_RELEASE_KEY_ID));
     if(req.method==='GET'){
+      const feed=await releaseFeed(env,fetcher);
+      const feedState={feedHealthy:feed.healthy,feedUrl:feed.url,feedUpdatedAt:feed.generatedAt,feedChannels:feed.channels,feedReleases:feed.releases};
       if(!appConfigured)return reply({configured:false,appConfigured:false,signerConfigured,signerHealthy:false,keyId:env.NP_RELEASE_KEY_ID||null,runs:[],...feedState});
       const healthy=signerConfigured&&await signerHealthy(env,fetcher);
       if(!healthy)return reply({configured:false,appConfigured,signerConfigured,signerHealthy:false,keyId:env.NP_RELEASE_KEY_ID||null,runs:[],...feedState});
