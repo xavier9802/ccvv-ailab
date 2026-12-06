@@ -138,7 +138,7 @@ export async function createSignerConfig(env=process.env){
   return {
     repository,owner,ref:env.RELEASE_SIGNER_REF||'refs/heads/main',
     workflowRef:env.RELEASE_SIGNER_WORKFLOW_REF,audience:env.RELEASE_SIGNER_AUDIENCE,
-    channels:(env.RELEASE_SIGNER_CHANNELS||'alpha,beta,stable').split(',').map(x=>x.trim()).filter(Boolean),
+    channels:(env.RELEASE_SIGNER_CHANNELS||'nightly,beta,stable').split(',').map(x=>x.trim()).filter(Boolean),
     privateKeyPath,publicKeyPath,basePolicy,
     releaseToolkitPath:env.RELEASE_SIGNER_RELEASE_TOOLKIT_PATH||'/app/infra/release-toolkit/release.py',
     pythonBin:env.PYTHON_BIN||'python3'
