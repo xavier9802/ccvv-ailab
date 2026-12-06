@@ -68,6 +68,7 @@ export async function releaseHandler(req,store,env=process.env,fetcher=fetch){
     if(typeof notes!=='string'||notes.trim().length<8||notes.length>8000)return reply({error:'RELEASE_NOTES_INVALID'},400);
     if(input.rollbackCompatible!==true)return reply({error:'ROLLBACK_ATTESTATION_REQUIRED'},400);
     if(typeof input.worker!=='boolean')return reply({error:'WORKER_SELECTION_REQUIRED'},400);
+    await readTrustedPublicKey(env);
     const token=await createInstallationToken(APP_REPO,{actions:'write',contents:'read'},env,fetcher);
     await githubApi(token,'/repos/'+APP_REPO+'/actions/workflows/'+BUILD_WORKFLOW+'/dispatches',{
       method:'POST',body:{ref:'main',inputs:{version,channel,release_stage:releaseStage,source_sequence:String(source),
