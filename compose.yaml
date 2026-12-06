@@ -48,6 +48,7 @@ services:
       NP_RELEASE_GITHUB_INSTALLATION_ID: ${NP_RELEASE_GITHUB_INSTALLATION_ID:-}
       NP_RELEASE_GITHUB_PRIVATE_KEY_FILE: /run/release-app/app.pem
       NP_RELEASE_SIGNER_URL: ${NP_RELEASE_SIGNER_URL:-}
+      NP_RELEASE_SIGNER_INTERNAL_URL: http://release-signer:8080
       NP_RELEASE_KEY_ID: ${NP_RELEASE_KEY_ID:-}
     volumes:
       - ./runtime/installer/incoming:/installer-incoming
