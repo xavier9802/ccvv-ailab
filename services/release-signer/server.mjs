@@ -1,11 +1,11 @@
 import http from 'node:http';
 import {createPublicKey,createPrivateKey,verify as verifySignature} from 'node:crypto';
-import {readFile,mkdtemp,writeFile,rm,stat} from 'node:fs/promises';
+import {readFile,mkdtemp,writeFile,rm,lstat} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawn} from 'node:child_process';
 
-const MAX_BODY=72*1024*1024;
+const MAX_BODY=100*1024*1024;
 const MAX_FILES=20;
 const MAX_FILE=64*1024*1024;
 const ALLOWED_FILES=new Set([
@@ -124,8 +124,8 @@ export async function createSignerConfig(env=process.env){
   const [owner,name]=repository.split('/');
   if(!owner||!name||repository.split('/').length!==2)throw Error('SIGNER_REPOSITORY_INVALID');
   const privateKeyPath=env.RELEASE_SIGNER_PRIVATE_KEY_FILE,publicKeyPath=env.RELEASE_SIGNER_PUBLIC_KEY_FILE;
-  const st=await stat(privateKeyPath);
-  if(st.isSymbolicLink?.()||((st.mode&0o077)!==0))throw Error('SIGNING_KEY_PERMISSIONS');
+  const st=await lstat(privateKeyPath);
+  if(st.isSymbolicLink()||((st.mode&0o077)!==0))throw Error('SIGNING_KEY_PERMISSIONS');
   const privatePem=await readFile(privateKeyPath),publicPem=await readFile(publicKeyPath);
   const privateKey=createPrivateKey(privatePem),publicKey=createPublicKey(publicPem);
   if(privateKey.asymmetricKeyType!=='ed25519'||publicKey.asymmetricKeyType!=='ed25519')throw Error('ED25519_REQUIRED');
