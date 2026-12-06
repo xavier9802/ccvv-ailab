@@ -1,0 +1,172 @@
+TAP version 13
+# Subtest: authenticated bounded upload, offset check, resume and submit
+ok 1 - authenticated bounded upload, offset check, resume and submit
+  ---
+  duration_ms: 47.78136
+  type: 'test'
+  ...
+# Subtest: auth, origin and disabled legacy conflict
+ok 2 - auth, origin and disabled legacy conflict
+  ---
+  duration_ms: 2.680796
+  type: 'test'
+  ...
+# Subtest: cancel frees the slot and deletes partial file
+ok 3 - cancel frees the slot and deletes partial file
+  ---
+  duration_ms: 5.26007
+  type: 'test'
+  ...
+# Subtest: legacy catalog operations cannot mutate installed runtime
+ok 4 - legacy catalog operations cannot mutate installed runtime
+  ---
+  duration_ms: 0.620021
+  type: 'test'
+  ...
+# Subtest: static install stop start uninstall without app container
+ok 5 - static install stop start uninstall without app container
+  ---
+  duration_ms: 30.261411
+  type: 'test'
+  ...
+# Subtest: static failed public health rolls back route then ownership-safe cleanup
+ok 6 - static failed public health rolls back route then ownership-safe cleanup
+  ---
+  duration_ms: 12.055523
+  type: 'test'
+  ...
+# Subtest: different stored identity prevents deletion
+ok 7 - different stored identity prevents deletion
+  ---
+  duration_ms: 8.524976
+  type: 'test'
+  ...
+# Subtest: native lifecycle mock uses one approved image, fixed mount, and no pull
+ok 8 - native lifecycle mock uses one approved image, fixed mount, and no pull
+  ---
+  duration_ms: 14.414774
+  type: 'test'
+  ...
+# Subtest: signed static package round trip
+ok 9 - signed static package round trip
+  ---
+  duration_ms: 44.058335
+  type: 'test'
+  ...
+# Subtest: wrong signing key / scope rejected
+ok 10 - wrong signing key / scope rejected
+  ---
+  duration_ms: 20.650414
+  type: 'test'
+  ...
+# Subtest: tampered compressed payload fails and staging is removed
+ok 11 - tampered compressed payload fails and staging is removed
+  ---
+  duration_ms: 15.138581
+  type: 'test'
+  ...
+# Subtest: path traversal and reserved health rejected
+ok 12 - path traversal and reserved health rejected
+  ---
+  duration_ms: 12.737281
+  type: 'test'
+  ...
+# Subtest: external symlink rejected
+ok 13 - external symlink rejected
+  ---
+  duration_ms: 4.96924
+  type: 'test'
+  ...
+# Subtest: internal symlink materialized and no link metadata
+ok 14 - internal symlink materialized and no link metadata
+  ---
+  duration_ms: 14.356896
+  type: 'test'
+  ...
+# Subtest: native profile binds immutable runtime and fixed command
+ok 15 - native profile binds immutable runtime and fixed command
+  ---
+  duration_ms: 15.023579
+  type: 'test'
+  ...
+# Subtest: static routing keeps prefix and uses shared service
+ok 16 - static routing keeps prefix and uses shared service
+  ---
+  duration_ms: 0.62527
+  type: 'test'
+  ...
+# Subtest: reject unknown manifest privileges and bad runtime
+ok 17 - reject unknown manifest privileges and bad runtime
+  ---
+  duration_ms: 8.989431
+  type: 'test'
+  ...
+# Subtest: refuse overwrite and package inside input
+ok 18 - refuse overwrite and package inside input
+  ---
+  duration_ms: 29.009999
+  type: 'test'
+  ...
+# Subtest: real file static upgrade changes published release and retains old source for rollback
+ok 19 - real file static upgrade changes published release and retains old source for rollback
+  ---
+  duration_ms: 31.378727
+  type: 'test'
+  ...
+# Subtest: new release health failure restores old static version
+ok 20 - new release health failure restores old static version
+  ---
+  duration_ms: 38.164239
+  type: 'test'
+  ...
+# Subtest: ambiguous removal must not start another release
+ok 21 - ambiguous removal must not start another release
+  ---
+  duration_ms: 0.700769
+  type: 'test'
+  ...
+# Subtest: release ID, route, type, and monotonically increasing upgrade enforced
+ok 22 - release ID, route, type, and monotonically increasing upgrade enforced
+  ---
+  duration_ms: 0.316166
+  type: 'test'
+  ...
+# Subtest: archive is bounded, exclusive, no symlink, and never exposes source path
+ok 23 - archive is bounded, exclusive, no symlink, and never exposes source path
+  ---
+  duration_ms: 8.071279
+  type: 'test'
+  ...
+# Subtest: database identity and commands prevent injection and deny elevated privileges
+ok 24 - database identity and commands prevent injection and deny elevated privileges
+  ---
+  duration_ms: 1.171257
+  type: 'test'
+  ...
+# Subtest: database provisioner disabled by default and rejects PUBLIC CONNECT before side effects
+ok 25 - database provisioner disabled by default and rejects PUBLIC CONNECT before side effects
+  ---
+  duration_ms: 6.42527
+  type: 'test'
+  ...
+# Subtest: database package is opt-in for a scoped issuer; mount has no admin credential
+ok 26 - database package is opt-in for a scoped issuer; mount has no admin credential
+  ---
+  duration_ms: 0.836346
+  type: 'test'
+  ...
+# Subtest: resource accounting includes stopped allocations and bounds job history
+ok 27 - resource accounting includes stopped allocations and bounds job history
+  ---
+  duration_ms: 0.650125
+  type: 'test'
+  ...
+1..27
+# tests 27
+# suites 0
+# pass 27
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 292.138573

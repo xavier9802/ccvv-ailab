@@ -1,0 +1,7 @@
+desktop published app cards and relative route: PASS
+search and category filter: PASS
+mobile navigation and no horizontal overflow at 390px: PASS
+empty state: PASS
+catalog error and retry: PASS
+admin navigation and existing edit dialog render: PASS
+Preview only: transpiled actual UI JSX + Preact and lightweight hook/class stubs, mocked API fixtures; not Next.js/React dependency runtime or deployed screenshot.

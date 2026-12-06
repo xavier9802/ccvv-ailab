@@ -1,0 +1,124 @@
+TAP version 13
+# Subtest: manifest semantics: valid example
+ok 1 - manifest semantics: valid example
+  ---
+  duration_ms: 1.391321
+  type: 'test'
+  ...
+# Subtest: manifest semantics: invalid scaling
+ok 2 - manifest semantics: invalid scaling
+  ---
+  duration_ms: 0.208838
+  type: 'test'
+  ...
+# Subtest: manifest semantics: migration without db
+ok 3 - manifest semantics: migration without db
+  ---
+  duration_ms: 0.139245
+  type: 'test'
+  ...
+# Subtest: manifest semantics: missing migration path
+ok 4 - manifest semantics: missing migration path
+  ---
+  duration_ms: 0.128169
+  type: 'test'
+  ...
+# Subtest: manifest artifact: placeholder rejected even with approved registry
+ok 5 - manifest artifact: placeholder rejected even with approved registry
+  ---
+  duration_ms: 0.236538
+  type: 'test'
+  ...
+# Subtest: manifest artifact: unknown registry rejected
+ok 6 - manifest artifact: unknown registry rejected
+  ---
+  duration_ms: 0.219142
+  type: 'test'
+  ...
+# Subtest: same request key returns existing job; changed body conflicts
+ok 7 - same request key returns existing job; changed body conflicts
+  ---
+  duration_ms: 2.769811
+  type: 'test'
+  ...
+# Subtest: instance busy: conflicting concurrent submissions rejected
+ok 8 - instance busy: conflicting concurrent submissions rejected
+  ---
+  duration_ms: 0.986814
+  type: 'test'
+  ...
+# Subtest: install/disable/enable/uninstall/reinstall preserve dataset in mock
+ok 9 - install/disable/enable/uninstall/reinstall preserve dataset in mock
+  ---
+  duration_ms: 4.725904
+  type: 'test'
+  ...
+# Subtest: crash after provider effect: re-open persisted stores and reconcile without duplicate effect
+ok 10 - crash after provider effect: re-open persisted stores and reconcile without duplicate effect
+  ---
+  duration_ms: 1.424138
+  type: 'test'
+  ...
+# Subtest: provider failure is attention, not success
+ok 11 - provider failure is attention, not success
+  ---
+  duration_ms: 1.096546
+  type: 'test'
+  ...
+# Subtest: production provider cannot be substituted into local engine
+ok 12 - production provider cannot be substituted into local engine
+  ---
+  duration_ms: 0.109622
+  type: 'test'
+  ...
+# Subtest: reject invalid operations and reserved keys
+ok 13 - reject invalid operations and reserved keys
+  ---
+  duration_ms: 0.310567
+  type: 'test'
+  ...
+# Subtest: liveness HTTP response over real loopback transport (Node harness, not Next.js)
+ok 14 - liveness HTTP response over real loopback transport (Node harness, not Next.js)
+  ---
+  duration_ms: 26.762815
+  type: 'test'
+  ...
+# Subtest: uncertain provider state blocks subsequent mutation until manual reconciliation (not implemented)
+ok 15 - uncertain provider state blocks subsequent mutation until manual reconciliation (not implemented)
+  ---
+  duration_ms: 1.503946
+  type: 'test'
+  ...
+# Subtest: discovery refuses missing target or profile
+ok 16 - discovery refuses missing target or profile
+  ---
+  duration_ms: 0.636067
+  type: 'test'
+  ...
+# Subtest: discovery invokes only tcb DescribeEnvs and strips sensitive fields (mock)
+ok 17 - discovery invokes only tcb DescribeEnvs and strips sensitive fields (mock)
+  ---
+  duration_ms: 0.82153
+  type: 'test'
+  ...
+# Subtest: discovery never invents success on CLI failure
+ok 18 - discovery never invents success on CLI failure
+  ---
+  duration_ms: 0.731487
+  type: 'test'
+  ...
+# Subtest: discovery rejects mismatch environment
+ok 19 - discovery rejects mismatch environment
+  ---
+  duration_ms: 0.216339
+  type: 'test'
+  ...
+1..19
+# tests 19
+# suites 0
+# pass 19
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 110.690333

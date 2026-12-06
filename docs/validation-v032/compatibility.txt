@@ -1,0 +1,36 @@
+7 shared contracts, all 4 copies byte-identical
+e85f4e71474f157e8f07fe368b15be97f0a590865a5fdbd0c112dbf7ebec6827  manifest.schema.json
+7bd552f5113ed53900d54c4b37f3f3c677c23ec1a1d936afa4d85cd70dba68fc  manifest.schema.mjs
+7e565f81cc1710d8c3a71fc15defbe3bf3bdf9f3f2222df1ef13b8730ba497df  validate.mjs
+f5a5fb50c4fee4cdb029cc535b0f7c76e83dd3b89c1c2421fa43ef13467a772a  routing.mjs
+c4550f12fec1dd075667eb690ab7d5b073d930bf7a57e978ee34c07d44a28ce7  selfhost.mjs
+135750e749871807fec13c1ab6317e71c9ea4e5567359c792022915f37b4743b  pack.mjs
+fdeaa61706a3a1455962b1a5e9954631d8ffce2ae7e9538128773f1c3197cb2a  cli.mjs
+
+Baseline byte-identical runtime files: 26
+Dockerfile.notes
+Dockerfile.selfhost
+Dockerfile.worker
+apps/platform-web/app/api/health/route.ts
+apps/platform-web/app/api/platform/route.ts
+apps/platform-web/app/api/ready/route.ts
+apps/platform-web/lib/postgres-store.mjs
+apps/platform-web/lib/public-directory.mjs
+apps/platform-web/lib/store.mjs
+compose.yaml
+infra/selfhost/001-init.sql
+infra/selfhost/002-role.sh
+packages/contracts/cli.mjs
+packages/contracts/manifest.mjs
+packages/contracts/manifest.schema.mjs
+packages/contracts/pack.mjs
+packages/contracts/routing.mjs
+packages/contracts/selfhost.mjs
+packages/contracts/state.mjs
+packages/contracts/validate.mjs
+schemas/app-manifest.schema.json
+services/selfhost-worker/approve.mjs
+services/selfhost-worker/docker.mjs
+services/selfhost-worker/index.mjs
+services/selfhost-worker/migrate.mjs
+services/selfhost-worker/migration-data.mjs

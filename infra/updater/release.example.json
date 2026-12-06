@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "product": "ccvv-ailab",
+  "version": "5.0.0-rc.2",
+  "sequence": 2,
+  "fromSequence": 1,
+  "channel": "stable",
+  "issuedAt": 0,
+  "expiresAt": 0,
+  "components": {
+    "core": "registry.example.invalid/ailab/core@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "migrations": [],
+  "notes": "Illustrative only. Replace all placeholders with actual approved release evidence.",
+  "rollbackCompatible": true
+}

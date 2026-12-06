@@ -1,0 +1,118 @@
+TAP version 13
+# Subtest: authenticated bounded upload, offset check, resume and submit
+ok 1 - authenticated bounded upload, offset check, resume and submit
+  ---
+  duration_ms: 60.637763
+  type: 'test'
+  ...
+# Subtest: auth, origin and disabled legacy conflict
+ok 2 - auth, origin and disabled legacy conflict
+  ---
+  duration_ms: 3.387466
+  type: 'test'
+  ...
+# Subtest: cancel frees the slot and deletes partial file
+ok 3 - cancel frees the slot and deletes partial file
+  ---
+  duration_ms: 7.546758
+  type: 'test'
+  ...
+# Subtest: legacy catalog operations cannot mutate installed runtime
+ok 4 - legacy catalog operations cannot mutate installed runtime
+  ---
+  duration_ms: 0.989504
+  type: 'test'
+  ...
+# Subtest: static install stop start uninstall without app container
+ok 5 - static install stop start uninstall without app container
+  ---
+  duration_ms: 34.432943
+  type: 'test'
+  ...
+# Subtest: static failed public health rolls back route then ownership-safe cleanup
+ok 6 - static failed public health rolls back route then ownership-safe cleanup
+  ---
+  duration_ms: 12.454863
+  type: 'test'
+  ...
+# Subtest: different stored identity prevents deletion
+ok 7 - different stored identity prevents deletion
+  ---
+  duration_ms: 13.843264
+  type: 'test'
+  ...
+# Subtest: native lifecycle mock uses one approved image, fixed mount, and no pull
+ok 8 - native lifecycle mock uses one approved image, fixed mount, and no pull
+  ---
+  duration_ms: 24.106799
+  type: 'test'
+  ...
+# Subtest: signed static package round trip
+ok 9 - signed static package round trip
+  ---
+  duration_ms: 41.527999
+  type: 'test'
+  ...
+# Subtest: wrong signing key / scope rejected
+ok 10 - wrong signing key / scope rejected
+  ---
+  duration_ms: 16.326567
+  type: 'test'
+  ...
+# Subtest: tampered compressed payload fails and staging is removed
+ok 11 - tampered compressed payload fails and staging is removed
+  ---
+  duration_ms: 27.002899
+  type: 'test'
+  ...
+# Subtest: path traversal and reserved health rejected
+ok 12 - path traversal and reserved health rejected
+  ---
+  duration_ms: 17.828596
+  type: 'test'
+  ...
+# Subtest: external symlink rejected
+ok 13 - external symlink rejected
+  ---
+  duration_ms: 6.835908
+  type: 'test'
+  ...
+# Subtest: internal symlink materialized and no link metadata
+ok 14 - internal symlink materialized and no link metadata
+  ---
+  duration_ms: 19.084256
+  type: 'test'
+  ...
+# Subtest: native profile binds immutable runtime and fixed command
+ok 15 - native profile binds immutable runtime and fixed command
+  ---
+  duration_ms: 12.503916
+  type: 'test'
+  ...
+# Subtest: static routing keeps prefix and uses shared service
+ok 16 - static routing keeps prefix and uses shared service
+  ---
+  duration_ms: 0.500374
+  type: 'test'
+  ...
+# Subtest: reject unknown manifest privileges and bad runtime
+ok 17 - reject unknown manifest privileges and bad runtime
+  ---
+  duration_ms: 6.866537
+  type: 'test'
+  ...
+# Subtest: refuse overwrite and package inside input
+ok 18 - refuse overwrite and package inside input
+  ---
+  duration_ms: 10.102881
+  type: 'test'
+  ...
+1..18
+# tests 18
+# suites 0
+# pass 18
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 244.531987

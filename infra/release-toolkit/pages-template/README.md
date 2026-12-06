@@ -1,0 +1,2 @@
+# CCVV AILAB releases
+Public feed only. Copy the contents of this template into the root of the approved public release repository. Configure Pages: Deploy from a branch, main, / (root). Keep .nojekyll. Protect main; use reviewed pull requests. Never commit keys, candidate artifacts, source, backups, tokens or private reports. The toolkit stages only verified signed manifests. Publish via an authorized human git push / PR, not the source repository GITHUB_TOKEN (branch Pages builds may not trigger from that token). A missing channel or path returns 404.

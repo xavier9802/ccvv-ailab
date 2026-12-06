@@ -1,0 +1,6 @@
+LOCAL MOCK ONLY — no CloudBase API calls
+{"operation":"install","job":"SUCCEEDED","observed":"READY","dataset":"a96dfb4b-94ae-4799-ae11-3effe8a1e42a"}
+{"operation":"disable","job":"SUCCEEDED","observed":"DISABLED","dataset":"a96dfb4b-94ae-4799-ae11-3effe8a1e42a"}
+{"operation":"enable","job":"SUCCEEDED","observed":"READY","dataset":"a96dfb4b-94ae-4799-ae11-3effe8a1e42a"}
+{"operation":"uninstall","job":"SUCCEEDED","observed":"ABSENT","dataset":"a96dfb4b-94ae-4799-ae11-3effe8a1e42a"}
+{"operation":"install","job":"SUCCEEDED","observed":"READY","dataset":"a96dfb4b-94ae-4799-ae11-3effe8a1e42a"}

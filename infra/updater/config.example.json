@@ -1,0 +1,20 @@
+{
+  "project": "/opt/next-platform",
+  "origin": "https://ailab.example.invalid",
+  "feed": "https://release.example.invalid/stable.json",
+  "keyId": "owner-release-1",
+  "channel": "stable",
+  "repositories": {
+    "core": [
+      "registry.example.invalid/ailab/core"
+    ],
+    "worker": [
+      "registry.example.invalid/ailab/worker"
+    ],
+    "runtime": [
+      "registry.example.invalid/ailab/runtime"
+    ]
+  },
+  "databaseOverlay": false,
+  "feedMode": "by-source"
+}

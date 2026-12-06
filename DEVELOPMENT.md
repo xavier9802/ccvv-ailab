@@ -1,0 +1,12 @@
+# Architecture decision — Self-Hosted Lite 0.3.2-alpha
+
+Decision supersedes CloudBase First / NoSQL First. Deployment: single Linux host, Docker Compose, Traefik file provider, PostgreSQL, external OCI build. Main DB migration preserves the V0.2 bounded catalog document inside JSONB to reduce behavioral changes, with separate append-only audit table. The core connects via a non-superuser role. Postgres.js pinned from upstream lock. Relational decomposition and Drizzle integration can follow, not a release gate. Legacy CloudBase optional storage/provider code remains outside default composition.
+
+## Runtime
+Core 384 MiB, DB 256 MiB, gateway 96 MiB, optional worker 128 MiB, optional static 48 MiB are hard container caps, not measured usage. Managed app 128–320 MiB, 0.1–0.5 CPU, max 2 containers, combined max 640 MiB and 0.9 CPU. Worker checks host MemAvailable and filesystem free blocks before starting. Reserve OS + Docker + peak overhead; assess actual host. Disk pull may consume more than estimate; operator reviews image size. No auto scaling or scale-to-zero. Remote and static modes save app process memory.
+
+## Execution and threat boundaries
+Web manages declarations and task queue; Worker reads PostgreSQL, validates exact trusted image/manifest approval, uses fixed docker CLI argument lists; no core/Traefik docker socket. Single Worker uses a session advisory lock, one job at a time, validates resources/labels and health identity, removes route before stop. Failure after effects is not automatically retried. Lock/session check before new tasks and final commit; no distributed HA guarantee. Existing trusted applications share ingress network and browser origin: can access same-origin interfaces subject to app auth, do not host untrusted images. Host Docker socket is privileged, OS hardening and actual network tests are required. Worker approval file managed by trusted OS operator, not UI. No rootless or multi-tenant hostile-code sandbox claimed.
+
+## Release boundaries
+Registered and optional manually configured static routes; optional stateless managed install/start/stop/uninstall. Upgrades/rollback, DB provisioning, cross-app SSO, Data Gateway service integration and signature verification are deferred. `managed` compatibility targets exact 0.3 and DevKit 0.2. Migration covers platform catalog + audit only, not arbitrary cloud business collections or cloud job tables. Old routes must be re-attested. All previous design and cloud evidence are historical.

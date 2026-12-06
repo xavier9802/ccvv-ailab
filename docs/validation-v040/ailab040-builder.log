@@ -1,0 +1,88 @@
+TAP version 13
+# Subtest: initialize stateless with correct identity and no placeholder package
+ok 1 - initialize stateless with correct identity and no placeholder package
+  ---
+  duration_ms: 86.034096
+  type: 'test'
+  ...
+# Subtest: refuse existing destination
+ok 2 - refuse existing destination
+  ---
+  duration_ms: 47.05649
+  type: 'test'
+  ...
+# Subtest: reject invalid slug before creating directory
+ok 3 - reject invalid slug before creating directory
+  ---
+  duration_ms: 44.842582
+  type: 'test'
+  ...
+# Subtest: postgres initialization remains Registered
+ok 4 - postgres initialization remains Registered
+  ---
+  duration_ms: 67.621971
+  type: 'test'
+  ...
+# Subtest: static check does not claim build pass
+ok 5 - static check does not claim build pass
+  ---
+  duration_ms: 53.894039
+  type: 'test'
+  ...
+# Subtest: contract drift is rejected
+ok 6 - contract drift is rejected
+  ---
+  duration_ms: 55.499943
+  type: 'test'
+  ...
+# Subtest: reject tag and zero digest
+ok 7 - reject tag and zero digest
+  ---
+  duration_ms: 104.245557
+  type: 'test'
+  ...
+# Subtest: reject placeholder domain and mismatched build mode
+ok 8 - reject placeholder domain and mismatched build mode
+  ---
+  duration_ms: 96.046955
+  type: 'test'
+  ...
+# Subtest: reject managed database application
+ok 9 - reject managed database application
+  ---
+  duration_ms: 64.528839
+  type: 'test'
+  ...
+# Subtest: candidate package round trip; source unchanged; no false verification
+ok 10 - candidate package round trip; source unchanged; no false verification
+  ---
+  duration_ms: 118.744496
+  type: 'test'
+  ...
+# Subtest: stateless managed candidate only
+ok 11 - stateless managed candidate only
+  ---
+  duration_ms: 47.984554
+  type: 'test'
+  ...
+# Subtest: generated application original contract and repository tests
+ok 12 - generated application original contract and repository tests
+  ---
+  duration_ms: 81.511868
+  type: 'test'
+  ...
+# Subtest: both build configs and mismatched path rejection
+ok 13 - both build configs and mismatched path rejection
+  ---
+  duration_ms: 110.184513
+  type: 'test'
+  ...
+1..13
+# tests 13
+# suites 0
+# pass 13
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1065.539344

@@ -1,0 +1,58 @@
+TAP version 13
+# Subtest: lock parse scoped package and fail unsupported format
+ok 1 - lock parse scoped package and fail unsupported format
+  ---
+  duration_ms: 2.507237
+  type: 'test'
+  ...
+# Subtest: allowlisted exact licenses and missing text
+ok 2 - allowlisted exact licenses and missing text
+  ---
+  duration_ms: 0.175417
+  type: 'test'
+  ...
+# Subtest: uninstalled lock entry never passes
+ok 3 - uninstalled lock entry never passes
+  ---
+  duration_ms: 3.967596
+  type: 'test'
+  ...
+# Subtest: installed metadata and text copied, SBOM inventory not legal clearance
+ok 4 - installed metadata and text copied, SBOM inventory not legal clearance
+  ---
+  duration_ms: 4.251316
+  type: 'test'
+  ...
+# Subtest: copyleft or unknown blocked
+ok 5 - copyleft or unknown blocked
+  ---
+  duration_ms: 3.391463
+  type: 'test'
+  ...
+# Subtest: missing text blocked
+ok 6 - missing text blocked
+  ---
+  duration_ms: 1.617673
+  type: 'test'
+  ...
+# Subtest: unlocked dependency blocked
+ok 7 - unlocked dependency blocked
+  ---
+  duration_ms: 3.213815
+  type: 'test'
+  ...
+# Subtest: review requires exact version/status and expiry
+ok 8 - review requires exact version/status and expiry
+  ---
+  duration_ms: 2.326863
+  type: 'test'
+  ...
+1..8
+# tests 8
+# suites 0
+# pass 8
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 102.230087

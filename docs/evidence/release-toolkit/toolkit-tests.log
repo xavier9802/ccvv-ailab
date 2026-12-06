@@ -1,0 +1,29 @@
+test_archive_regression (test_release.ReleaseTests.test_archive_regression) ... ok
+test_candidate_tamper (test_release.ReleaseTests.test_candidate_tamper) ... ok
+test_collision (test_release.ReleaseTests.test_collision) ... ok
+test_expiry (test_release.ReleaseTests.test_expiry) ... ok
+test_missing_route (test_release.ReleaseTests.test_missing_route) ... ok
+test_multisource_archive (test_release.ReleaseTests.test_multisource_archive) ... ok
+test_mutable_tag (test_release.ReleaseTests.test_mutable_tag) ... ok
+test_policy_placeholder (test_release.ReleaseTests.test_policy_placeholder) ... ok
+test_refresh_same_release (test_release.ReleaseTests.test_refresh_same_release) ... ok
+test_review_not_run_blocks (test_release.ReleaseTests.test_review_not_run_blocks) ... ok
+test_roundtrip_cli (test_release.ReleaseTests.test_roundtrip_cli) ... ok
+test_runtime_requires_worker (test_release.ReleaseTests.test_runtime_requires_worker) ... ok
+test_source_routes (test_release.ReleaseTests.test_source_routes) ... ok
+test_unsafe_migration (test_release.ReleaseTests.test_unsafe_migration) ... ok
+test_unsigned_or_tampered (test_release.ReleaseTests.test_unsigned_or_tampered) ... ok
+test_wrong_repository (test_release.ReleaseTests.test_wrong_repository) ... ok
+test_wrong_source_and_replay (test_release.ReleaseTests.test_wrong_source_and_replay) ... ok
+
+----------------------------------------------------------------------
+Ran 17 tests in 16.266s
+
+OK
+Staged public files: releases/stable/3/1c2b7d371a9b2ce678db2bcde2e3ff3bb6460a7229eb72d3ec0e38adb21e412a.json stable/from-1.json stable.json
+Staged public files: releases/stable/2/6627f04365ea59ad960fd07fcbdcffe07b3f4438e76c6d7a31a5ee7ea433149f.json stable/from-1.json stable.json
+Staged public files: releases/stable/2/ad22bfdc5ddcd9045ddc591c591593314b411e050f987b6b1d08d82c686871c3.json stable/from-1.json stable.json
+Staged public files: releases/stable/3/8d84b9396a5edfcde96841d5fa5c3d7cf8b609ad83d3db220869324db4e1f4a0.json stable/from-2.json stable.json
+Staged public files: releases/stable/4/25b37c6c6d510fdc2bf44678c4466271813fd6c329a2a8cee19bc86a034ea51f.json stable/from-1.json stable.json
+Staged public files: releases/stable/2/cd1c89ae6e2445eb8e57400f10d24ab985f03249558051af5f956cd4e8ec5f04.json stable/from-1.json stable.json
+Staged public files: releases/stable/2/f08f891af57c22533ed025ff680b6fdd47455247a6f3399c8a16fc0112152cf9.json stable/from-1.json stable.json

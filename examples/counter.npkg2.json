@@ -1,0 +1,1 @@
+{"id":"com.ccvv.counter","slug":"counter","version":"1.0.0","name":"字符计数工具","description":"浏览器端字符计数，无服务端数据。","kind":"static","basePath":"/apps/counter","platform":"0.4.x"}

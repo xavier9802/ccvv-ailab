@@ -1,0 +1,53 @@
+{
+  "manifestVersion": "1.0",
+  "id": "com.xavier.notes",
+  "name": "Notes 样板应用",
+  "version": "1.3.0",
+  "description": "Self-Hosted Lite 样板；浏览器本地笔记；需替换占位镜像为经审核的不可变镜像。",
+  "compatibility": {
+    "platform": ">=0.3.0-alpha <0.4.0",
+    "sdk": "^0.2.0"
+  },
+  "runtime": {
+    "type": "container",
+    "framework": "nextjs",
+    "port": 3000,
+    "healthCheck": "/api/health",
+    "stateless": true
+  },
+  "artifact": {
+    "image": "registry.example.invalid/notes@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "entrypoints": {
+    "frontend": "/"
+  },
+  "capabilities": {
+    "auth": "none",
+    "database": "none",
+    "storage": "none",
+    "ai": "none"
+  },
+  "permissions": [],
+  "configuration": {},
+  "deployment": {
+    "provider": "docker",
+    "resources": {
+      "cpu": 0.35,
+      "memoryMiB": 256
+    },
+    "scaling": {
+      "minInstances": 1,
+      "maxInstances": 1
+    }
+  },
+  "lifecycle": {
+    "preserveDataOnUninstall": true,
+    "migrationCompatibility": "none"
+  },
+  "routing": {
+    "mode": "path",
+    "slug": "notes",
+    "basePath": "/apps/notes",
+    "pathTransmission": true
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "manifestVersion": "1.0",
+  "id": "com.xavier.notes",
+  "name": "Notes 样板应用",
+  "version": "1.0.0",
+  "description": "仅用于协议校验的示例；镜像地址和摘要为占位，不可部署。",
+  "compatibility": {"platform": ">=0.1.0 <0.2.0", "sdk": "^0.1.0"},
+  "runtime": {"type": "container", "framework": "nextjs", "port": 3000, "healthCheck": "/api/health", "stateless": true},
+  "artifact": {"image": "registry.example.invalid/notes@sha256:0000000000000000000000000000000000000000000000000000000000000000"},
+  "entrypoints": {"frontend": "/", "admin": "/admin"},
+  "capabilities": {"auth": "required", "database": "required", "storage": "required", "ai": "none"},
+  "database": {
+    "provider": "cloudbase-nosql",
+    "schemaVersion": "1.0.0",
+    "collections": [
+      {
+        "name": "np_app_notes",
+        "description": "Notes app data, isolated by owner.",
+        "indexes": [
+          {"name": "idx_np_app_notes_owner", "unique": true, "fields": [{"name": "ownerId", "direction": 1}]}
+        ]
+      }
+    ]
+  },
+  "permissions": ["notes.read", "notes.write", "notes.manage"],
+  "configuration": {"siteName": {"type": "string", "secret": false, "default": "Notes"}, "maxNotes": {"type": "integer", "secret": false, "default": 100}},
+  "deployment": {"provider": "cloudbase", "resources": {"cpu": 0.5, "memoryMiB": 512}, "scaling": {"minInstances": 0, "maxInstances": 1}},
+  "lifecycle": {"preserveDataOnUninstall": true, "migrationCompatibility": "compatible", "migrationPath": "migrations/"}
+}

@@ -1,0 +1,757 @@
+TAP version 13
+# Subtest: TCBR contract constants and provider version are pinned
+ok 1 - TCBR contract constants and provider version are pinned
+  ---
+  duration_ms: 1.406813
+  type: 'test'
+  ...
+# Subtest: constructor requires credentials and rejects invalid env/region
+ok 2 - constructor requires credentials and rejects invalid env/region
+  ---
+  duration_ms: 1.26369
+  type: 'test'
+  ...
+# Subtest: credentials and token never appear in enumerable instance DTO
+ok 3 - credentials and token never appear in enumerable instance DTO
+  ---
+  duration_ms: 2.061883
+  type: 'test'
+  ...
+# Subtest: WRITE methods denied without explicit grant (default deny, zero calls)
+ok 4 - WRITE methods denied without explicit grant (default deny, zero calls)
+  ---
+  duration_ms: 1.261052
+  type: 'test'
+  ...
+# Subtest: legacy wildcard authorization is rejected
+ok 5 - legacy wildcard authorization is rejected
+  ---
+  duration_ms: 0.332794
+  type: 'test'
+  ...
+# Subtest: restricted grant authorizes an in-scope createService
+ok 6 - restricted grant authorizes an in-scope createService
+  ---
+  duration_ms: 2.074231
+  type: 'test'
+  ...
+# Subtest: restricted grant rejects wrong envId at authorization time
+ok 7 - restricted grant rejects wrong envId at authorization time
+  ---
+  duration_ms: 0.421872
+  type: 'test'
+  ...
+# Subtest: restricted grant rejects expired grant at authorization time
+ok 8 - restricted grant rejects expired grant at authorization time
+  ---
+  duration_ms: 0.262174
+  type: 'test'
+  ...
+# Subtest: restricted grant rejects wrong server, action, image, taskId and resources at call time
+ok 9 - restricted grant rejects wrong server, action, image, taskId and resources at call time
+  ---
+  duration_ms: 1.461152
+  type: 'test'
+  ...
+# Subtest: rollback never forwards caller-supplied extra parameters
+ok 10 - rollback never forwards caller-supplied extra parameters
+  ---
+  duration_ms: 1.968263
+  type: 'test'
+  ...
+# Subtest: createService rejects mutable image tags (no latest / no digest)
+ok 11 - createService rejects mutable image tags (no latest / no digest)
+  ---
+  duration_ms: 0.677634
+  type: 'test'
+  ...
+# Subtest: createService enforces registry whitelist and trusted releaseDigest
+ok 12 - createService enforces registry whitelist and trusted releaseDigest
+  ---
+  duration_ms: 1.195241
+  type: 'test'
+  ...
+# Subtest: read discovery methods map to verified actions and return redacted DTOs
+ok 13 - read discovery methods map to verified actions and return redacted DTOs
+  ---
+  duration_ms: 0.865258
+  type: 'test'
+  ...
+# Subtest: getStatus parses top-level BaseInfo / ServerConfig / OnlineVersionInfos
+ok 14 - getStatus parses top-level BaseInfo / ServerConfig / OnlineVersionInfos
+  ---
+  duration_ms: 0.764009
+  type: 'test'
+  ...
+# Subtest: getStatus parses string FlowRatio from real tcbr response
+ok 15 - getStatus parses string FlowRatio from real tcbr response
+  ---
+  duration_ms: 0.553761
+  type: 'test'
+  ...
+# Subtest: getOperationStatus sends ServerName and parses Task / IsExist / Steps
+ok 16 - getOperationStatus sends ServerName and parses Task / IsExist / Steps
+  ---
+  duration_ms: 0.905713
+  type: 'test'
+  ...
+# Subtest: getLogs uses only EnvId + RunId, parses string array and redacts entries
+ok 17 - getLogs uses only EnvId + RunId, parses string array and redacts entries
+  ---
+  duration_ms: 1.498256
+  type: 'test'
+  ...
+# Subtest: build logs are a distinct kind/action and never mixed with process logs
+ok 18 - build logs are a distinct kind/action and never mixed with process logs
+  ---
+  duration_ms: 0.595083
+  type: 'test'
+  ...
+# Subtest: temporary credentials add x-tc-token header without leaking it
+ok 19 - temporary credentials add x-tc-token header without leaking it
+  ---
+  duration_ms: 2.1839
+  type: 'test'
+  ...
+# Subtest: _call retries network/5xx errors only, with injected sleep
+ok 20 - _call retries network/5xx errors only, with injected sleep
+  ---
+  duration_ms: 0.945274
+  type: 'test'
+  ...
+# Subtest: _call does not retry non-retryable errors and sanitizes them
+ok 21 - _call does not retry non-retryable errors and sanitizes them
+  ---
+  duration_ms: 2.434044
+  type: 'test'
+  ...
+# Subtest: _call times out with AbortSignal.timeout
+ok 22 - _call times out with AbortSignal.timeout
+  ---
+  duration_ms: 18.501715
+  type: 'test'
+  ...
+# Subtest: API errors surface only code / requestId / action without raw secrets
+ok 23 - API errors surface only code / requestId / action without raw secrets
+  ---
+  duration_ms: 0.489498
+  type: 'test'
+  ...
+# Subtest: buildConfigItems encodes numeric and list config correctly
+ok 24 - buildConfigItems encodes numeric and list config correctly
+  ---
+  duration_ms: 0.332802
+  type: 'test'
+  ...
+# Subtest: manifest semantics: valid example
+ok 25 - manifest semantics: valid example
+  ---
+  duration_ms: 2.042071
+  type: 'test'
+  ...
+# Subtest: manifest semantics: invalid scaling
+ok 26 - manifest semantics: invalid scaling
+  ---
+  duration_ms: 0.35846
+  type: 'test'
+  ...
+# Subtest: manifest semantics: migration without db
+ok 27 - manifest semantics: migration without db
+  ---
+  duration_ms: 0.168718
+  type: 'test'
+  ...
+# Subtest: manifest semantics: required database needs declaration
+ok 28 - manifest semantics: required database needs declaration
+  ---
+  duration_ms: 0.138382
+  type: 'test'
+  ...
+# Subtest: manifest semantics: reserved platform collection rejected
+ok 29 - manifest semantics: reserved platform collection rejected
+  ---
+  duration_ms: 0.202314
+  type: 'test'
+  ...
+# Subtest: manifest semantics: unsupported database provider rejected
+ok 30 - manifest semantics: unsupported database provider rejected
+  ---
+  duration_ms: 0.122961
+  type: 'test'
+  ...
+# Subtest: manifest semantics: missing migration path
+ok 31 - manifest semantics: missing migration path
+  ---
+  duration_ms: 0.283365
+  type: 'test'
+  ...
+# Subtest: manifest artifact: placeholder rejected even with approved registry
+ok 32 - manifest artifact: placeholder rejected even with approved registry
+  ---
+  duration_ms: 0.263005
+  type: 'test'
+  ...
+# Subtest: manifest artifact: unknown registry rejected
+ok 33 - manifest artifact: unknown registry rejected
+  ---
+  duration_ms: 0.379377
+  type: 'test'
+  ...
+# Subtest: same request key returns existing job; changed body conflicts
+ok 34 - same request key returns existing job; changed body conflicts
+  ---
+  duration_ms: 3.915698
+  type: 'test'
+  ...
+# Subtest: instance busy: conflicting concurrent submissions rejected
+ok 35 - instance busy: conflicting concurrent submissions rejected
+  ---
+  duration_ms: 1.096034
+  type: 'test'
+  ...
+# Subtest: install/disable/enable/uninstall/reinstall preserve dataset in mock
+ok 36 - install/disable/enable/uninstall/reinstall preserve dataset in mock
+  ---
+  duration_ms: 7.726208
+  type: 'test'
+  ...
+# Subtest: crash after provider effect: re-open persisted stores and reconcile without duplicate effect
+ok 37 - crash after provider effect: re-open persisted stores and reconcile without duplicate effect
+  ---
+  duration_ms: 2.418648
+  type: 'test'
+  ...
+# Subtest: provider failure is attention, not success
+ok 38 - provider failure is attention, not success
+  ---
+  duration_ms: 1.786052
+  type: 'test'
+  ...
+# Subtest: production provider cannot be substituted into local engine
+ok 39 - production provider cannot be substituted into local engine
+  ---
+  duration_ms: 0.136708
+  type: 'test'
+  ...
+# Subtest: reject invalid operations and reserved keys
+ok 40 - reject invalid operations and reserved keys
+  ---
+  duration_ms: 0.634704
+  type: 'test'
+  ...
+# Subtest: liveness HTTP response over real loopback transport (Node harness, not Next.js)
+ok 41 - liveness HTTP response over real loopback transport (Node harness, not Next.js)
+  ---
+  duration_ms: 49.366145
+  type: 'test'
+  ...
+# Subtest: uncertain provider state blocks subsequent mutation until manual reconciliation (not implemented)
+ok 42 - uncertain provider state blocks subsequent mutation until manual reconciliation (not implemented)
+  ---
+  duration_ms: 2.090811
+  type: 'test'
+  ...
+# Subtest: gateway exports version and registry keeps identity fields without plaintext token
+ok 43 - gateway exports version and registry keeps identity fields without plaintext token
+  ---
+  duration_ms: 4.136735
+  type: 'test'
+  ...
+# Subtest: verifyApp returns sanitized DTO
+ok 44 - verifyApp returns sanitized DTO
+  ---
+  duration_ms: 3.300739
+  type: 'test'
+  ...
+# Subtest: platform core collections can never be granted
+ok 45 - platform core collections can never be granted
+  ---
+  duration_ms: 0.925815
+  type: 'test'
+  ...
+# Subtest: platform core collections can never be accessed through gateway
+ok 46 - platform core collections can never be accessed through gateway
+  ---
+  duration_ms: 2.053482
+  type: 'test'
+  ...
+# Subtest: gateway allows scoped read of business collection and writes complete ALLOW audit
+ok 47 - gateway allows scoped read of business collection and writes complete ALLOW audit
+  ---
+  duration_ms: 2.17862
+  type: 'test'
+  ...
+# Subtest: gateway enforces app token and install instance identity
+ok 48 - gateway enforces app token and install instance identity
+  ---
+  duration_ms: 1.42855
+  type: 'test'
+  ...
+# Subtest: gateway blocks cross-app access to business collections
+ok 49 - gateway blocks cross-app access to business collections
+  ---
+  duration_ms: 1.673724
+  type: 'test'
+  ...
+# Subtest: gateway enforces ownership atomically on update/delete and writes complete deny audit
+ok 50 - gateway enforces ownership atomically on update/delete and writes complete deny audit
+  ---
+  duration_ms: 1.742258
+  type: 'test'
+  ...
+# Subtest: gateway uses atomic provider methods without a read-before-write
+ok 51 - gateway uses atomic provider methods without a read-before-write
+  ---
+  duration_ms: 1.464557
+  type: 'test'
+  ...
+# Subtest: gateway falls back to findById then update/delete for legacy providers
+ok 52 - gateway falls back to findById then update/delete for legacy providers
+  ---
+  duration_ms: 1.645811
+  type: 'test'
+  ...
+# Subtest: gateway rejects token expiry, revocation and rotates tokens
+ok 53 - gateway rejects token expiry, revocation and rotates tokens
+  ---
+  duration_ms: 2.53384
+  type: 'test'
+  ...
+# Subtest: gateway enforces field allow-list and rejects nested/dotted field names
+ok 54 - gateway enforces field allow-list and rejects nested/dotted field names
+  ---
+  duration_ms: 2.697002
+  type: 'test'
+  ...
+# Subtest: gateway enforces operator allow-list and rejects $where/$expr
+ok 55 - gateway enforces operator allow-list and rejects $where/$expr
+  ---
+  duration_ms: 1.156988
+  type: 'test'
+  ...
+# Subtest: gateway forbids modifying ownership fields and nested ownership paths
+ok 56 - gateway forbids modifying ownership fields and nested ownership paths
+  ---
+  duration_ms: 0.581147
+  type: 'test'
+  ...
+# Subtest: gateway insert forces owner scope and writes complete write audit
+ok 57 - gateway insert forces owner scope and writes complete write audit
+  ---
+  duration_ms: 0.338603
+  type: 'test'
+  ...
+# Subtest: gateway sanitizes returned DTOs
+ok 58 - gateway sanitizes returned DTOs
+  ---
+  duration_ms: 0.755465
+  type: 'test'
+  ...
+# Subtest: gateway enforces pagination and request resource limits
+ok 59 - gateway enforces pagination and request resource limits
+  ---
+  duration_ms: 0.785253
+  type: 'test'
+  ...
+# Subtest: audit write failure does not swallow the original business error
+ok 60 - audit write failure does not swallow the original business error
+  ---
+  duration_ms: 0.358486
+  type: 'test'
+  ...
+# Subtest: discovery refuses missing target or profile
+ok 61 - discovery refuses missing target or profile
+  ---
+  duration_ms: 1.250584
+  type: 'test'
+  ...
+# Subtest: discovery invokes only tcb DescribeEnvs and strips sensitive fields (mock)
+ok 62 - discovery invokes only tcb DescribeEnvs and strips sensitive fields (mock)
+  ---
+  duration_ms: 1.387903
+  type: 'test'
+  ...
+# Subtest: discovery never invents success on CLI failure
+ok 63 - discovery never invents success on CLI failure
+  ---
+  duration_ms: 1.77764
+  type: 'test'
+  ...
+# Subtest: discovery rejects mismatch environment
+ok 64 - discovery rejects mismatch environment
+  ---
+  duration_ms: 0.381677
+  type: 'test'
+  ...
+# Subtest: engine exports the expected version
+ok 65 - engine exports the expected version
+  ---
+  duration_ms: 1.46394
+  type: 'test'
+  ...
+# Subtest: NoSQL engine submit is idempotent and blocks duplicate operations
+ok 66 - NoSQL engine submit is idempotent and blocks duplicate operations
+  ---
+  duration_ms: 7.621612
+  type: 'test'
+  ...
+# Subtest: NoSQL engine blocks a second job while one is active
+ok 67 - NoSQL engine blocks a second job while one is active
+  ---
+  duration_ms: 1.400191
+  type: 'test'
+  ...
+# Subtest: submit normalizes payload and hands a requestHash to createJob
+ok 68 - submit normalizes payload and hands a requestHash to createJob
+  ---
+  duration_ms: 2.733974
+  type: 'test'
+  ...
+# Subtest: P0-009: delayed async ensure completes as SUCCEEDED with READY instance
+ok 69 - P0-009: delayed async ensure completes as SUCCEEDED with READY instance
+  ---
+  duration_ms: 27.631183
+  type: 'test'
+  ...
+# Subtest: async ensure rejection lands in NEEDS_ATTENTION
+ok 70 - async ensure rejection lands in NEEDS_ATTENTION
+  ---
+  duration_ms: 2.381949
+  type: 'test'
+  ...
+# Subtest: ensure deadline timeout lands in NEEDS_ATTENTION and late result is ignored
+ok 71 - ensure deadline timeout lands in NEEDS_ATTENTION and late result is ignored
+  ---
+  duration_ms: 142.917994
+  type: 'test'
+  ...
+# Subtest: phased: ACCEPTED waits for cloud status, version and health before success
+ok 72 - phased: ACCEPTED waits for cloud status, version and health before success
+  ---
+  duration_ms: 5.134624
+  type: 'test'
+  ...
+# Subtest: unknown cloud status is never treated as success
+ok 73 - unknown cloud status is never treated as success
+  ---
+  duration_ms: 3.625756
+  type: 'test'
+  ...
+# Subtest: version mismatch lands in NEEDS_ATTENTION
+ok 74 - version mismatch lands in NEEDS_ATTENTION
+  ---
+  duration_ms: 2.943336
+  type: 'test'
+  ...
+# Subtest: health failure prevents completion
+ok 75 - health failure prevents completion
+  ---
+  duration_ms: 2.42785
+  type: 'test'
+  ...
+# Subtest: lease is instance-scoped and a stale token cannot complete the job
+ok 76 - lease is instance-scoped and a stale token cannot complete the job
+  ---
+  duration_ms: 1.217283
+  type: 'test'
+  ...
+# Subtest: crashAfterEffect keeps the job RUNNING with its lease retained
+ok 77 - crashAfterEffect keeps the job RUNNING with its lease retained
+  ---
+  duration_ms: 1.743163
+  type: 'test'
+  ...
+# Subtest: recover inspects real cloud state before calling provider recovery
+ok 78 - recover inspects real cloud state before calling provider recovery
+  ---
+  duration_ms: 1.833709
+  type: 'test'
+  ...
+# Subtest: NoSQL engine records provider failure as NEEDS_ATTENTION
+ok 79 - NoSQL engine records provider failure as NEEDS_ATTENTION
+  ---
+  duration_ms: 1.523084
+  type: 'test'
+  ...
+# Subtest: Engine rejects reused key with changed version and health endpoint
+ok 80 - Engine rejects reused key with changed version and health endpoint
+  ---
+  duration_ms: 0.936127
+  type: 'test'
+  ...
+# Subtest: provider exposes version and stable collection set
+ok 81 - provider exposes version and stable collection set
+  ---
+  duration_ms: 1.533593
+  type: 'test'
+  ...
+# Subtest: NoSQL provider rejects non-np collections
+ok 82 - NoSQL provider rejects non-np collections
+  ---
+  duration_ms: 1.026965
+  type: 'test'
+  ...
+# Subtest: createJob is idempotent with deterministic job id and writes job + audit atomically
+ok 83 - createJob is idempotent with deterministic job id and writes job + audit atomically
+  ---
+  duration_ms: 3.755966
+  type: 'test'
+  ...
+# Subtest: full normalized request hash conflicts when payload image or resources change
+ok 84 - full normalized request hash conflicts when payload image or resources change
+  ---
+  duration_ms: 1.525883
+  type: 'test'
+  ...
+# Subtest: parallel createJob on the same instance has exactly one winner
+ok 85 - parallel createJob on the same instance has exactly one winner
+  ---
+  duration_ms: 1.13218
+  type: 'test'
+  ...
+# Subtest: parallel createJob with the same key creates only one job
+ok 86 - parallel createJob with the same key creates only one job
+  ---
+  duration_ms: 0.832746
+  type: 'test'
+  ...
+# Subtest: transactions never call where()
+ok 87 - transactions never call where()
+  ---
+  duration_ms: 3.396198
+  type: 'test'
+  ...
+# Subtest: job transition rejects unexpected status and stale lease
+ok 88 - job transition rejects unexpected status and stale lease
+  ---
+  duration_ms: 4.802313
+  type: 'test'
+  ...
+# Subtest: lease renewal, token conflict, expiry and monotonic fencingToken
+ok 89 - lease renewal, token conflict, expiry and monotonic fencingToken
+  ---
+  duration_ms: 2.495772
+  type: 'test'
+  ...
+# Subtest: expired or mismatched lease cannot completeJob
+ok 90 - expired or mismatched lease cannot completeJob
+  ---
+  duration_ms: 1.496357
+  type: 'test'
+  ...
+# Subtest: active instance pointer is released after job completion
+ok 91 - active instance pointer is released after job completion
+  ---
+  duration_ms: 1.253779
+  type: 'test'
+  ...
+# Subtest: recoverExpiredLeases uses resolution for cloud conflict and never marks SUCCEEDED
+ok 92 - recoverExpiredLeases uses resolution for cloud conflict and never marks SUCCEEDED
+  ---
+  duration_ms: 1.186703
+  type: 'test'
+  ...
+# Subtest: recoverExpiredLeases moves stuck jobs to NEEDS_ATTENTION with audit
+ok 93 - recoverExpiredLeases moves stuck jobs to NEEDS_ATTENTION with audit
+  ---
+  duration_ms: 0.913017
+  type: 'test'
+  ...
+# Subtest: listJobs and listAudit support filtering and pagination
+ok 94 - listJobs and listAudit support filtering and pagination
+  ---
+  duration_ms: 0.898114
+  type: 'test'
+  ...
+# Subtest: schema management writes require explicit authorization
+ok 95 - schema management writes require explicit authorization
+  ---
+  duration_ms: 0.353408
+  type: 'test'
+  ...
+# Subtest: manifest validates inherited schema and rejects unknown fields
+ok 96 - manifest validates inherited schema and rejects unknown fields
+  ---
+  duration_ms: 6.147161
+  type: 'test'
+  ...
+# Subtest: manifest prevents granting platform catalog collection
+ok 97 - manifest prevents granting platform catalog collection
+  ---
+  duration_ms: 0.946604
+  type: 'test'
+  ...
+# Subtest: npkg reads bounded stored and deflated manifest; refuses traversal
+ok 98 - npkg reads bounded stored and deflated manifest; refuses traversal
+  ---
+  duration_ms: 4.920279
+  type: 'test'
+  ...
+# Subtest: password hash and cookie tampering
+ok 99 - password hash and cookie tampering
+  ---
+  duration_ms: 92.729535
+  type: 'test'
+  ...
+# Subtest: full API login, register, public visibility, edit, config, version, archive and audit
+ok 100 - full API login, register, public visibility, edit, config, version, archive and audit
+  ---
+  duration_ms: 130.163914
+  type: 'test'
+  ...
+# Subtest: admin mutation blocked without cookie and cross-origin
+ok 101 - admin mutation blocked without cookie and cross-origin
+  ---
+  duration_ms: 44.569907
+  type: 'test'
+  ...
+# Subtest: viewer cannot mutate, account removal invalidates existing session
+ok 102 - viewer cannot mutate, account removal invalidates existing session
+  ---
+  duration_ms: 125.051284
+  type: 'test'
+  ...
+# Subtest: no secret configuration or arbitrary config key is accepted
+ok 103 - no secret configuration or arbitrary config key is accepted
+  ---
+  duration_ms: 1.235126
+  type: 'test'
+  ...
+# Subtest: local repository serializes concurrent duplicate registrations atomically
+ok 104 - local repository serializes concurrent duplicate registrations atomically
+  ---
+  duration_ms: 10.598627
+  type: 'test'
+  ...
+# Subtest: production requires explicit auth settings and HTTPS origin
+ok 105 - production requires explicit auth settings and HTTPS origin
+  ---
+  duration_ms: 1.089835
+  type: 'test'
+  ...
+# Subtest: cloud repository uses fixed document transaction and audit atomic path (SDK-shaped fake)
+ok 106 - cloud repository uses fixed document transaction and audit atomic path (SDK-shaped fake)
+  ---
+  duration_ms: 1.858259
+  type: 'test'
+  ...
+# Subtest: runtime manifest schema matches canonical schema
+ok 107 - runtime manifest schema matches canonical schema
+  ---
+  duration_ms: 3.677834
+  type: 'test'
+  ...
+# Subtest: public catalog preserves routed deep links and absolute HTTPS
+ok 108 - public catalog preserves routed deep links and absolute HTTPS
+  ---
+  duration_ms: 1.099563
+  type: 'test'
+  ...
+# Subtest: public links reject arbitrary schemes, protocol-relative and root escape
+ok 109 - public links reject arbitrary schemes, protocol-relative and root escape
+  ---
+  duration_ms: 0.403291
+  type: 'test'
+  ...
+# Subtest: admin homepage uses only publicApps even if admin listing has unpublished apps
+ok 110 - admin homepage uses only publicApps even if admin listing has unpublished apps
+  ---
+  duration_ms: 2.468475
+  type: 'test'
+  ...
+# Subtest: only public projection fields survive and invalid rows are discarded
+ok 111 - only public projection fields survive and invalid rows are discarded
+  ---
+  duration_ms: 0.703426
+  type: 'test'
+  ...
+# Subtest: routing declaration and package roundtrip
+ok 112 - routing declaration and package roundtrip
+  ---
+  duration_ms: 6.545842
+  type: 'test'
+  ...
+# Subtest: route requires explicit trust and configured HTTPS origin
+ok 113 - route requires explicit trust and configured HTTPS origin
+  ---
+  duration_ms: 3.00011
+  type: 'test'
+  ...
+# Subtest: pending route preserves direct URL until operator attests; remove requires attestation
+ok 114 - pending route preserves direct URL until operator attests; remove requires attestation
+  ---
+  duration_ms: 1.435245
+  type: 'test'
+  ...
+# Subtest: path collision stays reserved after archive until manual gateway removal
+ok 115 - path collision stays reserved after archive until manual gateway removal
+  ---
+  duration_ms: 2.617742
+  type: 'test'
+  ...
+# Subtest: new release invalidates prior confirmation and requires a fresh plan
+ok 116 - new release invalidates prior confirmation and requires a fresh plan
+  ---
+  duration_ms: 1.218097
+  type: 'test'
+  ...
+# Subtest: different service cannot take existing route without removal
+ok 117 - different service cannot take existing route without removal
+  ---
+  duration_ms: 0.582289
+  type: 'test'
+  ...
+# Subtest: worker version and SDK transport are wired to the official tcbr SDK
+not ok 118 - worker version and SDK transport are wired to the official tcbr SDK
+  ---
+  duration_ms: 4.875806
+  type: 'test'
+  location: '/mnt/data/ui-work/next-platform-v0.3.0-alpha-selfhost-lite/tests/unit/worker.test.mjs:152:1'
+  failureType: 'testCodeFailure'
+  error: "Cannot find package 'tencentcloud-sdk-nodejs-tcbr' imported from /mnt/data/ui-work/next-platform-v0.3.0-alpha-selfhost-lite/services/deployment-worker/sdk-transport.mjs"
+  code: 'ERR_MODULE_NOT_FOUND'
+  stack: |-
+    Object.getPackageJSONURL (node:internal/modules/package_json_reader:256:9)
+    packageResolve (node:internal/modules/esm/resolve:768:81)
+    moduleResolve (node:internal/modules/esm/resolve:854:18)
+    defaultResolve (node:internal/modules/esm/resolve:984:11)
+    ModuleLoader.defaultResolve (node:internal/modules/esm/loader:780:12)
+    #cachedDefaultResolve (node:internal/modules/esm/loader:704:25)
+    ModuleLoader.resolve (node:internal/modules/esm/loader:687:38)
+    ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:305:38)
+    onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:643:36)
+    TracingChannel.tracePromise (node:diagnostics_channel:344:14)
+  ...
+# Subtest: worker refuses to start without runtime credentials
+ok 119 - worker refuses to start without runtime credentials
+  ---
+  duration_ms: 0.885699
+  type: 'test'
+  ...
+# Subtest: independent worker calls the CloudBase Provider directly and completes a phased deploy
+ok 120 - independent worker calls the CloudBase Provider directly and completes a phased deploy
+  ---
+  duration_ms: 35.206556
+  type: 'test'
+  ...
+# Subtest: runOnce processes queued jobs through the worker engine
+ok 121 - runOnce processes queued jobs through the worker engine
+  ---
+  duration_ms: 31.273034
+  type: 'test'
+  ...
+# Subtest: effect adapter never treats ResourceNotFound as an existing service
+ok 122 - effect adapter never treats ResourceNotFound as an existing service
+  ---
+  duration_ms: 17.280292
+  type: 'test'
+  ...
+1..122
+# tests 122
+# suites 0
+# pass 121
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 776.78336

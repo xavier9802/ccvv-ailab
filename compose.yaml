@@ -1,0 +1,186 @@
+name: next-platform
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 5m
+    max-file: '2'
+services:
+  db:
+    image: ${NP_POSTGRES_IMAGE:-postgres:16-bookworm}
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: next_platform
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${NP_PG_ADMIN_PASSWORD:?required}
+      NP_DB_PASSWORD: ${NP_DB_PASSWORD:?required}
+    command: [postgres, -c, shared_buffers=64MB, -c, max_connections=20, -c, work_mem=2MB, -c, maintenance_work_mem=32MB, -c, effective_cache_size=128MB, -c, password_encryption=scram-sha-256]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infra/selfhost/001-init.sql:/docker-entrypoint-initdb.d/001-init.sql:ro
+      - ./infra/selfhost/002-role.sh:/docker-entrypoint-initdb.d/002-role.sh:ro
+    networks: [data]
+    mem_limit: 256m
+    memswap_limit: 256m
+    cpus: '0.65'
+    logging: *logging
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U postgres -d next_platform']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  core:
+    image: ${NP_CORE_IMAGE:?required}
+    restart: unless-stopped
+    depends_on:
+      db: {condition: service_healthy}
+    environment:
+      NP_STORAGE: postgres
+      DATABASE_URL: postgresql://np_core:${NP_DB_PASSWORD:?required}@db:5432/next_platform
+      NP_ADMIN_NAME: ${NP_ADMIN_NAME:-admin}
+      NP_ADMIN_PASSWORD_HASH: ${NP_ADMIN_PASSWORD_HASH:?required}
+      NP_SESSION_SECRET: ${NP_SESSION_SECRET:?required}
+      NP_PUBLIC_ORIGIN: ${NP_PUBLIC_ORIGIN:?required}
+      NP_MANAGED_ENABLED: ${NP_MANAGED_ENABLED:-false}
+      NP_SERVICE_NAME: next-platform-core
+      NP_INSTALLER_ENABLED: ${NP_INSTALLER_ENABLED:-false}
+      NP_UPDATE_ENABLED: ${NP_UPDATE_ENABLED:-false}
+    volumes:
+      - ./runtime/installer/incoming:/installer-incoming
+      - ./runtime/updater-ipc:/updater-ipc:ro
+    networks: [data, ingress]
+    mem_limit: 384m
+    memswap_limit: 384m
+    cpus: '0.7'
+    user: '1000:1000'
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,noexec,size=32m
+      - /app/apps/platform-web/.next/cache:rw,nosuid,noexec,size=32m,uid=1000,gid=1000
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 100
+    logging: *logging
+    healthcheck:
+      test: [CMD, node, -e, 'fetch("http://127.0.0.1:3000/api/ready").then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))']
+      interval: 10s
+      timeout: 6s
+      retries: 12
+  gateway:
+    image: ${NP_TRAEFIK_IMAGE:-traefik:v3.6}
+    restart: unless-stopped
+    command:
+      - --api.dashboard=false
+      - --providers.file.directory=/routes
+      - --providers.file.watch=true
+      - --entrypoints.web.address=:80
+      - --entrypoints.websecure.address=:443
+      - --entrypoints.web.http.redirections.entrypoint.to=websecure
+      - --entrypoints.web.http.redirections.entrypoint.scheme=https
+      - --certificatesresolvers.le.acme.email=${NP_ACME_EMAIL:?required}
+      - --certificatesresolvers.le.acme.storage=/certs/acme.json
+      - --certificatesresolvers.le.acme.httpchallenge.entrypoint=web
+      - --log.level=INFO
+    ports: ['80:80', '443:443']
+    volumes:
+      - ./runtime/routes:/routes:ro
+      - certdata:/certs
+    networks: [ingress]
+    mem_limit: 96m
+    memswap_limit: 96m
+    cpus: '0.2'
+    security_opt: [no-new-privileges:true]
+    logging: *logging
+  worker:
+    profiles: [managed]
+    image: ${NP_WORKER_IMAGE:-next-platform-worker:unconfigured}
+    restart: unless-stopped
+    depends_on:
+      db: {condition: service_healthy}
+    environment:
+      NP_STORAGE: postgres
+      DATABASE_URL: postgresql://np_core:${NP_DB_PASSWORD:?required}@db:5432/next_platform
+      NP_PUBLIC_ORIGIN: ${NP_PUBLIC_ORIGIN:?required}
+      NP_INSTANCE_ID: ${NP_INSTANCE_ID:?required}
+      NP_MANAGED_ENABLED: ${NP_MANAGED_ENABLED:-false}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./runtime/routes:/routes
+      - ./runtime/policy:/policy:ro
+    networks: [data, ingress]
+    mem_limit: 128m
+    memswap_limit: 128m
+    cpus: '0.25'
+    logging: *logging
+    # Docker socket is host-equivalent authority; enable only after operator acceptance.
+  static:
+    profiles: [static]
+    image: ${NP_STATIC_IMAGE:-nginx:alpine}
+    restart: unless-stopped
+    volumes:
+      - ./runtime/static:/usr/share/nginx/html:ro
+      - ./infra/selfhost/static-nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    networks: [ingress]
+    mem_limit: 48m
+    memswap_limit: 48m
+    cpus: '0.1'
+    logging: *logging
+  installer:
+    profiles: [installer]
+    image: ${NP_WORKER_IMAGE:-next-platform-worker:unconfigured}
+    restart: unless-stopped
+    depends_on:
+      db: {condition: service_healthy}
+      installer-static: {condition: service_started}
+    command: [node, services/selfhost-worker/installer.mjs]
+    environment:
+      NP_STORAGE: postgres
+      DATABASE_URL: postgresql://np_core:${NP_DB_PASSWORD:?required}@db:5432/next_platform
+      NP_PUBLIC_ORIGIN: ${NP_PUBLIC_ORIGIN:?required}
+      NP_INSTANCE_ID: ${NP_INSTANCE_ID:?required}
+      NP_INSTALLER_ENABLED: ${NP_INSTALLER_ENABLED:-false}
+      NP_MANAGED_ENABLED: ${NP_MANAGED_ENABLED:-false}
+      NP_INSTALLER_HOST_ROOT: ${NP_INSTALLER_HOST_ROOT:-/opt/next-platform/runtime/installer}
+      NODE_OPTIONS: --max-old-space-size=80
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./runtime/routes:/routes
+      - ./runtime/policy:/policy:ro
+      - ./runtime/installer:/installer
+      - ./runtime/installer/incoming:/installer-incoming
+    networks: [data, ingress]
+    mem_limit: 160m
+    memswap_limit: 160m
+    cpus: '0.25'
+    logging: *logging
+  installer-static:
+    profiles: [installer]
+    image: ${NP_STATIC_IMAGE:-nginx:alpine}
+    restart: unless-stopped
+    volumes:
+      - ./runtime/installer/static:/usr/share/nginx/html:ro
+      - ./infra/selfhost/installer-static-nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    networks: [ingress]
+    mem_limit: 48m
+    memswap_limit: 48m
+    cpus: '0.1'
+    security_opt: [no-new-privileges:true]
+    logging: *logging
+  migrator:
+    profiles: [tools]
+    image: ${NP_WORKER_IMAGE:-next-platform-worker:unconfigured}
+    environment:
+      DATABASE_URL: postgresql://np_core:${NP_DB_PASSWORD:?required}@db:5432/next_platform
+    networks: [data]
+    volumes: [./runtime/migration:/migration:ro]
+    mem_limit: 160m
+    memswap_limit: 160m
+    command: [node, services/selfhost-worker/migrate.mjs, --help]
+    logging: *logging
+networks:
+  ingress:
+    name: next-platform-ingress
+  data:
+    internal: true
+volumes:
+  pgdata:
+  certdata:

@@ -1,0 +1,15 @@
+# Optional database provisioning candidate; requires explicit operator setup and acceptance.
+# docker compose -f compose.yaml -f compose.database.yaml --profile installer ...
+services:
+  db:
+    networks: [data, appdata]
+  installer:
+    environment:
+      NP_DATABASE_PROVISIONING: 'true'
+      NP_DB_ADMIN_URL_FILE: /run/ailab-db-admin/url
+    volumes:
+      - ./runtime/policy/db-admin-url:/run/ailab-db-admin/url:ro
+networks:
+  appdata:
+    name: next-platform-appdata
+    internal: true

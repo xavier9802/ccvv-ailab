@@ -1,0 +1,94 @@
+TAP version 13
+# Subtest: admin status routes to agent
+ok 1 - admin status routes to agent
+  ---
+  duration_ms: 7.893639
+  type: 'test'
+  ...
+# Subtest: unauthenticated requests rejected
+ok 2 - unauthenticated requests rejected
+  ---
+  duration_ms: 0.935568
+  type: 'test'
+  ...
+# Subtest: nonadmin rejected
+ok 3 - nonadmin rejected
+  ---
+  duration_ms: 0.999971
+  type: 'test'
+  ...
+# Subtest: cross origin rejected
+ok 4 - cross origin rejected
+  ---
+  duration_ms: 0.959296
+  type: 'test'
+  ...
+# Subtest: disabled by default
+ok 5 - disabled by default
+  ---
+  duration_ms: 0.958765
+  type: 'test'
+  ...
+# Subtest: apply requires confirmation and digest
+ok 6 - apply requires confirmation and digest
+  ---
+  duration_ms: 6.908055
+  type: 'test'
+  ...
+# Subtest: no arbitrary operation or URL forwarding
+ok 7 - no arbitrary operation or URL forwarding
+  ---
+  duration_ms: 4.063766
+  type: 'test'
+  ...
+# Subtest: offline envelope bounded
+ok 8 - offline envelope bounded
+  ---
+  duration_ms: 3.18338
+  type: 'test'
+  ...
+# Subtest: manual rollback explicit confirmation
+ok 9 - manual rollback explicit confirmation
+  ---
+  duration_ms: 1.923323
+  type: 'test'
+  ...
+# Subtest: maintenance gate blocks platform writes, not reads
+ok 10 - maintenance gate blocks platform writes, not reads
+  ---
+  duration_ms: 22.218818
+  type: 'test'
+  ...
+# Subtest: old and new runtime digest remain independently approved
+ok 11 - old and new runtime digest remain independently approved
+  ---
+  duration_ms: 1.724929
+  type: 'test'
+  ...
+# Subtest: historical signed native package retains original runtime
+ok 12 - historical signed native package retains original runtime
+  ---
+  duration_ms: 0.552687
+  type: 'test'
+  ...
+# Subtest: unapproved, ambiguous and excessive runtime history fail closed
+ok 13 - unapproved, ambiguous and excessive runtime history fail closed
+  ---
+  duration_ms: 1.149093
+  type: 'test'
+  ...
+# Subtest: real Python Unix socket authenticates Node HMAC client and rejects wrong key
+ok 14 - real Python Unix socket authenticates Node HMAC client and rejects wrong key
+  ---
+  duration_ms: 695.076232
+  type: 'test'
+  ...
+1..14
+# tests 14
+# suites 0
+# pass 14
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 805.48183

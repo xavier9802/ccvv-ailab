@@ -1,0 +1,104 @@
+import sys,unittest,tempfile,subprocess,time,base64,json,copy
+from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'infra/updater'))
+from agent import verify,Reject,Engine,dump,Host,parse
+REF='registry.example.com/ailab/core@sha256:'+'a'*64
+OLD='registry.example.com/ailab/core@sha256:'+'b'*64
+class FakeHost:
+ def __init__(self,fail=False): self.ref=OLD;self.fail=fail;self.calls=[]
+ def preflight(self,m): self.calls.append('preflight');return ['core','installer']
+ def pull(self,ref,offline):self.calls.append('pull')
+ def idle(self):return {'apps':[]}
+ def maintenance(self,enabled):self.calls.append('maintenance:'+str(enabled))
+ def stop(self,s):self.calls.append('stop:'+','.join(s))
+ def backup(self,d,s):d.mkdir();self.calls.append('backup');(d/'metadata.json').write_text('{}')
+ def migrate(self,ops):self.calls.append('migrate')
+ def update_env(self,i):self.ref=i['core'];self.calls.append('switch')
+ def envdata(self):return '',{'NP_CORE_IMAGE':self.ref}
+ def start(self,s):self.calls.append('start:'+','.join(s))
+ def health(self,s,i):
+  if self.fail and self.ref==REF:raise Reject('HEALTH_TIMEOUT')
+ def restore(self,d,restore_runtime=False):self.ref=OLD;self.calls.append('restore');return {'core':OLD}
+ def image(self,ref):return ref
+class Test(unittest.TestCase):
+ @classmethod
+ def setUpClass(cls):
+  cls.d=tempfile.TemporaryDirectory();cls.root=Path(cls.d.name);cls.priv=cls.root/'private.pem';cls.pub=cls.root/'release-public.pem'
+  subprocess.run(['openssl','genpkey','-algorithm','ED25519','-out',str(cls.priv)],check=True,capture_output=True);subprocess.run(['openssl','pkey','-in',str(cls.priv),'-pubout','-out',str(cls.pub)],check=True,capture_output=True)
+  cls.cfg={'keyId':'owner','channel':'stable','repositories':{'core':['registry.example.com/ailab/core']}};cls.base={'version':'5.0.0-rc.1','sequence':1,'highest':1,'history':[]}
+ @classmethod
+ def tearDownClass(cls):cls.d.cleanup()
+ def manifest(self):
+  now=int(time.time());return {'format':1,'product':'ccvv-ailab','version':'5.0.0-rc.2','sequence':2,'fromSequence':1,'channel':'stable','issuedAt':now-1,'expiresAt':now+1200,'components':{'core':REF},'migrations':[],'notes':'test','rollbackCompatible':True}
+ def signed(self,m):
+  raw=json.dumps(m).encode();f=self.root/'message';f.write_bytes(raw);s=subprocess.run(['openssl','pkeyutl','-sign','-inkey',str(self.priv),'-rawin','-in',str(f)],check=True,capture_output=True).stdout;return {'keyId':'owner','payload':base64.b64encode(raw).decode(),'signature':base64.b64encode(s).decode()}
+ def check(self,m):return verify(self.signed(m),self.pub,self.cfg,self.base)
+ def test_signature(self):self.assertEqual(self.check(self.manifest())[0]['sequence'],2)
+ def test_publisher_cli_roundtrip(self):
+  m=self.manifest(); f=self.root/'manifest.json'; out=self.root/'signed.json';f.write_text(json.dumps(m))
+  script=Path(__file__).resolve().parents[2]/'infra/updater/release-sign.py'
+  subprocess.run([sys.executable,str(script),str(f),str(self.priv),str(out),'--key-id','owner'],check=True,capture_output=True)
+  self.assertEqual(verify(json.loads(out.read_text()),self.pub,self.cfg,self.base)[0],m)
+ def test_tamper(self):
+  e=self.signed(self.manifest());e['payload']=base64.b64encode(b'{}').decode()
+  with self.assertRaisesRegex(Reject,'SIGNATURE_INVALID'):verify(e,self.pub,self.cfg,self.base)
+ def test_unknown_key(self):
+  e=self.signed(self.manifest());e['keyId']='unknown'
+  with self.assertRaisesRegex(Reject,'UNTRUSTED_KEY'):verify(e,self.pub,self.cfg,self.base)
+ def test_sequence(self):
+  m=self.manifest();m['sequence']=1
+  with self.assertRaisesRegex(Reject,'RELEASE_SEQUENCE'):self.check(m)
+ def test_wrong_source_version(self):
+  m=self.manifest();m['fromSequence']=0
+  with self.assertRaisesRegex(Reject,'RELEASE_SEQUENCE'):self.check(m)
+ def test_expired(self):
+  m=self.manifest();m['expiresAt']=0
+  with self.assertRaisesRegex(Reject,'RELEASE_EXPIRED'):self.check(m)
+ def test_tag(self):
+  m=self.manifest();m['components']['core']='registry.example.com/ailab/core:latest'
+  with self.assertRaisesRegex(Reject,'IMAGE_NOT_APPROVED'):self.check(m)
+ def test_wrong_repo(self):
+  m=self.manifest();m['components']['core']=REF.replace('/core','/malicious')
+  with self.assertRaisesRegex(Reject,'IMAGE_NOT_APPROVED'):self.check(m)
+ def test_rollback_compatibility(self):
+  m=self.manifest();m['rollbackCompatible']=False
+  with self.assertRaisesRegex(Reject,'ROLLBACK_COMPATIBILITY_REQUIRED'):self.check(m)
+ def test_wrong_channel(self):
+  m=self.manifest();m['channel']='beta'
+  with self.assertRaisesRegex(Reject,'RELEASE_INCOMPATIBLE'):self.check(m)
+ def test_migration(self):
+  m=self.manifest();m['migrations']=[{'id':'add_foo','table':'np_catalog','column':'foo','type':'text'}];self.check(m);m['migrations'][0]['column']='x;drop table'
+  with self.assertRaisesRegex(Reject,'MIGRATION_UNSAFE'):self.check(m)
+ def test_migration_table_scope(self):
+  m=self.manifest();m['migrations']=[{'id':'add_foo','table':'patients','column':'foo','type':'text'}]
+  with self.assertRaisesRegex(Reject,'MIGRATION_UNSAFE'):self.check(m)
+ def test_runtime_requires_worker(self):
+  m=self.manifest();m['components']['runtime']=REF;cfg=copy.deepcopy(self.cfg);cfg['repositories']['runtime']=cfg['repositories']['core']
+  with self.assertRaisesRegex(Reject,'RUNTIME_REQUIRES_COMPATIBLE_WORKER'):verify(self.signed(m),self.pub,cfg,self.base)
+ def test_runtime_rotation_preserves_installed_and_previous(self):
+  d=Path(tempfile.mkdtemp(dir=self.root));h=Host({'project':str(d)});h.policy=d/'policy.json';dump(h.policy,{'runtimes':{'ailab-node22-v1':OLD},'keys':[]});h.image=lambda r:r
+  c={'apps':[{'installer':{'kind':'native','image':OLD},'previousRelease':{'spec':{'kind':'native','image':OLD}}}]};v=h.runtime_plan(REF,c)
+  self.assertEqual(v['runtimes']['ailab-node22-v1'],REF);self.assertEqual(v['runtimeHistory']['ailab-node22-v1'],[OLD])
+  c['apps'][0]['installer']['image']='unknown';self.assertRaisesRegex(Reject,'APP_RUNTIME_NOT_APPROVED',h.runtime_plan,REF,c)
+ def test_duplicate_json(self):
+  with self.assertRaisesRegex(Reject,'DUPLICATE_JSON_KEY'):parse(b'{"x":1,"x":2}')
+ def engine(self,host):
+  d=Path(tempfile.mkdtemp(dir=self.root));(d/'backups').mkdir();(d/'release-public.pem').write_bytes(self.pub.read_bytes());dump(d/'state.json',copy.deepcopy(self.base));return Engine(d,self.cfg,host)
+ def runjob(self,e,m):
+  plan=e.check(self.signed(m));e.queue(plan['digest'],'admin');end=time.monotonic()+5
+  while e.status()['job']['status']=='RUNNING' and time.monotonic()<end:time.sleep(.01)
+  return e.status()
+ def test_success(self):
+  h=FakeHost();e=self.engine(h);s=self.runjob(e,self.manifest());self.assertEqual(s['job']['status'],'SUCCEEDED');self.assertEqual(s['sequence'],2);self.assertLess(h.calls.index('backup'),h.calls.index('switch'))
+ def test_failed_health_rollback(self):
+  h=FakeHost(True);e=self.engine(h);s=self.runjob(e,self.manifest());self.assertEqual(s['job']['status'],'ROLLED_BACK');self.assertEqual(s['sequence'],1);self.assertEqual(h.ref,OLD)
+ def test_restart_fail_closed(self):
+  h=FakeHost();e=self.engine(h);e.state['job']={'status':'RUNNING'};e.save();n=Engine(e.home,self.cfg,h);self.assertEqual(n.status()['job']['status'],'NEEDS_ATTENTION');self.assertRaises(Reject,n.check,self.signed(self.manifest()))
+ def test_manual_rollback_monotonic(self):
+  h=FakeHost();e=self.engine(h);self.runjob(e,self.manifest());e.queue(None,'admin',True);end=time.monotonic()+5
+  while e.status()['job']['status']=='RUNNING' and time.monotonic()<end:time.sleep(.01)
+  s=e.status();self.assertEqual(s['sequence'],1);self.assertEqual(s['highest'],2);self.assertRaises(Reject,e.check,self.signed(self.manifest()))
+ def test_check_required(self):self.assertRaises(Reject,self.engine(FakeHost()).queue,'a'*64,'admin')
+ def test_preload_missing(self):
+  h=FakeHost();h.image=lambda r: (_ for _ in ()).throw(Reject('IMAGE_IDENTITY'));e=self.engine(h);self.assertRaises(Reject,e.check,self.signed(self.manifest()))
+if __name__=='__main__':unittest.main()

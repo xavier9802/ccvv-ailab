@@ -1,0 +1,21 @@
+test_ai (__main__.ManifestTest.test_ai) ... ok
+test_bad_id (__main__.ManifestTest.test_bad_id) ... ok
+test_data_delete (__main__.ManifestTest.test_data_delete) ... ok
+test_db_collection_name (__main__.ManifestTest.test_db_collection_name) ... ok
+test_db_index_direction (__main__.ManifestTest.test_db_index_direction) ... ok
+test_db_provider (__main__.ManifestTest.test_db_provider) ... ok
+test_db_schema_version (__main__.ManifestTest.test_db_schema_version) ... ok
+test_fixture (__main__.ManifestTest.test_fixture) ... ok
+test_latest (__main__.ManifestTest.test_latest) ... ok
+test_path (__main__.ManifestTest.test_path) ... ok
+test_schema (__main__.ManifestTest.test_schema) ... ok
+test_secret_default (__main__.ManifestTest.test_secret_default) ... ok
+test_stateless (__main__.ManifestTest.test_stateless) ... ok
+test_unknown_field (__main__.ManifestTest.test_unknown_field) ... ok
+test_version (__main__.ManifestTest.test_version) ... ok
+test_wrong_type (__main__.ManifestTest.test_wrong_type) ... ok
+
+----------------------------------------------------------------------
+Ran 16 tests in 0.058s
+
+OK

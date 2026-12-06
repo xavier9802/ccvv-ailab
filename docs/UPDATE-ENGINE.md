@@ -1,0 +1,5 @@
+# Update Engine architecture
+
+User-facing Blue Orbit Update Center → admin-only same-origin `/api/updates` → HMAC (timestamp, nonce, request body) over local Unix Socket → root-owned host systemd agent → fixed Docker/Compose and constrained PostgreSQL operations. No public agent port, no Core Docker Socket. The updater has host-admin authority; review it as first-party control-plane code. No arbitrary command, supplied paths or remote URLs accepted. Pinned HTTPS source, Ed25519 release key, monotonic sequence, exact source release, approved repository/digest and explicit user confirmation are required. State is atomically persisted; ambiguous interruption blocks future updates.
+
+The original NPKG V2 wire format is unchanged. Runtime policy adds a bounded `runtimeHistory` map so existing native applications keep their original signed runtime digest. The public developer policy, blue-white brand and NPAS V2.1 performance/PWA gates remain unchanged. This is a V5 candidate, not completed V5.0 final. See `infra/updater/README.md` for setup, limitations, signed release schema and staging tests.

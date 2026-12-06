@@ -1,0 +1,15 @@
+{
+  "reviewer": "REPLACE_WITH_ACTUAL_REVIEWER",
+  "candidateSha256": "REPLACE",
+  "manifestSha256": "REPLACE",
+  "reportSha256": "REPLACE",
+  "checks": {
+    "stagingUpgrade": "NOT_RUN",
+    "rollbackCompatibility": "NOT_RUN",
+    "performance": "NOT_RUN",
+    "pwa": "NOT_RUN",
+    "security": "NOT_RUN",
+    "imageLicenses": "NOT_RUN",
+    "backupRestore": "NOT_RUN"
+  }
+}

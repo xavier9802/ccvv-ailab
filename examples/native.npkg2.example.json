@@ -1,0 +1,1 @@
+{"id":"com.example.myapp","slug":"myapp","version":"1.0.0","name":"标准运行时应用","description":"无状态 Next.js 应用，替换为实际项目身份和运行时摘要。","kind":"native","basePath":"/apps/myapp","platform":"0.4.x","runtime":"ailab-node22-v1","runtimeDigest":"0000000000000000000000000000000000000000000000000000000000000000","arch":"linux/amd64","memoryMiB":256,"cpu":0.35,"stateless":true}

@@ -1,0 +1,16 @@
+# Copy only after reserving the path in the platform and checking every existing route.
+# Substitute a verified hostname and slug. No StripPrefix.
+http:
+  routers:
+    np-static-tool:
+      rule: 'Host(`platform.example.com`) && (Path(`/apps/tool`) || PathPrefix(`/apps/tool/`))'
+      entryPoints: [websecure]
+      priority: 100
+      service: np-static-tool
+      tls:
+        certResolver: le
+  services:
+    np-static-tool:
+      loadBalancer:
+        servers:
+          - url: http://static:8080

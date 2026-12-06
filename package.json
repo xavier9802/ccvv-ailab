@@ -1,0 +1,35 @@
+{
+  "name": "next-platform",
+  "version": "0.4.0-alpha",
+  "private": true,
+  "packageManager": "pnpm@10.11.0",
+  "engines": {
+    "node": ">=22.16.0 <23"
+  },
+  "scripts": {
+    "test:local": "node --test tests/unit/*.test.mjs",
+    "test:schema": "python3 tests/unit/test_schema.py",
+    "test:worker": "node --test tests/unit/worker.test.mjs",
+    "demo:local": "node scripts/demo-local.mjs",
+    "probe:cloud": "node tests/cloudbase/discover.mjs",
+    "worker:once": "node services/deployment-worker/index.mjs once",
+    "worker:start": "node services/deployment-worker/index.mjs start",
+    "dev": "pnpm --filter @next-platform/web dev",
+    "build": "pnpm --filter @next-platform/web build",
+    "typecheck": "pnpm --filter @next-platform/web typecheck && pnpm --filter @next-platform/notes typecheck",
+    "dev:notes": "pnpm --filter @next-platform/notes dev",
+    "build:notes": "pnpm --filter @next-platform/notes build",
+    "build:all": "pnpm --filter @next-platform/web build && pnpm --filter @next-platform/notes build",
+    "test:product": "node --test tests/unit/product.test.mjs",
+    "test:selfhost": "node --test tests/selfhost/*.test.mjs",
+    "worker:selfhost": "node services/selfhost-worker/index.mjs",
+    "license:inventory": "node scripts/license-audit.mjs --inventory",
+    "license:check": "node scripts/license-audit.mjs --gate",
+    "test:license": "node --test tests/compliance/*.test.mjs",
+    "test:installer": "node --test tests/installer/*.test.mjs",
+    "npkg2": "node scripts/npkg2.mjs",
+    "test:updater": "python3 -m unittest discover -s tests/updater -v && node --test tests/updater/*.test.mjs",
+    "test:release": "python3 -m unittest discover -s tests/release-toolkit -v"
+  },
+  "license": "UNLICENSED"
+}

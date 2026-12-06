@@ -1,0 +1,1 @@
+14 TS/TSX files passed transpile syntax (not full typecheck).

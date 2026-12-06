@@ -1,0 +1,9 @@
+{
+  "keyId": "owner-release-1",
+  "channel": "stable",
+  "repositories": {
+    "core": ["ghcr.io/replace-owner/ccvv-ailab-core"],
+    "worker": ["ghcr.io/replace-owner/ccvv-ailab-worker"],
+    "runtime": ["ghcr.io/replace-owner/ccvv-ailab-runtime"]
+  }
+}

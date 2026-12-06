@@ -1,0 +1,373 @@
+#!/usr/bin/env python3
+"""First-party privileged updater. No shell, no user-supplied commands/paths."""
+import base64, contextlib, hashlib, hmac, http.server, json, os, re, shutil, socketserver, subprocess, tarfile, tempfile, threading, time, urllib.request, uuid
+from pathlib import Path
+try:  # POSIX-only: the privileged agent refuses to start without it, but the
+    import fcntl  # offline signing/verification toolkit must stay importable on
+except ImportError:  # a non-POSIX signing workstation (e.g. Windows offline box).
+    fcntl = None
+
+MAX=256*1024
+IMAGE=re.compile(r'[a-z0-9][a-z0-9.:-]*/[a-z0-9][a-z0-9._/-]*@sha256:[a-f0-9]{64}\Z')
+VERSION=re.compile(r'\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?\Z')
+IDENT=re.compile(r'[a-z][a-z0-9_]{0,39}\Z')
+ACTIVE={'UPLOADING','QUEUED','RUNNING','NEEDS_ATTENTION'}
+class Reject(Exception): pass
+
+def require(condition, code):
+    if not condition: raise Reject(code)
+
+def atomic(path, data, mode=0o600):
+    path=Path(path)
+    fd,tmp=tempfile.mkstemp(dir=path.parent,prefix='.update-')
+    try:
+        if hasattr(os,'fchmod'): os.fchmod(fd,mode)  # not available on Windows workstations
+        with os.fdopen(fd,'wb') as f: f.write(data); f.flush(); os.fsync(f.fileno())
+        os.replace(tmp,path)
+        if hasattr(os,'O_DIRECTORY'):  # directory fsync is POSIX-only durability
+            d=os.open(path.parent,os.O_DIRECTORY); os.fsync(d); os.close(d)
+    finally:
+        if os.path.exists(tmp): os.unlink(tmp)
+
+def dump(path,obj): atomic(path,json.dumps(obj,ensure_ascii=False,indent=2).encode())
+def parse(raw):
+    def pairs(items):
+        d={}
+        for k,v in items:
+            require(k not in d,'DUPLICATE_JSON_KEY'); d[k]=v
+        return d
+    return json.loads(raw,object_pairs_hook=pairs,parse_constant=lambda _: (_ for _ in ()).throw(Reject('INVALID_JSON')))
+
+def digest(path):
+    with open(path,'rb') as f: return hashlib.file_digest(f,'sha256').hexdigest()
+
+def verify(envelope, key, cfg, state, now=None):
+    now=int(time.time()) if now is None else now
+    require(isinstance(envelope,dict) and set(envelope)=={'keyId','payload','signature'},'ENVELOPE_INVALID')
+    require(envelope['keyId']==cfg['keyId'],'UNTRUSTED_KEY')
+    try: raw=base64.b64decode(envelope['payload'],validate=True); sig=base64.b64decode(envelope['signature'],validate=True)
+    except Exception: raise Reject('ENCODING_INVALID')
+    require(len(raw)<=MAX and len(sig)==64,'ENVELOPE_SIZE')
+    with tempfile.TemporaryDirectory() as d:
+        p=Path(d); (p/'msg').write_bytes(raw); (p/'sig').write_bytes(sig)
+        r=subprocess.run(['openssl','pkeyutl','-verify','-pubin','-inkey',str(key),'-rawin','-in',str(p/'msg'),'-sigfile',str(p/'sig')],capture_output=True,timeout=10)
+        require(r.returncode==0,'SIGNATURE_INVALID')
+    m=parse(raw)
+    require(isinstance(m,dict) and set(m)=={'format','product','version','sequence','fromSequence','channel','issuedAt','expiresAt','components','migrations','notes','rollbackCompatible'},'MANIFEST_FIELDS')
+    require(m['rollbackCompatible'] is True,'ROLLBACK_COMPATIBILITY_REQUIRED')
+    require(m['format']==1 and m['product']=='ccvv-ailab' and m['channel']==cfg['channel'],'RELEASE_INCOMPATIBLE')
+    require(isinstance(m['version'],str) and len(m['version'])<=64 and VERSION.fullmatch(m['version']),'VERSION_INVALID')
+    require(type(m['sequence']) is int and type(m['fromSequence']) is int and 0<m['sequence']<=2**31-1 and m['sequence']>state['highest'] and m['fromSequence']==state['sequence'],'RELEASE_SEQUENCE')
+    require(type(m['issuedAt']) is int and type(m['expiresAt']) is int and m['issuedAt']<=now+60 and now<m['expiresAt']<=m['issuedAt']+30*86400,'RELEASE_EXPIRED')
+    c=m['components']; require(isinstance(c,dict) and 'core' in c and set(c)<= {'core','worker','runtime'},'COMPONENTS_INVALID')
+    for k,v in c.items():
+        require(isinstance(v,str) and IMAGE.fullmatch(v) and not v.endswith('0'*64) and v.split('@')[0] in cfg['repositories'].get(k,[]),'IMAGE_NOT_APPROVED')
+    require('runtime' not in c or 'worker' in c,'RUNTIME_REQUIRES_COMPATIBLE_WORKER')
+    require(isinstance(m['notes'],str) and len(m['notes'])<=8000,'NOTES_INVALID')
+    require(isinstance(m['migrations'],list) and len(m['migrations'])<=20,'MIGRATIONS_INVALID')
+    ids=set()
+    for op in m['migrations']:
+        require(isinstance(op,dict) and set(op)=={'id','table','column','type'} and all(isinstance(v,str) for v in op.values()),'MIGRATION_INVALID')
+        require(IDENT.fullmatch(op['id']) and op['id'] not in ids and op['table'] in ['np_catalog','np_catalog_audit'] and IDENT.fullmatch(op['column']) and op['type'] in ['text','bigint','boolean','jsonb','timestamptz'],'MIGRATION_UNSAFE'); ids.add(op['id'])
+    return m,hashlib.sha256(raw).hexdigest()
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self,*a,**kw): raise Reject('REDIRECT_REJECTED')
+
+def fetch_json(url, limit=MAX):
+    require(isinstance(url,str) and url.startswith('https://'),'HTTPS_REQUIRED')
+    from urllib.parse import urlsplit
+    u=urlsplit(url); require(u.hostname and not u.username and not u.password and not u.fragment,'URL_INVALID')
+    opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
+    with opener.open(urllib.request.Request(url,headers={'Accept':'application/json','Accept-Encoding':'identity'}),timeout=15) as r:
+        raw=r.read(limit+1); require(len(raw)<=limit,'RESPONSE_TOO_LARGE'); return parse(raw)
+
+def release_feed(cfg, state):
+    mode=cfg.get('feedMode','legacy')
+    require(mode in ['legacy','by-source'],'FEED_MODE_INVALID')
+    if mode=='legacy': return cfg['feed']
+    from urllib.parse import urlsplit, urlunsplit
+    u=urlsplit(cfg['feed']); channel=cfg['channel']; sequence=state['sequence']
+    require(channel in ['stable','beta','nightly'] and type(sequence) is int and 0<=sequence<=2**31-1,'FEED_SOURCE_INVALID')
+    require(u.scheme=='https' and u.hostname and not u.username and not u.password and not u.query and not u.fragment and u.path.endswith('/'+channel+'.json'),'FEED_PATH_INVALID')
+    return urlunsplit((u.scheme,u.netloc,u.path[:-5]+'/from-'+str(sequence)+'.json','',''))
+
+def fetch_release(cfg,state):
+    import urllib.error
+    try: return fetch_json(release_feed(cfg,state))
+    except urllib.error.HTTPError as e:
+        if e.code==404 and cfg.get('feedMode')=='by-source': raise Reject('NO_RELEASE_FOR_SOURCE') from e
+        raise
+
+class Host:
+    def __init__(self,cfg):
+        self.root=Path(cfg['project']).resolve(); self.cfg=cfg
+        self.env=self.root/'.env'; self.policy=self.root/'runtime/policy/installer-trust.json'
+        self.files=[self.root/'compose.yaml']
+        if cfg.get('databaseOverlay'): self.files.append(self.root/'compose.database.yaml')
+        self.docker=['docker']; self.base=['docker','compose','--project-directory',str(self.root),'--env-file',str(self.env)]
+        for f in self.files: self.base+=['-f',str(f)]
+        self.base+=['--profile','*']
+    def run(self,args,timeout=120,output=None,stdin=None):
+        # Local, operator-owned Docker context only; ignore inherited overrides.
+        env={'PATH':'/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin','HOME':'/root','DOCKER_HOST':'unix:///var/run/docker.sock','LANG':'C.UTF-8'}
+        p=subprocess.run(args,cwd=self.root,env=env,input=stdin,stdout=output if output is not None else subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=timeout)
+        require(p.returncode==0,'COMMAND_FAILED'); return p.stdout or b''
+    def compose(self,*args,**kw): return self.run(self.base+list(args),**kw)
+    def running(self,service): return bool(self.compose('ps','-q','--status','running',service).strip())
+    def catalog(self): return parse(self.compose('exec','-T','db','psql','-X','-U','postgres','-d','next_platform','-At','-v','ON_ERROR_STOP=1','-c','SELECT catalog::text FROM np_catalog WHERE id=1'))
+    def idle(self):
+        c=self.catalog(); require((c.get('installerJob') or {}).get('status') not in ACTIVE and not any(j.get('status') in ACTIVE for j in c.get('jobs',[])),'APP_TASK_ACTIVE'); return c
+    def envdata(self):
+        text=self.env.read_text(); vals={}
+        for line in text.splitlines():
+            if not line.strip() or line.lstrip().startswith('#'): continue
+            require('=' in line,'ENV_FORMAT'); k,v=line.split('=',1); require(re.fullmatch(r'[A-Z_][A-Z0-9_]*',k) and k not in vals,'ENV_FORMAT'); vals[k]=v
+        return text,vals
+    def update_env(self,images):
+        text,vals=self.envdata(); changes={'NP_CORE_IMAGE':images['core']}
+        if 'worker' in images: changes['NP_WORKER_IMAGE']=images['worker']
+        for k,v in changes.items():
+            require(k in vals,'ENV_KEY_MISSING'); text=re.sub(r'^'+k+r'=.*$',lambda _:k+'='+v,text,flags=re.M)
+        atomic(self.env,text.encode())
+    def image(self,ref):
+        require(IMAGE.fullmatch(ref),'IMAGE_REF_INVALID')
+        info=parse(self.run(['docker','image','inspect',ref]))[0]
+        require(ref in (info.get('RepoDigests') or []) and info.get('Os')=='linux' and info.get('Architecture')=='amd64','IMAGE_IDENTITY'); return info['Id']
+    def pull(self,ref,offline):
+        if not offline: self.run(['docker','pull','--platform','linux/amd64',ref],timeout=900)
+        return self.image(ref)
+    def preflight(self,m):
+        require(shutil.disk_usage(self.root).free>=5*1024**3,'DISK_LOW')
+        require(shutil.disk_usage('/var/lib/ailab-updater').free>=5*1024**3,'BACKUP_DISK_LOW')
+        docker_root=self.run(['docker','info','--format','{{.DockerRootDir}}']).decode().strip()
+        require(shutil.disk_usage(docker_root).free>=5*1024**3,'DOCKER_DISK_LOW')
+        self.compose('config','--quiet'); require(self.running('core') and self.running('db'),'CORE_OR_DB_DOWN')
+        cid=self.compose('ps','-q','core').decode().strip(); info=parse(self.run(['docker','inspect',cid]))[0]; labels=info['Config']['Labels']; actual=labels.get('com.docker.compose.project.config_files','').split(',')
+        require([str(Path(p).resolve()) for p in actual]==[str(f) for f in self.files],'COMPOSE_OVERLAY_MISMATCH')
+        mounts=info.get('Mounts',[]); require(any(v.get('Destination')=='/updater-ipc' and v.get('Source')==str(self.root/'runtime/updater-ipc') and v.get('RW') is False for v in mounts),'CORE_IPC_MOUNT_INVALID')
+        require(not any(v.get('Destination')=='/var/run/docker.sock' or v.get('Source')=='/var/run/docker.sock' for v in mounts),'CORE_DOCKER_SOCKET_FORBIDDEN')
+        require('NP_UPDATE_ENABLED=true' in info['Config'].get('Env',[]),'CORE_UPDATE_DISABLED')
+        c=self.idle(); _,v=self.envdata(); require(info['Image']==self.image(v.get('NP_CORE_IMAGE','')),'BASELINE_IMAGE_MISMATCH')
+        require(not (self.running('worker') and self.running('installer')),'WORKER_CONFLICT')
+        for k in ['NP_CORE_IMAGE','NP_WORKER_IMAGE']:
+            if k=='NP_CORE_IMAGE' or k in v:
+                require(IMAGE.fullmatch(v.get(k,'')),'BASELINE_DIGEST_REQUIRED')
+                if k=='NP_CORE_IMAGE' or self.running('worker') or self.running('installer'): self.image(v[k])
+        if 'runtime' in m['components']:
+            require(self.policy.is_file(),'RUNTIME_POLICY_MISSING')
+            self.runtime_plan(m['components']['runtime'],c)
+        return [s for s in ['core','worker','installer'] if self.running(s)]
+    def backup(self,d,services):
+        d.mkdir(mode=0o700)
+        for p,n in [(self.env,'.env'),(self.files[0],'compose.yaml')]+([(self.files[1],'compose.database.yaml')] if len(self.files)>1 else [])+([(self.policy,'installer-trust.json')] if self.policy.is_file() else []):
+            atomic(d/n,p.read_bytes())
+        # Only platform database: business databases and data directories are not changed by this updater.
+        with open(d/'platform.dump','xb') as f:
+            self.compose('exec','-T','db','pg_dump','-U','postgres','-Fc','next_platform',output=f,timeout=600); f.flush(); os.fsync(f.fileno())
+        require((d/'platform.dump').stat().st_size>0,'BACKUP_EMPTY')
+        # Validate the archive TOC in the actual PostgreSQL container without restoring anything.
+        with open(d/'platform.dump','rb') as f:
+            # stream via file descriptor, not a RAM-sized byte array
+            env={'PATH':'/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin','HOME':'/root','DOCKER_HOST':'unix:///var/run/docker.sock'}
+            p=subprocess.run(self.base+['exec','-T','db','pg_restore','--list'],stdin=f,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,cwd=self.root,env=env,timeout=120)
+            require(p.returncode==0,'BACKUP_INVALID')
+        with open(d/'roles.sql','xb') as f:
+            self.compose('exec','-T','db','pg_dumpall','-U','postgres','--globals-only',output=f,timeout=120); f.flush(); os.fsync(f.fileno())
+        require((d/'roles.sql').stat().st_size>0,'ROLES_BACKUP_EMPTY')
+        # Bounded configuration snapshot; no business data and no automatic extraction.
+        config_files=[]; total=0
+        for dirname in ['routes','policy']:
+            base=self.root/'runtime'/dirname
+            if base.is_dir():
+                for f in base.rglob('*'):
+                    require(not f.is_symlink(),'CONFIG_SYMLINK')
+                    if f.is_file():
+                        total+=f.stat().st_size; config_files.append(f)
+                        require(total<=16*1024**2 and len(config_files)<=1000,'CONFIG_BACKUP_LIMIT')
+        with tarfile.open(d/'configuration.tar.gz','w:gz') as tar:
+            for f in config_files: tar.add(f,arcname=str(f.relative_to(self.root)),recursive=False)
+        for f in d.iterdir():
+            if f.is_file():
+                with open(f,'rb') as stream: os.fsync(stream.fileno())
+        dump(d/'metadata.json',{'services':services,'sha256':{p.name:digest(p) for p in d.iterdir() if p.is_file()}})
+    def migrate(self,ops):
+        if not ops: return
+        # Strict additive nullable columns only. Transactional, ledger tracks exact operation.
+        sql=['CREATE TABLE IF NOT EXISTS public.np_update_migrations (id text PRIMARY KEY, digest text NOT NULL);']
+        for o in ops:
+            h=hashlib.sha256(json.dumps(o,sort_keys=True).encode()).hexdigest(); i=o['id']; table=o['table']; col=o['column']; typ=o['type']
+            sql.append(f"DO $ailab$ BEGIN IF EXISTS (SELECT 1 FROM public.np_update_migrations WHERE id='{i}' AND digest<>'{h}') THEN RAISE EXCEPTION 'migration conflict'; END IF; IF NOT EXISTS (SELECT 1 FROM public.np_update_migrations WHERE id='{i}') THEN ALTER TABLE public.{table} ADD COLUMN {col} {typ}; INSERT INTO public.np_update_migrations VALUES ('{i}','{h}'); END IF; END $ailab$;")
+        self.compose('exec','-T','db','psql','-X','-U','postgres','-d','next_platform','-v','ON_ERROR_STOP=1','--single-transaction','-f','-',stdin=('SET LOCAL lock_timeout=\'5s\';\n'+'\n'.join(sql)).encode(),timeout=120)
+    def maintenance(self,enabled):
+        p=self.root/'runtime/updater-ipc/maintenance'
+        if enabled: atomic(p,b'platform update in progress\n',0o444)
+        else: p.unlink(missing_ok=True)
+    def stop(self,services):
+        if services: self.compose('stop','-t','25',*services,timeout=120)
+    def start(self,services):
+        if services: self.compose('up','-d','--no-deps','--force-recreate','--pull','never',*services,timeout=180)
+    def health(self,services,images):
+        deadline=time.monotonic()+150
+        while time.monotonic()<deadline:
+            try:
+                for s in services:
+                    require(self.running(s),'SERVICE_DOWN'); cid=self.compose('ps','-q',s).decode().strip(); info=parse(self.run(['docker','inspect',cid]))[0]
+                    ref=images['core'] if s=='core' else images.get('worker')
+                    if ref: require(info['Image']==self.image(ref),'CONTAINER_IMAGE_MISMATCH')
+                    require(info['State']['Running'] and not info['State']['Restarting'] and info.get('RestartCount',0)==0,'SERVICE_UNSTABLE')
+                    if s=='core': require(info['State']['Health']['Status']=='healthy','CORE_NOT_HEALTHY')
+                require(fetch_json(self.cfg['origin']+'/api/ready',4096)=={'status':'ready'},'PUBLIC_HEALTH_FAILED'); return
+            except Exception: time.sleep(4)
+        raise Reject('HEALTH_TIMEOUT')
+    def runtime_plan(self,ref,catalog):
+        policy=parse(self.policy.read_bytes()); runtime='ailab-node22-v1'; current=policy.get('runtimes',{}).get(runtime)
+        history=policy.setdefault('runtimeHistory',{}).setdefault(runtime,[])
+        require(isinstance(history,list) and len(history)<=8 and all(isinstance(v,str) and IMAGE.fullmatch(v) for v in history),'RUNTIME_POLICY_INVALID')
+        require(current is None or isinstance(current,str) and IMAGE.fullmatch(current),'RUNTIME_POLICY_INVALID')
+        approved=set(history+([current] if current else []));
+        # Refuse to lose any referenced runtime, including the previous app release.
+        for a in catalog.get('apps',[]):
+            for spec in [a.get('installer') or {},(a.get('previousRelease') or {}).get('spec') or {}]:
+                if spec.get('kind')=='native':
+                    require(spec.get('image') in approved,'APP_RUNTIME_NOT_APPROVED'); self.image(spec['image'])
+        require(len({r.split('@sha256:')[1] for r in approved|{ref}})==len(approved|{ref}),'RUNTIME_DIGEST_AMBIGUOUS')
+        approved.discard(ref)
+        require(len(approved)<=8,'RUNTIME_HISTORY_LIMIT')
+        policy.setdefault('runtimes',{})[runtime]=ref;policy['runtimeHistory'][runtime]=sorted(approved)
+        return policy
+    def apply_runtime(self,ref):
+        policy=self.runtime_plan(ref,self.catalog()); atomic(self.policy,json.dumps(policy,indent=2).encode())
+    def restore(self,d,restore_runtime=False):
+        meta=parse((d/'metadata.json').read_bytes())
+        for n,h in meta['sha256'].items(): require(digest(d/n)==h,'BACKUP_CHECKSUM')
+        # Do not restore old compose/policy wholesale: only files this operation modifies.
+        for n,p in [('compose.yaml',self.files[0])]+([('compose.database.yaml',self.files[1])] if len(self.files)>1 else []): require(digest(p)==meta['sha256'][n],'COMPOSE_CHANGED')
+        old=dict(line.split('=',1) for line in (d/'.env').read_text().splitlines() if re.match(r'^NP_(CORE|WORKER)_IMAGE=',line))
+        images={'core':old['NP_CORE_IMAGE']}
+        if 'NP_WORKER_IMAGE' in old: images['worker']=old['NP_WORKER_IMAGE']
+        self.image(images['core'])
+        if any(s in meta['services'] for s in ['worker','installer']) and 'worker' in images: self.image(images['worker'])
+        self.update_env(images)
+        if restore_runtime and (d/'installer-trust.json').exists(): atomic(self.policy,(d/'installer-trust.json').read_bytes())
+        return images
+
+class Engine:
+    def __init__(self,home,cfg,host=None):
+        self.home=Path(home); self.cfg=cfg; self.host=host or Host(cfg); self.lock=threading.RLock(); self.statepath=self.home/'state.json'; self.plan=None
+        self.state=parse(self.statepath.read_bytes())
+        if self.state.get('job',{}).get('status')=='RUNNING':
+            self.state['job']['status']='NEEDS_ATTENTION'; self.state['job']['error']='INTERRUPTED_RECONCILIATION_REQUIRED'; self.save()
+    def save(self): dump(self.statepath,self.state)
+    def status(self):
+        with self.lock: return json.loads(json.dumps(self.state))
+    def baseline(self):
+        if self.state.get('coreImage'):
+            _,values=self.host.envdata(); require(values.get('NP_CORE_IMAGE')==self.state['coreImage'],'BASELINE_STATE_MISMATCH')
+    def available(self): require(self.state.get('job',{}).get('status') not in ['RUNNING','NEEDS_ATTENTION'],'UPDATE_BUSY_OR_REPAIR_REQUIRED')
+    def check(self,envelope=None):
+        with self.lock:
+            self.available(); self.baseline(); offline=envelope is not None
+            if not offline: envelope=fetch_release(self.cfg,self.state)
+            m,h=verify(envelope,self.home/'release-public.pem',self.cfg,self.state); self.host.preflight(m)
+            if offline:
+                for v in m['components'].values(): self.host.image(v)
+            self.plan=(envelope,h,offline); return {'release':m,'digest':h,'offline':offline}
+    def queue(self,hash_,actor,rollback=False):
+        with self.lock:
+            self.available(); self.baseline()
+            if rollback:
+                prev=self.state.get('previous'); require(prev is not None and not self.state.get('rolledBack'),'NO_ROLLBACK')
+                # No manual runtime-policy rollback: new apps may have been installed since update.
+                require(not prev.get('runtimeChanged'),'RUNTIME_ROLLBACK_REQUIRES_OPERATOR')
+                self.host.preflight({'components':{}}); require((self.home/'backups'/prev['backup']/'metadata.json').is_file(),'BACKUP_REQUIRED'); m=None; offline=True
+            else:
+                require(isinstance(hash_,str) and self.plan and hash_==self.plan[1],'CHECK_REQUIRED'); envelope,_,offline=self.plan
+                m,h=verify(envelope,self.home/'release-public.pem',self.cfg,self.state); require(h==hash_,'PLAN_CHANGED'); self.host.preflight(m)
+            j={'id':str(uuid.uuid4()),'status':'RUNNING','step':'QUEUED','actor':actor[:100],'target':m['version'] if m else prev['version'],'startedAt':int(time.time())}; self.state['job']=j; self.save(); self.plan=None
+            threading.Thread(target=self.execute,args=(j,m,offline,rollback),daemon=True).start(); return j
+    def step(self,step,**kw):
+        with self.lock: self.state['job'].update(step=step,**kw); self.save()
+    def finish(self,status,error=None,**kw):
+        with self.lock:
+            self.state.update(kw); self.state['job'].update(status=status,finishedAt=int(time.time()),error=error)
+            self.state['history']=[dict(self.state['job']),*self.state.get('history',[])][:30]; self.save()
+    def execute(self,j,m,offline,rollback):
+        h=self.host; backup=self.home/'backups'/j['id']; stopped=[]; mutation=False; complete=False; services=[]; gated=False
+        try:
+            self.step('PREFLIGHT'); self.baseline(); services=h.preflight(m or {'components':{}})
+            if m:
+                self.step('PULL');
+                for ref in m['components'].values(): h.pull(ref,offline)
+                h.preflight(m)
+            self.step('QUIESCE'); h.maintenance(True); gated=True; stopped=['core']; h.stop(['core']); h.idle()
+            stopped=services; h.stop([s for s in services if s!='core']); c=h.idle()
+            if m and 'runtime' in m['components']: h.runtime_plan(m['components']['runtime'],c)
+            self.step('BACKUP'); h.backup(backup,services); complete=True
+            self.step('SWITCH'); mutation=True
+            if rollback:
+                prev=self.state['previous']; images=h.restore(self.home/'backups'/prev['backup'])
+            else:
+                images=m['components']; h.migrate(m['migrations']); h.update_env(images)
+                if 'runtime' in images: h.apply_runtime(images['runtime'])
+            self.step('HEALTH'); _,actual=h.envdata(); h.start(services); h.health(services,{'core':actual['NP_CORE_IMAGE'],'worker':actual.get('NP_WORKER_IMAGE')})
+            h.maintenance(False); gated=False
+            if rollback:
+                self.finish('SUCCEEDED',version=prev['version'],sequence=prev['sequence'],coreImage=actual['NP_CORE_IMAGE'],rolledBack=True)
+            else:
+                old={'version':self.state['version'],'sequence':self.state['sequence'],'backup':j['id'],'runtimeChanged':'runtime' in images}
+                self.finish('SUCCEEDED',version=m['version'],sequence=m['sequence'],highest=m['sequence'],coreImage=actual['NP_CORE_IMAGE'],previous=old,rolledBack=False)
+        except Exception as e:
+            code=str(e) if isinstance(e,Reject) else 'UPDATE_EXECUTION_FAILED'
+            try:
+                if mutation:
+                    self.step('RESTORE'); h.stop(services); require(complete,'BACKUP_REQUIRED'); images=h.restore(backup,restore_runtime=bool(m and 'runtime' in m['components'])); h.start(services); h.health(services,images)
+                elif stopped:
+                    # Only restart services that were actually stopped; don't recreate a running worker.
+                    h.start(stopped); _,v=h.envdata(); h.health(stopped,{'core':v['NP_CORE_IMAGE'],'worker':v.get('NP_WORKER_IMAGE')})
+                if gated: h.maintenance(False)
+                self.finish('ROLLED_BACK' if mutation else 'FAILED',code)
+            except Exception: self.finish('NEEDS_ATTENTION',code)
+
+# Unix-domain IPC needs a POSIX host. The signing toolkit imports this module for
+# verify()/parse() only, so fall back to a TCP base that is never instantiated off-POSIX.
+_POSIX_IPC=hasattr(socketserver,'UnixStreamServer')
+class UnixServer(socketserver.ThreadingMixIn,getattr(socketserver,'UnixStreamServer',socketserver.TCPServer)):
+    daemon_threads=True
+    request_queue_size=8
+    slots=threading.BoundedSemaphore(4)
+    def process_request(self,request,client_address):
+        if not self.slots.acquire(blocking=False): self.shutdown_request(request); return
+        try: super().process_request(request,client_address)
+        except Exception: self.slots.release(); raise
+    def process_request_thread(self,request,client_address):
+        try: super().process_request_thread(request,client_address)
+        finally: self.slots.release()
+class Handler(http.server.BaseHTTPRequestHandler):
+    def log_message(self,*a): pass
+    def do_POST(self):
+        try:
+            self.connection.settimeout(20); require(self.path=='/request','PATH_INVALID'); size=int(self.headers.get('Content-Length','-1')); require(0<size<=MAX,'REQUEST_SIZE'); raw=self.rfile.read(size)
+            t=self.headers.get('X-Time',''); nonce=self.headers.get('X-Nonce',''); sig=self.headers.get('X-Signature',''); require(t.isdigit() and abs(time.time()-int(t))<=60 and re.fullmatch(r'[a-f0-9]{32}',nonce),'AUTH_TIME')
+            expected=hmac.new(self.server.token,(t+'\n'+nonce+'\n').encode()+raw,hashlib.sha256).hexdigest(); require(hmac.compare_digest(expected,sig),'AUTH_INVALID')
+            with self.server.nlock:
+                now=time.time(); self.server.nonces={k:v for k,v in self.server.nonces.items() if v>now}; require(nonce not in self.server.nonces and len(self.server.nonces)<4096,'AUTH_REPLAY'); self.server.nonces[nonce]=now+120
+            req=parse(raw); op=req.get('op'); actor=req.get('actor'); require(isinstance(actor,str) and actor,'ACTOR_REQUIRED'); e=self.server.engine
+            if op=='status': data=e.status()
+            elif op=='check': data=e.check(req.get('envelope'))
+            elif op=='apply': data=e.queue(req.get('digest'),actor)
+            elif op=='rollback': data=e.queue(None,actor,True)
+            else: raise Reject('OPERATION_UNSUPPORTED')
+            status=200
+        except Reject as e: status=409; data={'error':str(e)}
+        except Exception: status=503; data={'error':'UPDATER_UNAVAILABLE'}
+        raw=json.dumps(data,ensure_ascii=False).encode(); self.send_response(status); self.send_header('Content-Type','application/json'); self.send_header('Content-Length',str(len(raw))); self.end_headers(); self.wfile.write(raw)
+
+def main():
+    import argparse
+    p=argparse.ArgumentParser(); p.add_argument('--home',required=True); args=p.parse_args(); home=Path(args.home).resolve(); os.umask(0o077)
+    require(fcntl is not None and _POSIX_IPC,'AGENT_REQUIRES_POSIX_HOST')
+    fd=os.open(home/'agent.lock',os.O_CREAT|os.O_RDWR,0o600); fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    cfg=parse((home/'config.json').read_bytes()); e=Engine(home,cfg); sock=Path(cfg['project'])/'runtime/updater-ipc/agent.sock'; sock.unlink(missing_ok=True)
+    server=UnixServer(str(sock),Handler); server.engine=e; server.token=(sock.parent/'token').read_bytes(); server.nonces={}; server.nlock=threading.Lock(); os.chown(sock,0,1000); os.chmod(sock,0o660); server.serve_forever()
+if __name__=='__main__': main()

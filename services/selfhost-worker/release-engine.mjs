@@ -1,0 +1,34 @@
+// Signed release archives and bounded version switching. No database migrations.
+import {mkdir,open,statfs,unlink} from 'node:fs/promises';
+import {constants} from 'node:fs';
+import {MAX_PACKAGE} from '../../packages/contracts/npkg2.mjs';
+import {join} from 'node:path';
+import {activate,cleanupInstall} from './installer-engine.mjs';
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const fail=c=>{throw Error(c)};
+export function archivePath(id,root='/installer'){if(typeof id!=='string'||!uuid.test(id))fail('ARCHIVE_ID_INVALID');return join(root,'archives',id+'.npkg');}
+export async function archivePackage(source,id,root='/installer'){
+ const target=archivePath(id,root);const input=await open(source,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);let output;
+ try{const s=await input.stat(),fs=await statfs(root);if(!s.isFile()||s.size<16||s.size>MAX_PACKAGE)fail('ARCHIVE_SOURCE_INVALID');if(fs.bavail*fs.bsize<s.size+5*1024**3)fail('HOST_DISK_LOW');await mkdir(join(root,'archives'),{recursive:true,mode:0o700});output=await open(target,'wx',0o600);let copied=0;for await(const chunk of input.createReadStream({autoClose:false,start:0,end:s.size-1})){copied+=chunk.length;await output.writeFile(chunk);}if(copied!==s.size)fail('ARCHIVE_SOURCE_CHANGED');await output.sync();return target;
+ }catch(e){if(output)await unlink(target).catch(()=>{});throw e;}finally{await input.close().catch(()=>{});await output?.close().catch(()=>{});}
+}
+export async function removeArchive(id,root='/installer'){if(id)await unlink(archivePath(id,root)).catch(e=>{if(e.code!=='ENOENT')throw e});}
+export function compatibleReplacement(current,next,operation){if(!current||!next||current.appId!==next.appId||current.slug!==next.slug||current.basePath!==next.basePath||current.kind!==next.kind)fail('RELEASE_IDENTITY_MISMATCH');const ver=s=>s.split('.').map(BigInt);const a=ver(current.version),b=ver(next.version);let order=0;for(let i=0;i<3;i++){if(b[i]!==a[i]){order=b[i]>a[i]?1:-1;break;}}if(operation==='upgrade'&&order!==1||operation==='rollback'&&order===0)fail('RELEASE_VERSION_CONFLICT');return true;}
+export function sameRelease(a,b){return JSON.stringify(Object.entries(a).sort())===JSON.stringify(Object.entries(b).sort());}
+// Both releases must be fully extracted and checked before the existing route is touched.
+// Once an external operation is ambiguous, stop and require reconciliation.
+export async function switchRelease(current,next,{oldPrepared,newPrepared,ctx,operation='upgrade',execute=activate,cleanup=cleanupInstall}){
+ compatibleReplacement(current,next,operation);
+ await ctx.progress?.('SWITCH_REMOVE_OLD');
+ await execute(current,'uninstall',ctx);
+ let published=false;
+ try{
+  await execute(next,'install',{...ctx,prepared:newPrepared,progress:async step=>{if(step==='PUBLISH_ARTIFACT')published=true;await ctx.progress?.('NEW_'+step);}});
+  return {status:'RUNNING',restored:false};
+ }catch(e){
+  if(published)await cleanup(next,ctx); // ownership check; may throw, no blind recovery
+  await ctx.progress?.('RESTORE_OLD');
+  await execute(current,'install',{...ctx,prepared:oldPrepared});
+  return {status:'RUNNING',restored:true,error:'NEW_RELEASE_FAILED_RESTORED'};
+ }
+}

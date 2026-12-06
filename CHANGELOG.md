@@ -1,0 +1,191 @@
+# 0.4.0-alpha — Unified Runtime & Application Installer
+- Signed NPKG V2 streaming business payload, bounded resumable upload and authenticated installer UI.
+- Opt-in dedicated installer Worker and shared static service; pinned common native image, independent containers, automatic route, lifecycle and verified failure cleanup.
+- Existing V1 and brand preserved; database and update/rollback deferred.
+- Actual runtime acceptance pending.
+
+# 0.3.2-alpha — Brand & Open Source Compliance
+
+- 对外品牌统一为 CCVV AILAB，内部代号和契约保持兼容。
+- 增加版权声明、许可证准入、依赖清单与发布审查流程。
+- 不新增业务运行依赖，不变更数据库及容器运行架构。
+
+# 0.3.1-alpha — UI Refresh
+
+- New shadcn/ui-derived, Tailwind-based homepage; responsive product hero, feature and mode cards, real catalog, developer links and deployment section.
+- Shared blue-white tokens and brand icon for admin/login; preserve existing business workflows.
+- Public directory projection and safe relative route handling, explicit loading/empty/error states; no fabricated metrics.
+- No schema or Docker runtime contract migration. Existing installations update core only; retain backups and old immutable image.
+
+# 0.3.0-alpha — Self-Hosted Lite
+
+- Default production Docker Compose + PostgreSQL + Traefik. Preserved CloudBase legacy adapters.
+- PostgreSQL locked catalog transactions, non-superuser role, readiness, CloudBase catalog/audit export/import.
+- Opt-in single-worker stateless managed install/start/stop/uninstall, exact approval, resource limits, file routes, identity checks, reconciliation.
+- External CI image build, private config, backup, optional shared static service; Docker/PostgreSQL contract extensions, Starter compatibility.
+- Real builds, Docker, TLS, 2GB soak and database integration NOT_RUN in this environment.
+
+# 0.1.0-alpha
+
+- 新增应用门户、管理控制台、注册接入、Manifest/.npkg 声明导入、版本/配置、账号角色与审计。
+- 新增 CloudBase NoSQL 目录 Repository、本地测试 Repository、独立 Notes 演示应用及两个 Dockerfile。
+- 管理云写操作默认拒绝，正式 Worker 入口禁用，移除旧通配符授权，修复 Engine 完整参数幂等校验并扩展核心集合保护。
+- 完整构建和真实云端验收因环境限制待执行。详见 VALIDATION.md。
+
+---
+
+# Changelog
+
+## V0.0.4-alpha — 2026-12-04 (DEV-000.3 · 核心工程收敛、缺陷修复与真实自主部署闭环)
+
+冻结架构（CloudBase First、NoSQL First、Next.js App Router、独立应用运行、Manifest + `.npkg`、Repository、Platform Data Gateway、独立 Deployment Worker、CloudBase Deployment Provider），修复 BUG-001~014，建立独立 Worker 与正式 Provider/Engine/Gateway 的连接。所有修复在本地自动化测试中验证通过；正式模块云端集成与项目代码自主部署因缺云凭证处于 BLOCKED，未用 WorkBuddy 工具或 Mock 冒充。
+
+### Added
+- `services/deployment-worker/index.mjs`：独立 Deployment Worker 主入口，`createDeploymentWorker` + `createCloudBaseEffectAdapter` + `runOnce/runLoop`，CLI `once/start`。
+- `services/deployment-worker/sdk-transport.mjs`：官方 `tencentcloud-sdk-nodejs-tcbr@4.1.353` 适配为 Provider transport，支持临时凭证 token 注入。
+- `services/deployment-worker/package.json`：独立 Worker 工程声明，纳入 `@cloudbase/node-sdk@4.2.1` 与 tcbr SDK。
+- `packages/contracts/version.mjs`：统一版本 `0.0.4-alpha`（`PLATFORM_VERSION/releaseVersion`）。
+- `tests/unit/worker.test.mjs`：5 项 Worker 单测（SDK 加载、无凭证拒绝、直调 Provider 分阶段部署、`runOnce/runLoop`、ResourceNotFound）。
+- `docs/spikes/v0.0.4-defect-resolution.md`：BUG-001~014 修复对照表。
+- `docs/spikes/nosql-integration-report.md`：正式 NoSQL 模块集成测试报告（分层标注本地/探针/云端）。
+- `docs/spikes/worker-managed-deployment-report.md`：真实自主部署闭环报告与一次性授权清单。
+- `docs/spikes/runtime-credential-isolation-report.md`：运行时凭证及权限隔离报告。
+
+### Changed
+- `packages/providers/cloudbase-deployment.mjs`：修正 `DescribeCloudRunServerDetail`/`DescribeServerManageTask`/`DescribeCloudRunProcessLog` 官方契约解析，新增构建日志、TC3 临时凭证头、超时/重试/脱敏、受限写授权、镜像白名单 + 可信摘要。
+- `packages/providers/cloudbase-nosql.mjs`：事务内禁用 `where`，确定性幂等 ID，完整 `requestHash`，实例级活跃指针与租约/fencing/续期，字段白名单、分页、审计异常保护、`NEEDS_ATTENTION` 恢复。
+- `services/deployment-worker/nosql-engine.mjs`：effect 接口异步化并全部 `await`，分阶段推进 `SUBMITTED→WAITING_CLOUD→VERIFY_VERSION→HEALTH_CHECK→DONE`，deadline/迟到结果/未知状态防护，实例级租约。
+- `packages/gateway/data-gateway.mjs`：`PLATFORM_INTERNAL_COLLECTIONS` 补入 `np_jobs/np_instances`，平台核心集合默认禁授权禁访问，应用+实例身份强制，字段/运算符白名单，归属字段不可改，令牌撤销/过期/轮换，审计脱敏，分页限制。
+- 根 `package.json`、`apps/platform-web/package.json`：版本统一 `0.0.4-alpha`，新增 `test:worker`/`worker:once`/`worker:start` 脚本。
+- `pnpm-lock.yaml`：纳入两个运行时 SDK 依赖。
+- `README.md`、`VALIDATION.md`、`docs/spikes/cost-report.md`：更新到 V0.0.4-alpha 状态。
+
+### Verified（真实执行）
+- `pnpm install --frozen-lockfile`、`pnpm typecheck`、`pnpm build`：PASS。
+- `pnpm test:local` 99/99、`pnpm test:worker` 5/5、`pnpm test:schema` 16/16：PASS。
+- 官方 SDK `tcbr.v20220217.Client` 从 workspace Worker 模块加载成功，无模块加载失败。
+- **层级①真实云端部署**：用户授权选择工具通道后，`next-platform-poc-managed` 部署至版本 001（TaskId 2834294=finished，BuildId 2616262061，Status=normal，FlowRatio=100），HTTP health/首页/静态资源全 200；`xavier-lab-v3` 与 `next-platform-poc` 复核完全未变。详见 `worker-managed-deployment-report.md` 第 8 节。
+- **真实云端响应驱动的二次修复**：抓取真实 `DescribeCloudRunServerDetail` 响应喂给 `Provider.getStatus()`，发现 tcbr 的 `FlowRatio:"100"`（字符串）被判为 null，已修复并补回归单测，真实响应复验 PASS。
+
+### Blocked / Not Run（需凭证注入路径）
+- 正式 NoSQL 模块云端集成验收（L3）：本机无数据库管理凭证。
+- 层级②/③ 项目代码自主部署（本地 Worker / 云端 Worker）：用户本轮选择工具通道，未注入 CAM 临时凭证与受限写 grant；不主张此项成功。
+- 受限客户端凭证越权 / 环境级身份泄漏验证：需授权签发受限测试身份。
+- 授权清单见 `docs/spikes/worker-managed-deployment-report.md` 第 6 节；不索取明文密钥。
+
+### 安全
+- 经用户授权仅新建 `next-platform-poc-managed`（层级①工具部署）；未覆盖 `next-platform-poc`，未触碰 `xavier-lab-v3`，未修改生产业务集合，未新建环境/套餐，未输出任何密钥。
+- 严格区分层级：WorkBuddy 工具部署不冒充项目代码自主部署成果。
+
+## V0.0.3-alpha — 2026-12-04 (DEV-000.2 · NoSQL First)
+
+按用户架构调整指令完成 **NoSQL First** 改造：复用现有 `wzlf` CloudBase NoSQL 环境，取消专用 PostgreSQL 环境采购；实现 `CloudBaseNoSQLProvider`、`PlatformDataGateway`、`NoSQLDeploymentEngine`，并把 Manifest / 规格书 / ADR 更新到 V0.2。所有 NoSQL 能力均在真实云端验证，Mock 只用于本地单元测试。
+
+### Added
+- `packages/providers/cloudbase-nosql.mjs`：NoSQL Provider，仅允许 `np_*` 集合，提供事务、唯一索引管理授权闸门、幂等入队、租约与过期恢复。
+- `packages/gateway/data-gateway.mjs`：Platform Data Gateway，应用身份/令牌、集合授权、租户范围、审计与默认拒绝。
+- `services/deployment-worker/nosql-engine.mjs`：NoSQL 任务引擎，effect 在事务外，任务状态/幂等/租约/审计事务内持久化。
+- `tests/unit/nosql-provider.test.mjs`、`data-gateway.test.mjs`、`nosql-engine.test.mjs`：新增 20 项本地单测。
+- `docs/spikes/nosql-environment-snapshot.md`：现有环境与 `xavier_cms_*` 集合只读快照。
+- `docs/spikes/nosql-capability-report.md`：真实集合/索引/事务/幂等/租约/恢复证据。
+- `docs/spikes/nosql-access-boundary-report.md`：匿名与 Web SDK 无凭证越权阻断证据。
+- `docs/spikes/nosql-to-pgdoc-migration.md`：传统 NoSQL → pgdoc 兼容性研究与迁移 Runbook（未执行迁移）。
+- `docs/adr/0013-nosql-first-and-data-gateway.md`：ADR-013 / ADR-014 决策记录。
+- `tests/cloudbase/functions/np-probe/`：真实云端 NoSQL 能力探针云函数（无密钥）。
+
+### Changed
+- `DEVELOPMENT.md`：升级为开发规格书 V0.2（NoSQL First），改写架构、CB-04、集合模型、Manifest、门禁与风险表。
+- `AGENTS.md`：加入 NoSQL First、`np_` 命名空间、Data Gateway、事务边界硬性约束。
+- `schemas/app-manifest.schema.json` 与 `packages/contracts/manifest.mjs`：新增 `database` 声明、结构版本、集合/索引、保留集合校验。
+- `examples/notes.manifest.json`、`tests/unit/test_schema.py`：新增正负样例。
+- `README.md`、`VALIDATION.md`：更新为 V0.0.3-alpha 状态、命令与逐项验收。
+- 云托管 `next-platform-poc` 重新部署版本 002（BuildId 2616227579，TaskId 2832888），状态 normal / FlowRatio=100。
+
+### Verified（真实测试）
+- 真实 NoSQL 环境：`RuntimeMode=nosql`、`postgresql=false`；4 个 `np_*` 集合创建并设为 `ADMINONLY`，唯一索引 `Unique=true`。
+- 唯一索引冲突：重复 `idempotencyKey` 返回 E11000，回读仅 1 条。
+- 并发幂等：两个并行入队同键分别 `created=true/false`。
+- 多文档事务：跨 `np_jobs` / `np_audit_logs` 提交成功；主动回滚后两集合 `total=0`。
+- 数据持久化：所有结论均由独立管理端回读确认。
+- 租约锁：`worker-a` 获取，`worker-b` 返回 `LOCK_HELD`。
+- 异常恢复：过期 RUNNING 任务转 `NEEDS_ATTENTION` 并写审计。
+- 越权边界：匿名 HTTP 与 Web SDK 无凭证读写 `np_*` / `xavier_cms_*` 均被 401 `MISSING_CREDENTIALS` 阻断，写入未落库。
+- 本地最终验收：Node 单测 49/49、Python Schema 16/16、typecheck/build PASS。
+- 云托管版本 002 复验：health 200、SSR request-id 动态、官方 `http-smoke.mjs`=`HTTP_CHECKS_PASSED`。
+
+### Fixed
+- Node SDK 4.2.1 事务 `add/update` 平铺对象写法修正；旧写法产生的 2 条异常测试文档已按 `_id` 精确删除。
+- NoSQL Provider 审计 reason 的 undefined 字段与 `findMany` 过滤方式修正。
+- Manifest 语义校验补充 required database、保留集合、非法 provider 与迁移路径一致性。
+
+### Blocked / Not Run / 残留风险
+- 未签发 API Key / 客户端凭证，故“持有有效凭证的业务应用是否越权”未做真实验收，避免扩大权限。
+- 未执行 pgdoc 真实迁移；兼容性研究不是迁移验收。
+- Provider 端到端写链路、digest 镜像云端部署、SSO、云存储、停用全入口、多版本回滚、大文件直传仍未完成。
+- 浏览器默认测试域名仍有腾讯云合规确认页（平台行为）；正式域名未配置。
+
+### 安全
+- 未修改 `xavier_cms_*` 集合或 `xavier-lab-v3`；未新建环境/套餐；未输出密钥。
+- `np-probe` 云函数与云托管服务均无明文凭证；普通应用不得持有数据库管理凭证仍是硬性要求。
+
+## V0.0.2-alpha — 2026-12-04 (DEV-000.1)
+
+CloudBase First 技术验证第二轮：**真实环境勘察 + 本地构建闭环 + 管理 API 能力矩阵 + 真实云托管部署与 CB-01/CB-02 验收 + Provider 骨架**。用户授权后在 `wzlf` 环境部署 `next-platform-poc`，部署与云端运行验收全部 PASS。
+
+### Added
+- `docs/spikes/cloudbase-environment-audit.md`：真实 CloudBase 环境勘察（`wzlf` 环境、套餐、配额、已有服务、权限）。
+- `docs/spikes/local-build-report.md`：本地构建修复与全量验收记录。
+- `docs/spikes/cloudbase-api-capability-matrix.md`：20 项管理能力 A/B/C 分类矩阵（WorkBuddy 工具 / 服务端 SDK / 控制台）。
+- `docs/spikes/cloudbase-deployment-report.md`：部署基线与 BLOCKED 记录。
+- `docs/spikes/cloudbase-runtime-report.md`：CB-01/CB-02 云端验收状态与本地等价验证。
+- `docs/spikes/auto-deployment-closed-loop.md`：自动部署闭环实现与阻塞说明。
+- `docs/spikes/cost-report.md`：新增云资源与成本报告（本次为 0）。
+- `packages/providers/cloudbase-deployment.mjs`：`CloudBaseDeploymentProvider`，基于真实 tcbr v2022-02-17 API 契约，内置 TC3 签名，写操作默认拒绝（授权闸门）。
+- `tests/unit/cloudbase-provider.test.mjs`：10 项 Provider 单测（授权闸门/脱敏/digest 强制/API 装配）。
+- `pnpm-lock.yaml`：正式锁文件（pnpm 10.11.0，lockfileVersion 9.0）。
+
+### Changed
+- `README.md`：从 V0.0.1 待验证说明更新为 V0.0.2-alpha 状态与实际命令。
+- `VALIDATION.md`：按 PASS/FAIL/BLOCKED/NOT_RUN 逐项记录全部验证状态。
+
+### Fixed
+- 无应用源码缺陷；构建失败源于本机失效 pnpm stub 与残留 node_modules 状态，均通过受控 shim 与清理解决，工程配置未改。
+
+### Verified (真实测试)
+- `pnpm install --frozen-lockfile` / `pnpm typecheck` / `pnpm build`：PASS。
+- Node 单测 29/29、Python Schema 12/12、Mock 生命周期演练：PASS。
+- `pnpm audit`（官方源）：无已知漏洞。
+- 本地 standalone HTTP smoke（health/静态资源/SSR 动态 ID）：PASS。
+- 真实 CloudBase 只读查询：环境详情、用量、云托管服务列表/详情、tcbr DescribeCloudRunEnvs/Servers/EnvBaseInfo、网关路由：PASS。
+- **真实云托管部署**：`next-platform-poc` 版本 001（buildId 2616219231，镜像 digest sha256:b99b29e8...），Status=normal，FlowRatio=100：PASS。
+- **云端 CB-01 全部 8 项**：首页/CSS/SVG/SSR/动态请求 ID/Server Action 真实提交回显/health/冷启动恢复/日志：PASS。官方 http-smoke.mjs PASS。
+- **云端 CB-02 核心项**：运行状态、Min=0/Max=1 扩缩容、冷启动 0.528s/恢复 0.17s、2 个默认域名可达、EnvParams={}：PASS。
+- 云端成本实测：新增 0.83 资源点 ≈ 0.00083 元。
+
+### Blocked / Not Run
+- 以下为本阶段范围外或需额外授权：CB-03（镜像 digest 云端部署）、CB-04~CB-08（PG/SSO/存储/CAM/停用）、CB-09~CB-11（真实云中断对账/升级回滚/大文件）、CAM 最小权限实测、Provider 端到端写链路（凭证边界）。
+- 浏览器访问默认测试域名会显示腾讯云合规确认页（平台行为，非应用故障）；正式域名本 PoC 未配置。
+
+### 安全
+- 新增 1 个云托管服务 `next-platform-poc` + 1 版本 + 1 镜像；未触碰生产服务 `xavier-lab-v3`，未输出任何凭证，服务 EnvParams={} 无密钥。实测新增费用 0.00083 元。
+
+## V0.0.1-alpha — 2026-12-04 (DEV-000)
+- 初始工程骨架：Next.js App Router 验证页、standalone Dockerfile、JSON Schema、Mock Provider、只读发现适配器。无 lockfile，云端全部 NOT_RUN。
+
+## 0.2.0-alpha
+- 可选 Manifest routing、共享校验与打包、人工路由管理、门户路径切换、Notes 子路径样板。
+- 保留已验证 NoSQL catalog；无自动云写操作。
+
+## V5 target candidate — Update Engine overlay
+
+- Admin System Update Center and same-origin administrator-only API.
+- Root-owned host systemd agent, HMAC IPC, signed monotonic release envelope and fixed immutable OCI repos.
+- Preflight, platform write gate, bounded platform database and configuration backups, program/config rollback, durable job states.
+- Signed additive catalog migration ledger; compatible historical runtime digest policy; offline-preloaded signed manifest mode.
+- Full Docker archive upload and automatic database restore remain outside this candidate; real deployment acceptance pending.
+
+## V5 integration candidate — Release Toolkit 1.0
+- Private GitHub Actions candidate build and GHCR digest/SBOM collection; no automatic stable publication.
+- Offline release CLI prepare, evidence-bound review template, sign with existing Ed25519 tool and actual verifier, verify, stage with append-only signed archive and source routes.
+- Optional by-source feed mode preserves legacy single feed; 404 maps to no applicable release. Existing systemd agents need operator upgrade, not reinitialization.
+- Existing Blue Orbit, NPKG, database/worker trust and developer quality standards retained. Full CI/registry/production verification remains pending.

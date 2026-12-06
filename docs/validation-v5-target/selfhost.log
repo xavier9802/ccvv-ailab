@@ -1,0 +1,94 @@
+TAP version 13
+# Subtest: legacy manifests and new docker/PG declaration supported; invalid PG collections rejected
+ok 1 - legacy manifests and new docker/PG declaration supported; invalid PG collections rejected
+  ---
+  duration_ms: 3.757521
+  type: 'test'
+  ...
+# Subtest: immutable exact approval, not caller-controlled tag, no placeholder
+ok 2 - immutable exact approval, not caller-controlled tag, no placeholder
+  ---
+  duration_ms: 3.995759
+  type: 'test'
+  ...
+# Subtest: reject oversized, privileges, stateful DB and non-Docker manifests
+ok 3 - reject oversized, privileges, stateful DB and non-Docker manifests
+  ---
+  duration_ms: 1.202653
+  type: 'test'
+  ...
+# Subtest: queue disabled by default, admin required, app path reserved, concurrent job rejected
+ok 4 - queue disabled by default, admin required, app path reserved, concurrent job rejected
+  ---
+  duration_ms: 2.891023
+  type: 'test'
+  ...
+# Subtest: managed app portal only when actually running, no unmanaged URL fallback
+ok 5 - managed app portal only when actually running, no unmanaged URL fallback
+  ---
+  duration_ms: 0.724397
+  type: 'test'
+  ...
+# Subtest: Docker argument array strictly bounds resource and privilege; no host mount or port
+ok 6 - Docker argument array strictly bounds resource and privilege; no host mount or port
+  ---
+  duration_ms: 0.648703
+  type: 'test'
+  ...
+# Subtest: owner mismatch, ports, memory and host mounts rejected before side effects
+ok 7 - owner mismatch, ports, memory and host mounts rejected before side effects
+  ---
+  duration_ms: 0.944705
+  type: 'test'
+  ...
+# Subtest: route exact path and segment prefix; generated files are atomic; foreign file protected
+ok 8 - route exact path and segment prefix; generated files are atomic; foreign file protected
+  ---
+  duration_ms: 12.184158
+  type: 'test'
+  ...
+# Subtest: install, stop, start, uninstall have distinct effect ordering and success criteria (fake Docker)
+ok 9 - install, stop, start, uninstall have distinct effect ordering and success criteria (fake Docker)
+  ---
+  duration_ms: 1.244193
+  type: 'test'
+  ...
+# Subtest: health failure removes route and leaves container for explicit reconciliation
+ok 10 - health failure removes route and leaves container for explicit reconciliation
+  ---
+  duration_ms: 1.060289
+  type: 'test'
+  ...
+# Subtest: migration preserves user password hash and catalogue, clears old route and rate state
+ok 11 - migration preserves user password hash and catalogue, clears old route and rate state
+  ---
+  duration_ms: 64.468013
+  type: 'test'
+  ...
+# Subtest: migration rejects duplicate and invalid data without modifying source
+ok 12 - migration rejects duplicate and invalid data without modifying source
+  ---
+  duration_ms: 0.780554
+  type: 'test'
+  ...
+# Subtest: Postgres repository uses one locked transaction and writes audit atomically (tagged SQL fake)
+ok 13 - Postgres repository uses one locked transaction and writes audit atomically (tagged SQL fake)
+  ---
+  duration_ms: 1.257279
+  type: 'test'
+  ...
+# Subtest: new package roundtrip
+ok 14 - new package roundtrip
+  ---
+  duration_ms: 1.872592
+  type: 'test'
+  ...
+1..14
+# tests 14
+# suites 0
+# pass 14
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 172.184148

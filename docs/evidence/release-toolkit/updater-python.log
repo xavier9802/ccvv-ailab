@@ -1,0 +1,27 @@
+test_check_required (test_agent.Test.test_check_required) ... ok
+test_duplicate_json (test_agent.Test.test_duplicate_json) ... ok
+test_expired (test_agent.Test.test_expired) ... ok
+test_failed_health_rollback (test_agent.Test.test_failed_health_rollback) ... ok
+test_manual_rollback_monotonic (test_agent.Test.test_manual_rollback_monotonic) ... ok
+test_migration (test_agent.Test.test_migration) ... ok
+test_migration_table_scope (test_agent.Test.test_migration_table_scope) ... ok
+test_preload_missing (test_agent.Test.test_preload_missing) ... ok
+test_publisher_cli_roundtrip (test_agent.Test.test_publisher_cli_roundtrip) ... ok
+test_restart_fail_closed (test_agent.Test.test_restart_fail_closed) ... ok
+test_rollback_compatibility (test_agent.Test.test_rollback_compatibility) ... ok
+test_runtime_requires_worker (test_agent.Test.test_runtime_requires_worker) ... ok
+test_runtime_rotation_preserves_installed_and_previous (test_agent.Test.test_runtime_rotation_preserves_installed_and_previous) ... ok
+test_sequence (test_agent.Test.test_sequence) ... ok
+test_signature (test_agent.Test.test_signature) ... ok
+test_success (test_agent.Test.test_success) ... ok
+test_tag (test_agent.Test.test_tag) ... ok
+test_tamper (test_agent.Test.test_tamper) ... ok
+test_unknown_key (test_agent.Test.test_unknown_key) ... ok
+test_wrong_channel (test_agent.Test.test_wrong_channel) ... ok
+test_wrong_repo (test_agent.Test.test_wrong_repo) ... ok
+test_wrong_source_version (test_agent.Test.test_wrong_source_version) ... ok
+
+----------------------------------------------------------------------
+Ran 22 tests in 1.144s
+
+OK

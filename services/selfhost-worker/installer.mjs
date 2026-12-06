@@ -1,0 +1,64 @@
+import {readFile,rm,unlink} from 'node:fs/promises';
+import {randomUUID} from 'node:crypto';
+import {connectPostgres,postgresStore} from '../../apps/platform-web/lib/postgres-store.mjs';
+import {inspectAndExtract,activate,cleanupInstall,runtimeSpecApproved} from './installer-engine.mjs';
+import {provisionDatabase} from './database-provisioner.mjs';
+import {archivePath,archivePackage,removeArchive,compatibleReplacement,sameRelease,switchRelease} from './release-engine.mjs';
+const env=process.env,instance=env.NP_INSTANCE_ID,origin=env.NP_PUBLIC_ORIGIN,hostRoot=env.NP_INSTALLER_HOST_ROOT;if(env.NP_INSTALLER_ENABLED!=='true'||env.NP_MANAGED_ENABLED==='true'||env.NP_STORAGE!=='postgres'||!/^[a-f0-9]{32}$/.test(instance||'')||!/^\/[a-zA-Z0-9_/-]+$/.test(hostRoot||''))throw Error('INSTALLER_DISABLED');
+const sql=await connectPostgres(env),store=postgresStore(sql),lock=await sql.reserve();let stop=false;process.on('SIGTERM',()=>stop=true);process.on('SIGINT',()=>stop=true);const audit=(action,target)=>({id:randomUUID(),action,actor:'installer-worker',target,createdAt:new Date().toISOString()});let pid;
+async function fence(){const [x]=await lock`SELECT pg_backend_pid() AS pid, EXISTS(SELECT 1 FROM pg_locks WHERE locktype='advisory' AND pid=pg_backend_pid() AND classid=0 AND objid=712031003 AND objsubid=1 AND granted) AS held`;if(x.pid!==pid||!x.held)throw Error('WORKER_LOCK_LOST');}
+async function update(id,fn){await fence();return store.transact(s=>{const j=s.installerJob;if(j?.id!==id||j.status!=='RUNNING')throw Error('JOB_STATE_CHANGED');return fn(s,j);});}
+const policy=()=>readFile('/policy/installer-trust.json','utf8').then(JSON.parse);
+const cleanTemp=p=>p?rm(p,{recursive:true,force:true}):Promise.resolve();
+async function tick(){
+ await fence();if((await store.read()).installerJob?.status!=='QUEUED')return false;
+ const j=await store.transact(s=>{const j=s.installerJob;if(j?.status!=='QUEUED')return {value:null};j.status='RUNNING';j.step='VERIFY';return {value:structuredClone(j),audit:audit('installer-claim',j.id)};});if(!j)return false;
+ let reserved=false,temp,oldTemp,packagePath,spec,app,createdArchive=false,sideEffects=false,finalized=false,discard=[];
+ const progress=step=>{if(['PUBLISH_ARTIFACT','SWITCH_REMOVE_OLD','REMOVE_ROUTE','PROVISION_DATABASE'].includes(step))sideEffects=true;return update(j.id,(_,r)=>{r.step=step;return {value:true}});};
+ const ctx={instance,origin,hostRoot,progress,provision:provisionDatabase};
+ try{
+  if(['install','attach','upgrade'].includes(j.operation)){
+   packagePath=`/installer-incoming/${j.id}.npkg`;const path=await archivePackage(packagePath,j.id);createdArchive=true;
+   const p=await inspectAndExtract(path,await policy(),j.id);temp=p.temp;spec=p.s;
+   if(j.operation==='install'){
+    await update(j.id,(state,r)=>{const m=p.info.index.manifest;if(state.apps.length>=100||state.apps.filter(a=>a.installer?.kind==='static').length>=20&&m.kind==='static'||state.apps.some(a=>a.id===m.id||a.route?.basePath===spec.basePath||a.managed?.basePath===spec.basePath))throw Error('APP_OR_ROUTE_CONFLICT');state.apps.push({id:m.id,name:m.name,description:m.description,category:'其他',url:origin+spec.basePath+'/',version:m.version,visible:false,archived:false,managementMode:'managed',releases:[],config:{},createdAt:new Date().toISOString(),installer:spec,managed:{...spec,status:'INSTALLING'}});r.appId=m.id;return {value:true,audit:audit('installer-reserve',m.id)};});reserved=true;
+   }else{
+    app=(await store.read()).apps.find(a=>a.id===j.appId&&a.installer);if(!app||app.managed.status!=='RUNNING')throw Error('INSTALLER_STATE_CONFLICT');
+    if(j.operation==='attach'){
+     if(app.releaseArchive||!sameRelease(app.installer,spec))throw Error('BASELINE_RELEASE_MISMATCH');
+     await update(j.id,(s,r)=>{const a=s.apps.find(a=>a.id===app.id);if(!a||a.releaseArchive||!sameRelease(a.installer,spec))throw Error('APP_STATE_CHANGED');a.releaseArchive=j.id;r.status='SUCCEEDED';r.step='DONE';r.finishedAt=new Date().toISOString();return {value:true,audit:audit('installer-baseline-attached',a.id)};});finalized=true;await cleanTemp(temp);await unlink(packagePath).catch(()=>{});return true;
+    }
+   }
+  }else{
+   app=(await store.read()).apps.find(a=>a.id===j.appId&&a.installer);if(!app)throw Error('APP_NOT_FOUND');spec=app.installer;
+   if(j.operation==='rollback'){
+    if(!app.previousRelease||!app.releaseArchive||app.managed.status!=='RUNNING')throw Error('INSTALLER_STATE_CONFLICT');
+    const p=await inspectAndExtract(archivePath(app.previousRelease.archive),await policy(),j.id);temp=p.temp;spec=p.s;if(!sameRelease(spec,app.previousRelease.spec))throw Error('ARCHIVE_SPEC_MISMATCH');
+   }else{
+    reserved=true;if(j.operation==='start'&&spec.kind==='native'&&!runtimeSpecApproved(await policy(),spec))throw Error('RUNTIME_NOT_APPROVED');
+   }
+  }
+  if(['upgrade','rollback'].includes(j.operation)){
+   if(app.installer.database||spec.database)throw Error('DATABASE_UPGRADE_UNSUPPORTED');compatibleReplacement(app.installer,spec,j.operation);
+   if(!app.releaseArchive)throw Error('BASELINE_ARCHIVE_REQUIRED');
+   const old=await inspectAndExtract(archivePath(app.releaseArchive),await policy(),j.id+'-old');oldTemp=old.temp;
+   if(!sameRelease(app.installer,old.s))throw Error('ARCHIVE_SPEC_MISMATCH');
+   // Preserve both signed archives until the catalog transaction confirms a result.
+   const result=await switchRelease(app.installer,spec,{oldPrepared:oldTemp,newPrepared:temp,ctx,operation:j.operation});
+   await update(j.id,(s,r)=>{const a=s.apps.find(a=>a.id===app.id);if(!a||!sameRelease(a.installer,app.installer))throw Error('APP_STATE_CHANGED');r.status=result.restored?'FAILED':'SUCCEEDED';r.step=result.restored?'RESTORED':'DONE';r.finishedAt=new Date().toISOString();if(result.restored)r.error=result.error;else{a.previousRelease={archive:a.releaseArchive,spec:a.installer};a.releaseArchive=j.operation==='rollback'?app.previousRelease.archive:j.id;a.installer=spec;a.managed={...spec,status:'RUNNING'};a.version=spec.version;}return {value:true,audit:audit(result.restored?'installer-release-restored':'installer-release-switched',a.id)};});finalized=true;
+   if(result.restored&&createdArchive)discard.push(j.id);if(!result.restored&&j.operation==='upgrade'&&app.previousRelease?.archive)discard.push(app.previousRelease.archive);
+  }else{
+   const result=await activate(spec,j.operation,{...ctx,prepared:temp});
+   await update(j.id,(s,r)=>{const a=s.apps.find(a=>a.id===spec.appId&&a.installer);if(!a)throw Error('APP_NOT_FOUND');r.status='SUCCEEDED';r.step='DONE';r.finishedAt=new Date().toISOString();if(result==='REMOVED'){discard.push(a.releaseArchive,a.previousRelease?.archive);s.apps=s.apps.filter(x=>x.id!==a.id);}else{a.managed.status=result;if(j.operation==='install'){a.visible=true;a.releaseArchive=j.id;}}return {value:true,audit:audit('installer-succeeded',spec.appId)};});finalized=true;
+  }
+  for(const id of discard)await removeArchive(id).catch(e=>console.error('ARCHIVE_CLEANUP_REQUIRED',id,e.code));
+  await cleanTemp(temp).catch(()=>{});await cleanTemp(oldTemp).catch(()=>{});if(packagePath)await unlink(packagePath).catch(()=>{});
+ }catch(e){
+  if(finalized){console.error('POST_COMMIT_CLEANUP_REQUIRED',j.id);return true;}
+  const code=/^[A-Z_]{3,80}$/.test(e.message)?e.message:'INSTALLER_EXECUTION_ERROR';let clean=!sideEffects&&!reserved;
+  if(reserved&&j.operation==='install'){if(!sideEffects)clean=true;else if(!spec?.database){try{await fence();await cleanupInstall(spec,{instance,origin,hostRoot});clean=true;}catch{}}}
+  if(clean){await cleanTemp(temp).catch(()=>{});await cleanTemp(oldTemp).catch(()=>{});if(createdArchive)await removeArchive(j.id).catch(()=>{});}
+  await update(j.id,(s,r)=>{r.status=clean?'FAILED':'NEEDS_ATTENTION';r.error=code;r.finishedAt=new Date().toISOString();const a=s.apps.find(a=>a.id===r.appId&&a.installer);if(a){if(clean&&reserved&&j.operation==='install')s.apps=s.apps.filter(x=>x.id!==a.id);else if(!clean){a.visible=false;a.managed.status='NEEDS_ATTENTION';}}return {value:true,audit:audit('installer-'+r.status.toLowerCase(),r.appId||r.id)};});if(clean&&packagePath)await unlink(packagePath).catch(()=>{});console.error(j.id,code);
+ }return true;
+}
+let held=false;try{const [x]=await lock`SELECT pg_try_advisory_lock(712031003::bigint) AS locked`;held=x.locked;if(!held)throw Error('WORKER_ALREADY_ACTIVE');const [p]=await lock`SELECT pg_backend_pid() AS pid`;pid=p.pid;await fence();await store.transact(s=>{const j=s.installerJob;if(j?.status==='RUNNING'){j.status='NEEDS_ATTENTION';j.error='INTERRUPTED_RECONCILIATION_REQUIRED';const a=s.apps.find(a=>a.id===j.appId&&a.installer);if(a){a.visible=false;a.managed.status='NEEDS_ATTENTION';}}return {value:true};});while(!stop){if(!await tick())await new Promise(r=>setTimeout(r,2500));}}finally{if(held)await lock`SELECT pg_advisory_unlock(712031003::bigint)`.catch(()=>{});lock.release();await sql.end({timeout:5});}
