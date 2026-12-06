@@ -48,6 +48,8 @@ jobs:
           corepack prepare pnpm@10.11.0 --activate
           pnpm install --frozen-lockfile
           python -m pip install -r requirements-dev.txt
+      - name: Validate host installer syntax
+        run: bash -n scripts/install-release-system.sh
       - name: TypeScript and production build
         run: pnpm typecheck && pnpm build
       - name: Release signer and admin API tests
