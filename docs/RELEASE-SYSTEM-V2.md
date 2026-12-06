@@ -107,6 +107,7 @@ Set these repository variables in `xavier9802/ccvv-ailab`:
 |---|---|
 | `RELEASE_SIGNER_URL` | `https://studio.ccvv666.cn/_release-signer` |
 | `RELEASE_KEY_ID` | The existing Update Agent trusted key ID, e.g. `ccvv-release-1` |
+| `RELEASE_FEED_BASE_URL` | `https://xavier9802.github.io/ccvv-ailab-releases` |
 
 Set these repository Actions secrets:
 
