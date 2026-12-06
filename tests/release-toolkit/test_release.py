@@ -37,7 +37,7 @@ class ReleaseTests(unittest.TestCase):
   r=json.loads(ap.read_text());self.assertTrue(all(v=='NOT_RUN' for v in r['checks'].values()));r['reviewer']='TEST ONLY';r['approvalSource']='https://github.com/xavier9802/ccvv-ailab/actions/runs/12345';r['releaseStage']='stable';r['checks']={k:'PASS' for k in r['checks']};r['waivers']={};ap.write_bytes(encode(r))
   args=['--candidate',self.b,'--manifest',raw,'--approval',ap,'--report',self.report,'--private-key',self.priv,'--public-key',self.pub,'--output',signed]
   self.cli('sign',*args);self.cli('verify','--envelope',signed,'--public-key',self.pub);self.cli('stage','--envelope',signed,'--public-key',self.pub,'--site',self.site)
-  self.assertEqual((self.site/'stable.json').read_bytes(),signed.read_bytes());self.assertEqual((self.site/'stable/from-1.json').read_bytes(),signed.read_bytes());self.assertEqual(len(list(self.site.glob('releases/stable/2/*.json'))),1)
+  self.assertEqual((self.site/'stable.json').read_bytes(),signed.read_bytes());self.assertEqual((self.site/'stable/from-1.json').read_bytes(),signed.read_bytes());self.assertEqual(len(list(self.site.glob('releases/stable/2/*.json'))),1);idx=json.loads((self.site/'releases/stable-index.json').read_text());self.assertEqual(idx['channel'],'stable');self.assertEqual(idx['releases'][0]['sequence'],2);self.assertEqual(idx['releases'][0]['fromSequence'],1);self.assertTrue((self.site/idx['releases'][0]['path']).exists())
  def test_candidate_tamper(self):
   (self.d/'core.spdx.json').write_text('{}');self.assertRaisesRegex(Reject,'EVIDENCE_HASH',candidate,self.b)
  def test_policy_placeholder(self):
