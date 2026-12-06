@@ -2,7 +2,10 @@
 import {useCallback,useEffect,useState,type FormEvent} from 'react';
 
 type Run={id:number;runNumber:number;status:string;conclusion:string|null;createdAt:string;updatedAt:string;url:string;actor?:string;headSha:string};
-type State={configured:boolean;appConfigured?:boolean;signerConfigured?:boolean;signerHealthy?:boolean;keyId?:string|null;workflowUrl?:string;runs:Run[]};
+type ReleaseEntry={channel:string;version:string;sequence:number;fromSequence:number;issuedAt:number;expiresAt:number;keyId:string;payloadSha256:string;archivePath:string;notes:string;components:Record<string,string>};
+type FeedChannel={latest:ReleaseEntry|null;releaseCount:number};
+type State={configured:boolean;appConfigured?:boolean;signerConfigured?:boolean;signerHealthy?:boolean;keyId?:string|null;workflowUrl?:string;runs:Run[];feedHealthy?:boolean;feedUrl?:string;feedUpdatedAt?:number|null;feedChannels?:Record<string,FeedChannel>;feedReleases?:ReleaseEntry[]};
+const feedLink=(base:string,path:string)=>/^(?:[a-z0-9_-]+\\/)*[a-z0-9_-]+\\.[a-z0-9]+$/i.test(path)&&!path.split('/').includes('..')?base+path:undefined;
 const statusLabel:Record<string,string>={queued:'排队中',in_progress:'执行中',completed:'已结束',success:'成功',failure:'失败',cancelled:'已取消',skipped:'已跳过',action_required:'等待审批',timed_out:'超时'};
 const date=(v:string)=>new Date(v).toLocaleString('zh-CN',{hour12:false});
 
@@ -65,6 +68,22 @@ export default function ReleaseCenterPanel(){
     {['构建与测试','镜像摘要与 SBOM','环境审批','隔离签名','发行仓库 PR','在线源验证'].map((x,i)=><div key={x}><span>{i+1}</span>{x}</div>)}
    </div>
    <p>Alpha 发行阶段允许明确记录未执行的验收项及豁免原因；Beta / Stable 发行阶段不接受未通过或未执行的发行门禁。更新通道与发行阶段彼此独立。签名服务不会代替实测，也不会把 NOT_RUN 自动改成 PASS。</p>
+  </div>
+  <div className="panel section">
+   <div className="sectionhead"><div><h2>线上发行源</h2><small>来自公开发行中心的实时索引，不以本地缓存代替线上状态。</small></div>{state?.feedUrl&&<a href={state.feedUrl} target="_blank" rel="noopener noreferrer">打开公开发行中心 ↗</a>}</div>
+   {!state?.feedHealthy?<div className="alert warning">暂时无法读取公开发行索引。请检查 GitHub Pages 部署状态及 NP_RELEASE_FEED_BASE_URL；发行任务不会在在线发行源不可用时提交。</div>:<>
+    <div className="grid">
+     {(['stable','beta','nightly'] as const).map(channel=>{const info=state.feedChannels?.[channel];const latest=info?.latest;return <div key={channel} className="panel section" style={{margin:0,padding:16}}>
+      <div className="sectionhead"><b>{channel.toUpperCase()}</b><span className="pill">{latest?'已发布':'暂无版本'}</span></div>
+      <h3 style={{margin:'12px 0 4px'}}>{latest?.version||'—'}</h3>
+      <small className="muted">{latest?'发行序号 #'+latest.sequence+' · 来源 from-'+latest.fromSequence:'尚无发行记录'}</small>
+      <p className="muted" style={{marginTop:8}}>历史版本：{info?.releaseCount??0}</p>
+      {latest&&<a href={feedLink(state.feedUrl||'',latest.archivePath)} target="_blank" rel="noopener noreferrer">查看签名清单</a>}
+     </div>;})}
+    </div>
+    <div className="sectionhead" style={{marginTop:22}}><b>最近公开发行</b><small className="muted">索引更新时间：{state.feedUpdatedAt?date(new Date(state.feedUpdatedAt*1000).toISOString()):'—'}</small></div>
+    {state.feedReleases?.length?<div className="table-scroll"><table><thead><tr><th>版本</th><th>通道</th><th>序号</th><th>签发时间</th><th>清单</th></tr></thead><tbody>{state.feedReleases.map(item=><tr key={item.channel+'-'+item.sequence}><td><b>{item.version}</b><small>{item.notes}</small></td><td>{item.channel.toUpperCase()}</td><td>#{item.sequence}<small>from-{item.fromSequence}</small></td><td>{date(new Date(item.issuedAt*1000).toISOString())}</td><td><a href={feedLink(state.feedUrl||'',item.archivePath)} target="_blank" rel="noopener noreferrer">查看 JSON</a></td></tr>)}</tbody></table></div>:<div className="empty"><p>暂无公开发行历史。</p></div>}
+   </>}
   </div>
   <div className="panel section">
    <div className="sectionhead"><h2>最近发行任务</h2><span className="muted">最近 10 次</span></div>
