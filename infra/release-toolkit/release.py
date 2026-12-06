@@ -6,6 +6,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'updater'))
 from agent import verify, parse, require, Reject, VERSION, IMAGE, IDENT, MAX, atomic
 
 CHANNELS={'stable','beta','nightly'}
+RELEASE_STAGES={'alpha','beta','stable'}
 HEX=re.compile(r'[0-9a-f]{64}\Z')
 KEY=re.compile(r'[A-Za-z0-9_-]{1,64}\Z')
 KINDS={'core','worker','runtime'}
@@ -77,13 +78,13 @@ def review_template(a):
     checks={'stagingUpgrade','rollbackCompatibility','performance','pwa','security','imageLicenses','backupRestore'}
     if m['migrations']:checks.add('databaseMigration')
     if 'runtime' in m['components']:checks.add('runtimeCompatibility')
-    obj={'reviewer':'','approvalSource':'','candidateSha256':bh,'manifestSha256':sha(raw),'reportSha256':sha(read(a.report,64*1024*1024)),'checks':{k:'NOT_RUN' for k in sorted(checks)},'waivers':{}}
+    obj={'reviewer':'','approvalSource':'','candidateSha256':bh,'manifestSha256':sha(raw),'reportSha256':sha(read(a.report,64*1024*1024)),'checks':{k:'NOT_RUN' for k in sorted(checks)},'waivers':{},'releaseStage':''}
     write_new(a.output,encode(obj));print('Review template only; actual human reviewer must fill evidence and results.')
 
 def approval(a,m,bh,raw):
     r=load(a.approval)
     legacy={'reviewer','candidateSha256','manifestSha256','reportSha256','checks'}
-    current=legacy|{'approvalSource','waivers'}
+    current=legacy|{'approvalSource','waivers','releaseStage'}
     require(isinstance(r,dict) and set(r) in (legacy,current),'APPROVAL_FIELDS')
     require(isinstance(r['reviewer'],str) and r['reviewer'].strip() and r['candidateSha256']==bh and r['manifestSha256']==sha(raw) and r['reportSha256']==sha(read(a.report,64*1024*1024)),'APPROVAL_BINDING')
     checks={'stagingUpgrade','rollbackCompatibility','performance','pwa','security','imageLicenses','backupRestore'}
@@ -94,13 +95,14 @@ def approval(a,m,bh,raw):
     if set(r)==legacy:
         require(all(v=='PASS' for v in r['checks'].values()),'APPROVAL_GATE')
         return
+    require(r['releaseStage'] in RELEASE_STAGES,'RELEASE_STAGE_INVALID')
     require(isinstance(r['approvalSource'],str) and re.fullmatch(r'https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/actions/runs/[0-9]+',r['approvalSource']),'APPROVAL_SOURCE')
     require(isinstance(r['waivers'],dict),'APPROVAL_WAIVERS')
     waived={k for k,v in r['checks'].items() if v=='WAIVED'}
     require(all(v in ('PASS','WAIVED') for v in r['checks'].values()) and set(r['waivers'])==waived,'APPROVAL_GATE')
     for key,reason in r['waivers'].items():
         require(isinstance(reason,str) and len(reason.strip())>=20,'WAIVER_REASON_REQUIRED')
-    require(not waived or m['channel']=='nightly','WAIVER_CHANNEL_BLOCKED')
+    require(not waived or r['releaseStage']=='alpha','WAIVER_STAGE_BLOCKED')
 
 def key_private(path):
     """Reject a signing key that is reachable by principals other than the operator.
