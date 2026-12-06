@@ -17,6 +17,7 @@ The signer accepts only a short-lived GitHub Actions OIDC token for the exact `r
 - Public key and key policy mounted read-only
 - Exposed only through the existing Traefik HTTPS path `/_release-signer`
 - No host port is published
+- A separate persistent, mode-0700 replay ledger records consumed workflow run/attempt IDs; the signer refuses a second signature request from the same run
 
 ## Trust boundary
 
