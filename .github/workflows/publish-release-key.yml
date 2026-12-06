@@ -20,6 +20,7 @@ jobs:
       RELEASE_APP_INSTALLATION_ID: ${{ secrets.RELEASE_APP_INSTALLATION_ID }}
       RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
       RELEASE_AUTO_MERGE: 'true'
+      RELEASE_PUBLIC_KEY_FILE: release-output/release-public.pem
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
         with:
