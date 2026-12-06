@@ -48,9 +48,10 @@ export async function releaseHandler(req,store,env=process.env,fetcher=fetch){
     const reader=req.body?.getReader();let raw='',size=0;
     if(reader){const decoder=new TextDecoder();while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>12000){await reader.cancel();return reply({error:'BODY_TOO_LARGE'},413);}raw+=decoder.decode(value,{stream:true});}raw+=decoder.decode();}
     let input;try{input=JSON.parse(raw);}catch{return reply({error:'INVALID_JSON'},400);}
-    const version=input?.version,channel=input?.channel,source=Number(input?.sourceSequence),notes=input?.notes;
+    const version=input?.version,channel=input?.channel,releaseStage=input?.releaseStage,source=Number(input?.sourceSequence),notes=input?.notes;
     if(!validVersion(version))return reply({error:'VERSION_INVALID'},400);
     if(!['nightly','beta','stable'].includes(channel))return reply({error:'CHANNEL_INVALID'},400);
+    if(!['alpha','beta','stable'].includes(releaseStage))return reply({error:'RELEASE_STAGE_INVALID'},400);
     if(!Number.isInteger(source)||source<0||source>2147483647)return reply({error:'SOURCE_SEQUENCE_INVALID'},400);
     if(typeof notes!=='string'||notes.trim().length<8||notes.length>8000)return reply({error:'RELEASE_NOTES_INVALID'},400);
     if(input.rollbackCompatible!==true)return reply({error:'ROLLBACK_ATTESTATION_REQUIRED'},400);
@@ -60,7 +61,7 @@ export async function releaseHandler(req,store,env=process.env,fetcher=fetch){
     await githubApi(token,'/repos/'+APP_REPO+'/actions/workflows/'+WORKFLOW+'/dispatches',{
       method:'POST',
       body:{ref:'main',inputs:{
-        version,channel,source_sequence:String(source),worker:String(input.worker),
+        version,channel,release_stage:releaseStage,source_sequence:String(source),worker:String(input.worker),
         notes:notes.trim(),rollback_compatible:'true'
       }}
     },fetcher);
