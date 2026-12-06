@@ -27,8 +27,9 @@ Execute the technical remediation in the phase plan. This is not permission to p
    - Resolve tr46 0.0.3 notice from exact package/source provenance.
 3. Add the exact postgres 3.4.5 UNLICENSE text and update the audit script to recognize UNLICENSE.
 4. Reassess sharp-libvips 1.3.5:
-   - Confirm the exact package contents and all bundled shared-library notices.
-   - Either produce the full LGPL/source/relink compliance package, or test removing it from Core and prove the final Core image does not contain it while Next.js image functionality remains acceptable.
+   - Download and hash the exact published npm tarball; inspect every file and compare the actual contents with the upstream v1.3.5 package manifest and THIRD-PARTY-NOTICES.
+   - Reconcile the package's LGPL-3.0-or-later metadata and bundled LGPLv3 components with the sharp maintainer's published prebuilt-binary guidance at https://github.com/lovell/sharp/issues/3565. Record the exact scope and obtain rights-holder/legal review; do not turn that maintainer comment into an unsupported blanket legal conclusion.
+   - If obligations remain, prepare the required notices/source/relink evidence. Alternatively, test removing/replacing the package and prove the final Core image does not contain it while Next.js image functionality remains acceptable.
    - Do not simply change its declared license or mark it permissive.
 5. Reassess caniuse-lite:
    - Prove whether its data is build-only and absent from runtime artifacts.
