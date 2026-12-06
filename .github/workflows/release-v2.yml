@@ -328,15 +328,19 @@ jobs:
           SIGNING_DIR="${CCVV_SIGNING_DIR:-$HOME/.ccvv-signing}"
           PRIVATE_KEY="$SIGNING_DIR/release-private.pem"
           PUBLIC_KEY="$SIGNING_DIR/release-public.pem"
+          PYTHON_BIN="${PYTHON_BIN:-python3}"
+          command -v "$PYTHON_BIN" >/dev/null || PYTHON_BIN=python
+          command -v "$PYTHON_BIN" >/dev/null || { echo "Python 3 is required." >&2; exit 1; }
+          command -v openssl >/dev/null || { echo "OpenSSL is required." >&2; exit 1; }
           test -f "$PRIVATE_KEY" || { echo "Missing offline Ed25519 private key: $PRIVATE_KEY" >&2; exit 1; }
           test -f "$PUBLIC_KEY" || { echo "Missing matching Ed25519 public key: $PUBLIC_KEY" >&2; exit 1; }
           if [[ "$(uname -s)" != MINGW* && "$(uname -s)" != MSYS* && "$(uname -s)" != CYGWIN* ]]; then
-            mode="$(stat -c '%a' "$PRIVATE_KEY")"
+            mode="$(stat -c '%a' "$PRIVATE_KEY" 2>/dev/null || stat -f '%Lp' "$PRIVATE_KEY")"
             (( (8#$mode & 077) == 0 )) || { echo "Private key permissions must be 0600 or stricter." >&2; exit 1; }
           fi
           source "$ROOT/signing.env"
           cd "$ROOT"
-          python3 infra/release-toolkit/release.py sign \
+          "$PYTHON_BIN" infra/release-toolkit/release.py sign \
             --policy policy.json --source "$SOURCE_SEQUENCE" --highest "$HIGHEST_SEQUENCE" \
             --candidate candidate/candidate.json --manifest manifest.json --approval approval.json --report report.md \
             --private-key "$PRIVATE_KEY" --public-key "$PUBLIC_KEY" --output signed.json
