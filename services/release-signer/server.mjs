@@ -1,6 +1,6 @@
 import http from 'node:http';
 import {createPublicKey,createPrivateKey,verify as verifySignature,timingSafeEqual} from 'node:crypto';
-import {readFile,mkdtemp,writeFile,rm,lstat} from 'node:fs/promises';
+import {readFile,mkdtemp,writeFile,rm,lstat,mkdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawn} from 'node:child_process';
@@ -91,7 +91,18 @@ async function readRequest(req){
   try{return JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw Error('JSON_INVALID');}
 }
 
-async function signBundle(body,claims,cfg,keys){
+async function claimWorkflowRun(claims,cfg){
+  const id=claims.run_id+'-'+claims.run_attempt;
+  const path=join(cfg.replayDir,id+'.json');
+  try{
+    await writeFile(path,JSON.stringify({runId:claims.run_id,runAttempt:claims.run_attempt,sha:claims.sha,usedAt:new Date().toISOString()})+'\\n',{mode:0o600,flag:'wx'});
+  }catch(error){
+    if(error.code==='EEXIST')throw Object.assign(Error('OIDC_RUN_REPLAY'),{status:409});
+    throw error;
+  }
+}
+
+async function signBundle(body,claims,cfg){
   const channels=cfg.channels;
   if(!channels.includes(body.channel)||!Number.isInteger(body.source)||!Number.isInteger(body.highest)||body.source<0||body.highest<body.source||body.highest>2147483647)throw Error('RELEASE_STATE_INVALID');
   const files=validateFiles(body.files);
@@ -99,6 +110,7 @@ async function signBundle(body,claims,cfg,keys){
   if(candidate.sourceCommit!==claims.sha||candidate.run!==claims.run_id+'-'+claims.run_attempt)throw Error('CANDIDATE_PROVENANCE_MISMATCH');
   const manifest=JSON.parse(files['manifest.json'].toString('utf8'));
   if(manifest.channel!==body.channel||manifest.fromSequence!==body.source||manifest.sequence<=body.highest||manifest.version!==candidate.version)throw Error('MANIFEST_BINDING_INVALID');
+  await claimWorkflowRun(claims,cfg);
   const work=await mkdtemp(join(tmpdir(),'ccvv-release-sign-'));
   try{
     const policy={...cfg.basePolicy,channel:body.channel};
@@ -119,12 +131,15 @@ async function signBundle(body,claims,cfg,keys){
 }
 
 export async function createSignerConfig(env=process.env){
-  const required=['RELEASE_SIGNER_PRIVATE_KEY_FILE','RELEASE_SIGNER_PUBLIC_KEY_FILE','RELEASE_SIGNER_BASE_POLICY_FILE','RELEASE_SIGNER_ALLOWED_REPOSITORY','RELEASE_SIGNER_WORKFLOW_REF','RELEASE_SIGNER_AUDIENCE'];
+  const required=['RELEASE_SIGNER_PRIVATE_KEY_FILE','RELEASE_SIGNER_PUBLIC_KEY_FILE','RELEASE_SIGNER_BASE_POLICY_FILE','RELEASE_SIGNER_ALLOWED_REPOSITORY','RELEASE_SIGNER_WORKFLOW_REF','RELEASE_SIGNER_AUDIENCE','RELEASE_SIGNER_REPLAY_DIR'];
   for(const key of required)if(!env[key])throw Error('SIGNER_CONFIG_MISSING_'+key);
   const repository=env.RELEASE_SIGNER_ALLOWED_REPOSITORY;
   const [owner,name]=repository.split('/');
   if(!owner||!name||repository.split('/').length!==2)throw Error('SIGNER_REPOSITORY_INVALID');
-  const privateKeyPath=env.RELEASE_SIGNER_PRIVATE_KEY_FILE,publicKeyPath=env.RELEASE_SIGNER_PUBLIC_KEY_FILE;
+  const privateKeyPath=env.RELEASE_SIGNER_PRIVATE_KEY_FILE,publicKeyPath=env.RELEASE_SIGNER_PUBLIC_KEY_FILE,replayDir=env.RELEASE_SIGNER_REPLAY_DIR;
+  await mkdir(replayDir,{recursive:true,mode:0o700});
+  const replayStat=await lstat(replayDir);
+  if(!replayStat.isDirectory()||replayStat.isSymbolicLink()||(replayStat.mode&0o077)!==0)throw Error('SIGNER_REPLAY_DIRECTORY_PERMISSIONS');
   const st=await lstat(privateKeyPath);
   if(!st.isFile()||st.isSymbolicLink()||((st.mode&0o077)!==0))throw Error('SIGNING_KEY_PERMISSIONS');
   const [publicStat,policyStat]=await Promise.all([lstat(publicKeyPath),lstat(env.RELEASE_SIGNER_BASE_POLICY_FILE)]);
@@ -141,7 +156,7 @@ export async function createSignerConfig(env=process.env){
     repository,owner,ref:env.RELEASE_SIGNER_REF||'refs/heads/main',
     workflowRef:env.RELEASE_SIGNER_WORKFLOW_REF,audience:env.RELEASE_SIGNER_AUDIENCE,
     channels:(env.RELEASE_SIGNER_CHANNELS||'nightly,beta,stable').split(',').map(x=>x.trim()).filter(Boolean),
-    privateKeyPath,publicKeyPath,basePolicy,
+    privateKeyPath,publicKeyPath,replayDir,basePolicy,
     releaseToolkitPath:env.RELEASE_SIGNER_RELEASE_TOOLKIT_PATH||'/app/infra/release-toolkit/release.py',
     pythonBin:env.PYTHON_BIN||'python3'
   };
