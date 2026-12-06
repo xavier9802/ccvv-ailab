@@ -37,6 +37,7 @@ test('OIDC-protected signer validates evidence and returns an Update-Agent-compa
    RELEASE_SIGNER_ALLOWED_REPOSITORY:'xavier9802/ccvv-ailab',
    RELEASE_SIGNER_WORKFLOW_REF:'xavier9802/ccvv-ailab/.github/workflows/release-v2.yml@refs/heads/main',
    RELEASE_SIGNER_AUDIENCE:'ccvv-ailab-release-signer',
+   RELEASE_SIGNER_REPLAY_DIR:join(dir,'replay'),
    RELEASE_SIGNER_CHANNELS:'nightly,beta,stable',
    RELEASE_SIGNER_RELEASE_TOOLKIT_PATH:join(process.cwd(),'infra/release-toolkit/release.py')
   });
@@ -95,9 +96,10 @@ test('OIDC-protected signer validates evidence and returns an Update-Agent-compa
   server=createServer(config);
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
   const address=server.address();
+  const requestBody=JSON.stringify({channel:'stable',source:3,highest:3,files:Object.fromEntries(Object.entries(files).map(([name,bytes])=>[name,b64(bytes)]))});
   const response=await fetch('http://127.0.0.1:'+address.port+'/v1/sign',{
    method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
-   body:JSON.stringify({channel:'stable',source:3,highest:3,files:Object.fromEntries(Object.entries(files).map(([name,bytes])=>[name,b64(bytes)]))})
+   body:requestBody
   });
   const result=await response.json();
   assert.equal(response.status,200,JSON.stringify(result));
@@ -107,6 +109,11 @@ test('OIDC-protected signer validates evidence and returns an Update-Agent-compa
   assert.ok(result.envelope.signature);
   assert.equal(result.provenance.sha,commit);
   assert.equal(result.provenance.runId,runId);
+  const replay=await fetch('http://127.0.0.1:'+address.port+'/v1/sign',{
+   method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:requestBody
+  });
+  assert.equal(replay.status,409);
+  assert.equal((await replay.json()).detail,'OIDC_RUN_REPLAY');
  }finally{
   if(server)await new Promise(resolve=>server.close(resolve));
   await rm(dir,{recursive:true,force:true});
