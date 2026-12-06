@@ -8,7 +8,7 @@ const session=req=>req.headers.get('cookie')?.split(';').map(v=>v.trim()).find(v
 const validVersion=v=>typeof v==='string'&&/^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]{1,40})?$/.test(v)&&v.length<=64;
 const DEFAULT_FEED_URL='https://xavier9802.github.io/ccvv-ailab-releases';
 async function releaseFeed(env,fetcher){
-  const base=(env.NP_RELEASE_FEED_BASE_URL||DEFAULT_FEED_URL).replace(/\\/+$/,'');
+  const base=(env.NP_RELEASE_FEED_BASE_URL||DEFAULT_FEED_URL).replace(/\/+$/,'');
   try{
     const response=await fetcher(base+'/release-index.json',{cache:'no-store',signal:AbortSignal.timeout(5000)});
     if(!response.ok)throw Error('FEED_HTTP_'+response.status);
