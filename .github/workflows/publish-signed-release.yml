@@ -40,6 +40,7 @@ jobs:
       SIGNED_ENVELOPE_B64: ${{ inputs.signed_envelope }}
       PUBLIC_KEY_B64: ${{ inputs.public_key }}
       EXPECTED_KEY_ID: ${{ vars.RELEASE_KEY_ID }}
+      EXPECTED_PUBLIC_KEY_SHA256: ${{ vars.RELEASE_PUBLIC_KEY_SHA256 }}
       RELEASE_FEED_BASE_URL: ${{ vars.RELEASE_FEED_BASE_URL }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
@@ -58,10 +59,11 @@ jobs:
           [[ "$SOURCE_SEQUENCE" =~ ^[0-9]+$ ]]
           (( SOURCE_SEQUENCE <= 2147483647 ))
           [[ "$EXPECTED_KEY_ID" =~ ^[A-Za-z0-9_-]{1,64}$ ]]
+          [[ "$EXPECTED_PUBLIC_KEY_SHA256" =~ ^[a-f0-9]{64}$ ]]
           test "$RELEASE_FEED_BASE_URL" = 'https://xavier9802.github.io/ccvv-ailab-releases'
           mkdir -p release-output
           python3 - <<'PY'
-          import base64,json,os
+          import base64,hashlib,json,os
           from pathlib import Path
           def decode(value,name):
               if not value or len(value)>65535: raise SystemExit(name+'_SIZE_INVALID')
@@ -71,6 +73,8 @@ jobs:
               return raw
           envelope_raw=decode(os.environ['SIGNED_ENVELOPE_B64'],'ENVELOPE')
           public_raw=decode(os.environ['PUBLIC_KEY_B64'],'PUBLIC_KEY')
+          if hashlib.sha256(public_raw).hexdigest()!=os.environ['EXPECTED_PUBLIC_KEY_SHA256']:
+              raise SystemExit('TRUSTED_PUBLIC_KEY_FINGERPRINT_MISMATCH')
           envelope=json.loads(envelope_raw)
           if set(envelope)!={'keyId','payload','signature'}: raise SystemExit('ENVELOPE_FIELDS_INVALID')
           if envelope['keyId']!=os.environ['EXPECTED_KEY_ID']: raise SystemExit('SIGNING_KEY_ID_MISMATCH')
