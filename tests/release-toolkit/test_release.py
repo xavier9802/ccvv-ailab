@@ -56,6 +56,19 @@ class ReleaseTests(unittest.TestCase):
   m=self.manifest();m['migrations']=[{'id':'bad','table':'patients','column':'a','type':'text'}];self.assertRaisesRegex(Reject,'MIGRATION_UNSAFE',check_manifest,m,self.c,1,1,int(time.time()))
  def test_unsigned_or_tampered(self):
   p=self.envelope(self.manifest());e=json.loads(p.read_text());e['payload']=base64.b64encode(b'{}').decode();p.write_bytes(encode(e));self.assertRaisesRegex(Reject,'SIGNATURE_INVALID',checked,p,self.c,self.pub,1,1)
+ def test_history_index_contains_only_verified_immutable_archive_entries(self):
+  self.stage(self.manifest(2,1),'history-a.json')
+  index=json.loads((self.site/'releases/stable-index.json').read_text())
+  self.assertEqual(index['product'],'ccvv-ailab')
+  self.assertEqual(index['channel'],'stable')
+  self.assertEqual(len(index['releases']),1)
+  item=index['releases'][0]
+  self.assertEqual(item['sequence'],2)
+  self.assertEqual(item['fromSequence'],1)
+  self.assertEqual(item['keyId'],'owner')
+  self.assertEqual(len(item['payloadSha256']),64)
+  self.assertTrue((self.site/item['path']).is_file())
+
  def test_multisource_archive(self):
   self.stage(self.manifest(2,1),'a.json');self.stage(self.manifest(3,2),'b.json');self.assertTrue((self.site/'stable/from-1.json').exists());self.assertTrue((self.site/'stable/from-2.json').exists());self.assertEqual(checked(self.site/'stable.json',self.c,self.pub,2,2)[0]['sequence'],3)
   self.stage(self.manifest(4,1),'c.json',highest=3);self.assertEqual(checked(self.site/'stable/from-1.json',self.c,self.pub,1,3)[0]['sequence'],4)
