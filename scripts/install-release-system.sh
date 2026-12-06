@@ -104,7 +104,8 @@ values={
  'NP_RELEASE_GITHUB_INSTALLATION_ID':installation_id,
  'NP_RELEASE_GITHUB_PRIVATE_KEY_FILE':'/run/release-app/app.pem',
  'NP_RELEASE_SIGNER_URL':signer_url,
- 'NP_RELEASE_KEY_ID':key_id
+ 'NP_RELEASE_KEY_ID':key_id,
+ 'NP_RELEASE_FEED_BASE_URL':'https://xavier9802.github.io/ccvv-ailab-releases'
 }
 try:
     lines=open(path,encoding='utf-8').read().splitlines()
