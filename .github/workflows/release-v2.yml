@@ -444,7 +444,9 @@ jobs:
             'sequence':manifest['sequence'],
             'latest':manifest['channel']+'.json',
             'source':manifest['channel']+'/from-'+str(manifest['fromSequence'])+'.json',
-            'archive':'releases/'+manifest['channel']+'/'+str(manifest['sequence'])+'/'+digest+'.json'
+            'archive':'releases/'+manifest['channel']+'/'+str(manifest['sequence'])+'/'+digest+'.json',
+            'index':'release-index.json',
+            'publicKey':'keys/'+envelope['keyId']+'.pem'
           },indent=2)+'\n')
           PY
           python3 - <<'PY'
