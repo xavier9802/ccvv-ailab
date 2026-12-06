@@ -198,6 +198,7 @@ Useful GitHub links:
 
 ## Security and limits
 
+- The Self-Hosted Lite runtime uses PostgreSQL. The retired CloudBase Node SDK is kept only as a development dependency for historical provider adapters and is excluded from the production runtime dependency graph. The Self-Hosted Core explicitly rejects `NP_STORAGE=cloudbase`; do not configure that legacy mode on the self-hosted deployment.
 - The signer is isolated from Core and Worker, has no Docker socket or database connection, runs non-root, read-only, with a read-only key mount and bounded resource limits.
 - GitHub OIDC is short-lived and bound to one exact workflow identity; there is no static shared signing token.
 - The Ed25519 private key remains on the self-hosted signer host. This is an isolated file-backed signer, not a hardware-backed KMS/HSM.
