@@ -2,7 +2,7 @@
 import {useCallback,useEffect,useState,type FormEvent} from 'react';
 
 type Run={id:number;runNumber:number;status:string;conclusion:string|null;createdAt:string;updatedAt:string;url:string;actor?:string;headSha:string};
-type State={configured:boolean;workflowUrl?:string;runs:Run[]};
+type State={configured:boolean;appConfigured?:boolean;signerConfigured?:boolean;signerHealthy?:boolean;keyId?:string|null;workflowUrl?:string;runs:Run[]};
 const statusLabel:Record<string,string>={queued:'排队中',in_progress:'执行中',completed:'已结束',success:'成功',failure:'失败',cancelled:'已取消',skipped:'已跳过',action_required:'等待审批',timed_out:'超时'};
 const date=(v:string)=>new Date(v).toLocaleString('zh-CN',{hour12:false});
 
@@ -40,11 +40,11 @@ export default function ReleaseCenterPanel(){
  const validVersion=/^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]{1,40})?$/.test(version);
  return <section style={{display:'grid',gap:18}}>
   <div className="panel section">
-   <div className="sectionhead"><div><span className="eyebrow">RELEASE SYSTEM / V2.0</span><h2>平台发行中心</h2></div><span className="pill">{state?.configured?'控制服务已连接':'等待配置'}</span></div>
-   <p>从管理后台发起发行。构建与签名分离，签名服务只接受受保护 GitHub Actions 环境的短时 OIDC 身份；私钥不进入构建任务。</p>
+   <div className="sectionhead"><div><span className="eyebrow">RELEASE SYSTEM / V2.0</span><h2>平台发行中心</h2></div><span className="pill">{state?.configured?'发行就绪':state?.signerConfigured&&!state.signerHealthy?'签名服务异常':'待配置'}</span></div>
+   <p>从管理后台发起发行。构建与签名分离，签名服务只接受受保护 GitHub Actions 环境的短时 OIDC 身份；私钥不进入构建任务。{state?.keyId&&<>当前信任密钥：<code>{state.keyId}</code></>}</p>
    {error&&<div className="alert error" role="alert">{error}</div>}
    {notice&&<div className="alert success" role="status">{notice}</div>}
-   {!state?.configured&&<div className="alert warning">发行服务尚未完成配置。需要配置 GitHub App、独立签名服务及匹配的受信任密钥后才能发起发行。</div>}
+   {state&&!state.configured&&<div className="alert warning">{!state.appConfigured?'尚未配置 GitHub App 授权。':!state.signerConfigured?'尚未配置独立签名服务或发行密钥 ID。':'签名服务当前不可用，或其公钥 ID 与平台信任配置不一致。请检查签名服务和网关。'}</div>}
    <form onSubmit={submit}>
     <div className="grid">
      <label>目标版本<input required value={version} onChange={e=>setVersion(e.target.value)} placeholder="例如 0.4.0-alpha.3"/></label>
