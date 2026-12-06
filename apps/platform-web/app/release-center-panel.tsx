@@ -62,7 +62,7 @@ export default function ReleaseCenterPanel(){
    <div className="stepgrid">
     {['构建与测试','镜像摘要与 SBOM','环境审批','隔离签名','发行仓库 PR','在线源验证'].map((x,i)=><div key={x}><span>{i+1}</span>{x}</div>)}
    </div>
-   <p>Nightly / Nightly / Alpha 通道允许明确记录未执行的验收项及豁免原因；Beta / Stable 不接受未通过或未执行的发行门禁。签名服务不会代替实测，也不会把 NOT_RUN 自动改成 PASS。</p>
+   <p>Nightly / Alpha 通道允许明确记录未执行的验收项及豁免原因；Beta / Stable 不接受未通过或未执行的发行门禁。签名服务不会代替实测，也不会把 NOT_RUN 自动改成 PASS。</p>
   </div>
   <div className="panel section">
    <div className="sectionhead"><h2>最近发行任务</h2><span className="muted">最近 10 次</span></div>
