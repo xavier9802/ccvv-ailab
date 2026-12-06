@@ -8,7 +8,7 @@ test('new release invalidates prior confirmation and requires a fresh plan',()=>
 test('different service cannot take existing route without removal',()=>{const s=setup();call(s,'route-plan',plan);assert.throws(()=>call(s,'route-plan',{...plan,service:'different-service'}),/ROUTE_RELEASE_REQUIRED/);});
 
 test('app admin entry resolves to the gateway for attested and running apps, or the registered origin',()=>{
- const x=m();x.entrypoints.admin='/admin';
+ const x=m();x.entrypoints.admin='/admin';assert.equal(manifest(x).entrypoints.admin,'/admin');
  const app={id:x.id,name:x.name,url:'https://notes.example.com/',version:x.version,releases:[{version:x.version,manifest:x}]};
  assert.equal(adminEntry(app),'https://notes.example.com/admin');
  app.route={basePath:'/apps/notes',origin:'https://platform.example.com',version:x.version,status:'OPERATOR_CONFIRMED'};
