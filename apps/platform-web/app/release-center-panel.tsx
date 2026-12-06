@@ -5,7 +5,7 @@ type Run={id:number;runNumber:number;status:string;conclusion:string|null;create
 type ReleaseEntry={channel:string;version:string;sequence:number;fromSequence:number;issuedAt:number;expiresAt:number;keyId:string;payloadSha256:string;archivePath:string;notes:string;components:Record<string,string>};
 type FeedChannel={latest:ReleaseEntry|null;releaseCount:number};
 type State={configured:boolean;appConfigured?:boolean;signerConfigured?:boolean;signerHealthy?:boolean;keyId?:string|null;workflowUrl?:string;runs:Run[];feedHealthy?:boolean;feedUrl?:string;feedUpdatedAt?:number|null;feedChannels?:Record<string,FeedChannel>;feedReleases?:ReleaseEntry[]};
-const feedLink=(base:string,path:string)=>/^(?:[a-z0-9_-]+\\/)*[a-z0-9_-]+\\.[a-z0-9]+$/i.test(path)&&!path.split('/').includes('..')?base+path:undefined;
+const feedLink=(base:string,path:string)=>/^(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.[a-z0-9]+$/i.test(path)&&!path.split('/').includes('..')?base+path:undefined;
 const statusLabel:Record<string,string>={queued:'排队中',in_progress:'执行中',completed:'已结束',success:'成功',failure:'失败',cancelled:'已取消',skipped:'已跳过',action_required:'等待审批',timed_out:'超时'};
 const date=(v:string)=>new Date(v).toLocaleString('zh-CN',{hour12:false});
 
