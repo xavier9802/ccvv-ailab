@@ -46,8 +46,8 @@ jobs:
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.3.0
         with:
           registry: ghcr.io
-          username: \${{ github.actor }}
-          password: \${{ secrets.GITHUB_TOKEN }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - name: Build and push immutable Core bootstrap image
         id: core
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.17.0
@@ -56,18 +56,18 @@ jobs:
           file: Dockerfile.selfhost
           platforms: linux/amd64
           push: true
-          tags: ghcr.io/\${{ github.repository_owner }}/ccvv-ailab-core:bootstrap-\${{ github.sha }}
+          tags: ghcr.io/${{ github.repository_owner }}/ccvv-ailab-core:bootstrap-${{ github.sha }}
           provenance: true
           sbom: true
       - name: Export immutable image reference
         env:
-          IMAGE_DIGEST: \${{ steps.core.outputs.digest }}
-          IMAGE_OWNER: \${{ github.repository_owner }}
+          IMAGE_DIGEST: ${{ steps.core.outputs.digest }}
+          IMAGE_OWNER: ${{ github.repository_owner }}
         run: |
           set -euo pipefail
           [[ "$IMAGE_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
           mkdir -p bootstrap-output
-          printf 'ghcr.io/%s/ccvv-ailab-core@%s\n' "\${IMAGE_OWNER,,}" "$IMAGE_DIGEST" > bootstrap-output/NP_CORE_IMAGE.txt
+          printf 'ghcr.io/%s/ccvv-ailab-core@%s\n' "${IMAGE_OWNER,,}" "$IMAGE_DIGEST" > bootstrap-output/NP_CORE_IMAGE.txt
           {
             echo "## Self-Hosted Core bootstrap image"
             echo "- Immutable reference: $(cat bootstrap-output/NP_CORE_IMAGE.txt)"
