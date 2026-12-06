@@ -68,7 +68,7 @@ test('signer config checks Ed25519 key pair and private file permissions',async(
       RELEASE_SIGNER_PRIVATE_KEY_FILE:priv,RELEASE_SIGNER_PUBLIC_KEY_FILE:pub,
       RELEASE_SIGNER_BASE_POLICY_FILE:policy,RELEASE_SIGNER_ALLOWED_REPOSITORY:'xavier9802/ccvv-ailab',
       RELEASE_SIGNER_WORKFLOW_REF:'xavier9802/ccvv-ailab/.github/workflows/release-v2.yml@refs/heads/main',
-      RELEASE_SIGNER_AUDIENCE:'ccvv-ailab-release-signer'
+      RELEASE_SIGNER_AUDIENCE:'ccvv-ailab-release-signer',RELEASE_SIGNER_REPLAY_DIR:join(dir,'replay')
     });
     assert.equal(cfg.basePolicy.keyId,'ccvv-release-1');
     await chmod(priv,0o644);
@@ -76,7 +76,7 @@ test('signer config checks Ed25519 key pair and private file permissions',async(
       RELEASE_SIGNER_PRIVATE_KEY_FILE:priv,RELEASE_SIGNER_PUBLIC_KEY_FILE:pub,
       RELEASE_SIGNER_BASE_POLICY_FILE:policy,RELEASE_SIGNER_ALLOWED_REPOSITORY:'xavier9802/ccvv-ailab',
       RELEASE_SIGNER_WORKFLOW_REF:'xavier9802/ccvv-ailab/.github/workflows/release-v2.yml@refs/heads/main',
-      RELEASE_SIGNER_AUDIENCE:'ccvv-ailab-release-signer'
+      RELEASE_SIGNER_AUDIENCE:'ccvv-ailab-release-signer',RELEASE_SIGNER_REPLAY_DIR:join(dir,'replay')
     }),/SIGNING_KEY_PERMISSIONS/);
   }finally{await rm(dir,{recursive:true,force:true});}
 });
