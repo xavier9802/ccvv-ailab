@@ -76,13 +76,9 @@ export default function ReleaseCenterPanel(){
   </div>
   <div className="panel section">
    <div className="sectionhead"><h2>离线签名与发行</h2><span className="pill">Private Key Offline</span></div>
-   <ol className="steps">
-    <li>在上方发起构建，等待工作流完成。</li>
-    <li>进入构建任务，下载 offline-signing-bundle 工件。</li>
-    <li>在离线签名工作站运行包内 sign-offline.sh，生成 signed.json。</li>
-    <li>在此上传 signed.json；管理后台先用受信公钥验签，再触发公开发行。</li>
-    <li>在 GitHub 的 release-publishing 环境完成审批，工作流发布并核对公开 Feed。</li>
-   </ol>
+   <div className="stepgrid">
+    {['构建并下载离线签名包','转移到离线签名工作站','运行 sign-offline.sh','上传 signed.json 并验签','审批并发布公开 Feed'].map((step,i)=><div key={step}><span>{i+1}</span>{step}</div>)}
+   </div>
    <form onSubmit={publish}>
     <label>上传离线签名文件（仅 signed.json）<input type="file" accept=".json,application/json" onChange={e=>setSignedFile(e.target.files?.[0]||null)}/><small>最大 64 KB。请勿上传私钥、密钥备份或签名工作站目录。</small></label>
     <div className="row-actions"><button className="primary" disabled={!state?.configured||!signedFile||publishing||busy}>{publishing?'正在验证并提交…':'验证签名并发起发行'}</button>{state?.publishWorkflowUrl&&<a className="button secondary" href={state.publishWorkflowUrl} target="_blank" rel="noopener noreferrer">查看发布工作流</a>}</div>
