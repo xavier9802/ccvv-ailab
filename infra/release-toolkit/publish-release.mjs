@@ -19,7 +19,8 @@ async function appToken(){
     body:JSON.stringify({repositories:['ccvv-ailab-releases'],permissions:{contents:'write',pull_requests:'write'}})
   });
   if(!response.ok)throw Error('RELEASE_APP_TOKEN_FAILED');
-  const data=await response.json();if(!data.token)throw Error('RELEASE_APP_TOKEN_FAILED');
+  const data=await response.json();
+  if(!data.token||!data.permissions||data.permissions.contents!=='write'||data.permissions.pull_requests!=='write')throw Error('RELEASE_APP_TOKEN_FAILED');
   return data.token;
 }
 
