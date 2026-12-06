@@ -3,7 +3,7 @@ import { inflateRawSync, crc32 } from 'node:zlib';
 import {manifest} from '../../../packages/contracts/validate.mjs';
 import {changeRoute,publicEntry} from '../../../packages/contracts/routing.mjs';
 import {queueManaged} from '../../../packages/contracts/selfhost.mjs';
-export const VERSION='0.4.0-alpha';
+export const VERSION='0.4.0-alpha.1';
 export const CORE=new Set(['np_jobs','np_instances','np_locks','np_audit_logs','np_apps','np_releases','np_configs','np_grants','np_users','np_roles','np_migrations','np_catalog_v1','np_catalog_audit_v1','np_routes']);
 const own=(o,k)=>Object.hasOwn(o,k);
 export function fail(code,status=400){throw Object.assign(new Error(code),{status});}
