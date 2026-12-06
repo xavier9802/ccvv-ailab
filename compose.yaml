@@ -47,6 +47,8 @@ services:
       NP_RELEASE_GITHUB_APP_ID: ${NP_RELEASE_GITHUB_APP_ID:-}
       NP_RELEASE_GITHUB_INSTALLATION_ID: ${NP_RELEASE_GITHUB_INSTALLATION_ID:-}
       NP_RELEASE_GITHUB_PRIVATE_KEY_FILE: /run/release-app/app.pem
+      NP_RELEASE_SIGNER_URL: ${NP_RELEASE_SIGNER_URL:-}
+      NP_RELEASE_KEY_ID: ${NP_RELEASE_KEY_ID:-}
     volumes:
       - ./runtime/installer/incoming:/installer-incoming
       - ./runtime/updater-ipc:/updater-ipc:ro
@@ -184,7 +186,7 @@ services:
       RELEASE_SIGNER_WORKFLOW_REF: xavier9802/ccvv-ailab/.github/workflows/release-v2.yml@refs/heads/main
       RELEASE_SIGNER_REF: refs/heads/main
       RELEASE_SIGNER_AUDIENCE: ccvv-ailab-release-signer
-      RELEASE_SIGNER_CHANNELS: alpha,beta,stable
+      RELEASE_SIGNER_CHANNELS: nightly,beta,stable
       RELEASE_SIGNER_RELEASE_TOOLKIT_PATH: /app/infra/release-toolkit/release.py
     volumes:
       - ./runtime/release-signer:/run/release-signer:ro
@@ -192,13 +194,13 @@ services:
     user: '10001:10001'
     read_only: true
     tmpfs:
-      - /tmp:rw,nosuid,noexec,size=64m,uid=10001,gid=10001
+      - /tmp:rw,nosuid,noexec,size=96m,uid=10001,gid=10001
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     pids_limit: 50
-    mem_limit: 96m
-    memswap_limit: 96m
-    cpus: '0.15'
+    mem_limit: 256m
+    memswap_limit: 256m
+    cpus: '0.25'
     logging: *logging
     healthcheck:
       test: [CMD, node, -e, 'fetch("http://127.0.0.1:8080/healthz").then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))']
