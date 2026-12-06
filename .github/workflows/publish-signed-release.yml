@@ -135,7 +135,6 @@ jobs:
           RELEASE_APP_INSTALLATION_ID: ${{ secrets.RELEASE_APP_INSTALLATION_ID }}
           RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
           RELEASE_SITE_DIR: release-site
-          RELEASE_BASE_SHA: ${{ env.RELEASE_BASE_SHA }}
           RELEASE_CHANNEL: ${{ inputs.channel }}
           RELEASE_SOURCE_SEQUENCE: ${{ inputs.source_sequence }}
           GITHUB_RUN_ID: ${{ github.run_id }}
