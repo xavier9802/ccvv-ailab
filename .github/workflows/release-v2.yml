@@ -54,6 +54,7 @@ jobs:
       SOURCE_SEQUENCE: ${{ inputs.source_sequence }}
       ROLLBACK_COMPATIBLE: ${{ inputs.rollback_compatible }}
       RELEASE_SIGNER_URL: ${{ vars.RELEASE_SIGNER_URL }}
+      RELEASE_FEED_BASE_URL: ${{ vars.RELEASE_FEED_BASE_URL }}
       RELEASE_KEY_ID: ${{ vars.RELEASE_KEY_ID }}
       RELEASE_APP_ID: ${{ secrets.RELEASE_APP_ID }}
       RELEASE_APP_INSTALLATION_ID: ${{ secrets.RELEASE_APP_INSTALLATION_ID }}
@@ -69,6 +70,8 @@ jobs:
           (( SOURCE_SEQUENCE <= 2147483647 ))
           test "$ROLLBACK_COMPATIBLE" = true
           [[ "$RELEASE_SIGNER_URL" =~ ^https://[^/]+/_release-signer$ ]]
+          test "$RELEASE_FEED_BASE_URL" = 'https://xavier9802.github.io/ccvv-ailab-releases'
+          curl -fsSI --max-time 10 "$RELEASE_FEED_BASE_URL/" >/dev/null
           [[ "$RELEASE_KEY_ID" =~ ^[A-Za-z0-9_-]{1,64}$ ]]
           [[ "$RELEASE_APP_ID" =~ ^[0-9]+$ ]]
           [[ "$RELEASE_APP_INSTALLATION_ID" =~ ^[0-9]+$ ]]
@@ -397,6 +400,48 @@ jobs:
           GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
           RELEASE_AUTO_MERGE: 'true'
         run: node infra/release-toolkit/publish-release.mjs
+      - name: Verify public update feed after Pages deployment
+        shell: bash
+        env:
+          RELEASE_FEED_BASE_URL: ${{ vars.RELEASE_FEED_BASE_URL }}
+          RELEASE_CHANNEL: ${{ inputs.channel }}
+          SOURCE_SEQUENCE: ${{ inputs.source_sequence }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          result=json.loads(Path('publish-result.json').read_text())
+          if result.get('merged') is not True: raise SystemExit('Release feed was not merged; refusing to claim online publication.')
+          envelope=json.loads(Path('release-output/signed.json').read_text())
+          import base64,hashlib
+          raw=base64.b64decode(envelope['payload'],validate=True)
+          manifest=json.loads(raw)
+          digest=hashlib.sha256(raw).hexdigest()
+          if manifest['channel']!=__import__('os').environ['RELEASE_CHANNEL'] or manifest['fromSequence']!=int(__import__('os').environ['SOURCE_SEQUENCE']):
+              raise SystemExit('Signed release identity mismatch.')
+          Path('release-output/feed-paths.json').write_text(json.dumps({
+            'sequence':manifest['sequence'],
+            'latest':manifest['channel']+'.json',
+            'source':manifest['channel']+'/from-'+str(manifest['fromSequence'])+'.json',
+            'archive':'releases/'+manifest['channel']+'/'+str(manifest['sequence'])+'/'+digest+'.json'
+          },indent=2)+'\\n')
+          PY
+          python3 - <<'PY'
+          import json,os,subprocess
+          from pathlib import Path
+          paths=json.loads(Path('release-output/feed-paths.json').read_text())
+          base=os.environ['RELEASE_FEED_BASE_URL'].rstrip('/')
+          for key in ['latest','source','archive']:
+              path=paths[key]
+              local=Path('release-site')/path
+              remote=base+'/'+path
+              out=Path('release-output')/(key+'.published.json')
+              subprocess.run(['curl','-fsS','--retry','20','--retry-delay','3','--retry-all-errors','--max-time','20',remote,'-o',str(out)],check=True)
+              if local.read_bytes()!=out.read_bytes():
+                  raise SystemExit('Published feed bytes do not match signed local file: '+path)
+              print('Verified online:',remote)
+          PY
       - name: Release summary
         if: always()
         run: |
