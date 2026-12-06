@@ -1,70 +1,62 @@
-# CCVV AILAB Release System V2.0
+# CCVV AILAB Release System V2.0 — Offline Signing
 
-Release System V2.0 replaces the repeated offline handoff with an administrator-triggered CI/CD release. It keeps the existing signed manifest format and Update Agent verification contract.
+Release System V2.0 automates build, evidence collection, signature verification and public-feed publication while preserving the existing Update Agent envelope. The Ed25519 release private key remains on the approved offline signing workstation. It is never copied to GitHub, CI, the production server, WorkBuddy or the public release repository.
 
-## What is automated
+## Release flow
 
-1. The authenticated admin console dispatches the protected `release-v2.yml` workflow through a narrowly scoped GitHub App installation token.
-2. GitHub Actions validates the release request, installs the locked toolchain, runs the project test/build/license gates, builds Core and optionally Worker images, pushes immutable GHCR digests, and generates SPDX SBOMs.
-3. A protected `release-signing` GitHub Environment gates the signing job. The job obtains a short-lived GitHub OIDC token.
-4. The isolated Release Signer validates the JWT signature and exact repository/workflow/ref/environment claims, checks candidate commit/run provenance, and delegates manifest, evidence, approval, anti-replay and Update Agent compatibility checks to the existing Release Toolkit.
-5. The signer uses the existing Ed25519 private key and key ID. It does not publish artifacts and has no database or Docker socket.
-6. The workflow verifies the signed envelope with the Update Agent verifier, stages the latest channel feed, source-specific `from-<sequence>.json` route and immutable archive, then opens a release-feed PR. The PR is merged only after the protected signing environment has authorized the run and the release repository permits the configured GitHub App to merge.
-7. The admin console shows the recent Actions runs and their status.
+1. The authenticated admin console dispatches the build workflow through a narrowly scoped GitHub App installation token.
+2. GitHub Actions runs the locked build, test, dependency and license gates; builds immutable Linux/amd64 Core and optional Worker images; records OCI digests and SBOM evidence.
+3. The workflow creates a private offline-signing artifact containing the candidate, evidence, unsigned manifest, approval record and signing toolkit. It does not receive or use the Ed25519 private key.
+4. The owner downloads the artifact to the approved offline signing workstation and runs sign-offline.sh with the existing private key and matching public key. The CLI verifies candidate evidence, approval gates, manifest, permissions and the resulting signature using the same Update Agent verifier.
+5. The owner uploads only signed.json in Management Console → 发行版本 → 平台发行中心. The Core API verifies the Ed25519 signature using the trusted public key before dispatching publication.
+6. A separate protected GitHub workflow re-verifies the signed envelope and existing signed history, stages the latest pointer, source-specific route, immutable archive and channel history index, then opens and attempts to merge a PR in the public release repository.
+7. The workflow checks that GitHub Pages serves the exact staged bytes. The admin console displays recent build and publish runs.
 
-The signing key is not downloaded to CI, included in a GitHub secret, copied into the public release repository, or returned by the signer. The existing trusted key must be mounted read-only on the isolated signer host.
+The private signing key never enters the CI runner or production host. The production host holds only the public Ed25519 verification key and a separate GitHub App RSA credential used for GitHub API access.
 
-## Update channels and release maturity
+## Channels and maturity
 
-The Update Agent channel is the distribution feed and remains one of `nightly`, `beta` or `stable`. The release maturity is a separate approval tier: `alpha`, `beta` or `stable`.
+The Update Agent channel is the distribution feed: nightly, beta or stable. Release maturity is a separate approval tier: alpha, beta or stable.
 
 | Dimension | Values | Purpose |
 |---|---|---|
-| Update channel | `nightly`, `beta`, `stable` | Selects the client update feed and source-specific route. |
-| Release stage | `alpha`, `beta`, `stable` | Selects the required evidence and approval gate. |
+| Update channel | nightly, beta, stable | Selects the client update feed and source-specific route. |
+| Release stage | alpha, beta, stable | Selects the required evidence and approval gate. |
 
-Alpha-stage releases may record explicit `WAIVED` checks with a reason. They are never represented as PASS. Beta- and Stable-stage releases require every required check to be PASS. The protected signing environment is still required for all stages.
+Alpha releases may record explicit WAIVED checks with a reason. They are never represented as PASS. Beta and Stable require every required gate to be PASS. A successful build is not a production acceptance test.
 
-The two dimensions are intentionally independent. The existing platform version `0.4.0-alpha.2` is currently carried by the `stable` update feed. Therefore the first Release System V2 release should target update channel `stable` while using release stage `alpha`; this preserves the current installed updater configuration and allows any unrun integration checks to remain explicitly waived.
+The current public stable feed is sequence 3. For an installation currently at sequence 3, the next upgrade route is stable/from-3.json and receives a new monotonically increasing sequence. Use the installed Update Agent's actual sequence, not a guessed value.
 
-The current public stable feed is sequence **3**. For an installation currently at sequence 3, the next upgrade route is generated as `stable/from-3.json` and receives a new monotonically increasing sequence. Always use the installed Update Agent's actual sequence for the source input; do not guess it.
-
-## One-time host setup
+## One-time production host setup
 
 Prerequisites:
-- The Self-Hosted Lite project is already deployed with Docker Compose, PostgreSQL and the existing HTTPS Traefik gateway.
-- The updated Core image containing `/api/releases` is deployed.
-- The existing trusted Ed25519 private key and the matching public key already trusted by the Update Agent are available on the host.
-- A GitHub App is installed on both `xavier9802/ccvv-ailab` and `xavier9802/ccvv-ailab-releases`.
+- Self-Hosted Lite is already deployed with Docker Compose, PostgreSQL and the existing HTTPS gateway.
+- The updated Core image containing the release API is deployed.
+- The matching Ed25519 public key already trusted by the Update Agent is available on the host or can be transferred from the approved signing workstation.
+- A GitHub App is installed on both xavier9802/ccvv-ailab and xavier9802/ccvv-ailab-releases.
 
-### 1. Create the GitHub App
-
-Install one GitHub App on both repositories.
-
-Minimum repository permissions:
+### GitHub App permissions
 
 | Repository | Permission | Access |
 |---|---|---|
-| `ccvv-ailab` | Actions | Read and write |
-| `ccvv-ailab` | Contents | Read |
-| `ccvv-ailab-releases` | Contents | Read and write |
-| `ccvv-ailab-releases` | Pull requests | Read and write |
+| xavier9802/ccvv-ailab | Actions | Read and write |
+| xavier9802/ccvv-ailab | Contents | Read |
+| xavier9802/ccvv-ailab-releases | Contents | Read and write |
+| xavier9802/ccvv-ailab-releases | Pull requests | Read and write |
 
-The installation ID is the installation for the owner account. Store the App ID, installation ID and RSA private key securely. The same App private key is used by the Core API to dispatch workflows and by the workflow to publish the signed feed PR. It is a separate credential from the Ed25519 release-signing key.
+The GitHub App RSA private key is separate from the Ed25519 signing key. It is used by the Core API to dispatch workflows and by the publish workflow to create the release-feed PR. It may be stored in the protected host application-key directory and as the GitHub Actions secret required by the publishing workflow. Do not confuse this credential with the offline Ed25519 release key.
 
-### 2. Prepare the host key files
+### Prepare public-key and App credential files
 
-On the Self-Hosted host, make the following files available through a secure administrative transfer:
-
-- The existing Ed25519 private key whose public key is already trusted by the Update Agent.
-- Its matching public key.
+On the host, prepare:
+- The existing Ed25519 public key already trusted by the Update Agent.
 - The GitHub App RSA private key.
 
-Do not generate a new release key for convenience. A key change is a trust-key rotation and requires a separate Update Agent trust migration.
+Do not copy the Ed25519 private key to the server. Do not generate a replacement key as part of this installation. A key change is a separate trust migration.
 
-### 3. Run the one-time installer
+### Run the one-time installer
 
-From the project root, run as root and pass paths/IDs through the environment:
+From the project root, run as root:
 
 ```bash
 sudo env \
@@ -72,136 +64,103 @@ sudo env \
   NP_RELEASE_GITHUB_APP_ID="YOUR_APP_ID" \
   NP_RELEASE_GITHUB_INSTALLATION_ID="YOUR_INSTALLATION_ID" \
   NP_RELEASE_KEY_ID="ccvv-release-1" \
-  RELEASE_SIGNER_PRIVATE_KEY_SOURCE="/secure/path/release-private.pem" \
-  RELEASE_SIGNER_PUBLIC_KEY_SOURCE="/secure/path/release-public.pem" \
+  RELEASE_PUBLIC_KEY_SOURCE="/secure/path/release-public.pem" \
   RELEASE_GITHUB_APP_PRIVATE_KEY_SOURCE="/secure/path/github-app.pem" \
   ./scripts/install-release-system.sh
 ```
 
 The installer:
-- verifies that the supplied Ed25519 private/public key pair matches;
-- refuses an accidental signing-key rotation;
-- installs the signer key with UID 10001 and mode 0400;
-- installs the GitHub App key for Core UID 1000 with mode 0400;
-- writes the signer policy and Traefik path route;
-- updates only the Release System values in the existing `.env`;
-- validates Compose and starts the signer, gateway and Core;
-- checks signer health and confirms its public key ID and key match.
+- verifies that the supplied public key is Ed25519;
+- refuses to proceed if a release private key is found under the old server-side signer directory;
+- installs only the public key into runtime/release-app/release-public.pem;
+- installs the separate GitHub App RSA key with restrictive permissions;
+- backs up the existing .env before changing only Release System variables;
+- validates Docker Compose, recreates only Core, and checks /api/ready;
+- does not restart PostgreSQL or reset application data.
 
-It does not print or upload private key material. It does not change the Update Agent's trust key, sequence, highest sequence or business data.
-
-Expected signer URL:
-
-```text
-https://studio.ccvv666.cn/_release-signer
-```
-
-The signer is exposed only through the existing HTTPS gateway. Port 8080 is not published on the host.
+The public key path inside Core is /run/release-app/release-public.pem. The private signing key remains on the offline workstation.
 
 ## One-time GitHub configuration
 
-### Source repository Actions variables
-
-Set these repository variables in `xavier9802/ccvv-ailab`:
+In the private source repository xavier9802/ccvv-ailab, set Actions variables:
 
 | Name | Value |
 |---|---|
-| `RELEASE_SIGNER_URL` | `https://studio.ccvv666.cn/_release-signer` |
-| `RELEASE_KEY_ID` | The existing Update Agent trusted key ID, e.g. `ccvv-release-1` |
-| `RELEASE_FEED_BASE_URL` | `https://xavier9802.github.io/ccvv-ailab-releases` |
+| RELEASE_KEY_ID | Existing Update Agent trusted key ID, e.g. ccvv-release-1 |
+| RELEASE_FEED_BASE_URL | https://xavier9802.github.io/ccvv-ailab-releases |
 
-Set these repository Actions secrets:
+Set these Actions secrets:
 
 | Name | Value |
 |---|---|
-| `RELEASE_APP_ID` | GitHub App ID |
-| `RELEASE_APP_INSTALLATION_ID` | GitHub App installation ID |
-| `RELEASE_APP_PRIVATE_KEY` | The GitHub App RSA private key PEM |
+| RELEASE_APP_ID | GitHub App ID |
+| RELEASE_APP_INSTALLATION_ID | GitHub App installation ID |
+| RELEASE_APP_PRIVATE_KEY | GitHub App RSA private key PEM |
 
-### Protected signing environment
+Create a GitHub Actions environment named exactly release-publishing in the private source repository. Require an authorized reviewer and restrict deployment branches to main. The publication workflow cannot publish until this environment approval is satisfied.
 
-Create the GitHub Actions environment named exactly `release-signing` in the source repository. Require an authorized reviewer. Do not allow arbitrary branches to use this environment. The signer only accepts OIDC tokens from:
+In xavier9802/ccvv-ailab-releases:
+- Keep the repository public so clients can fetch feeds without bearer authentication.
+- Enable GitHub Pages: deploy from branch main, root.
+- Keep .nojekyll and .ccvv-release-site at repository root.
+- Protect main, and permit the installed release GitHub App to merge the generated signed release PR after the source environment approval. If branch protection blocks the merge, the workflow fails and does not claim publication.
 
-- repository: `xavier9802/ccvv-ailab`
-- ref: `refs/heads/main`
-- workflow: `.github/workflows/release-v2.yml`
-- event: `workflow_dispatch`
-- environment: `release-signing`
-- audience: `ccvv-ailab-release-signer`
-
-The workflow's signing job cannot receive an OIDC token until the protected environment gate is satisfied.
-
-### Release repository publishing
-
-In `xavier9802/ccvv-ailab-releases`:
-- Keep the repository public if the updater is expected to download public GitHub Pages files without bearer authentication.
-- Enable GitHub Pages: Deploy from a branch, `main`, root.
-- Keep `.nojekyll` and `.ccvv-release-site` at the repository root.
-- Protect `main`.
-- Permit the installed release GitHub App to merge the generated release PR after the source repository's protected environment approval. If branch protection blocks the merge, the workflow fails and leaves the PR open rather than reporting a published release.
-
-The public repository contains only signed release envelopes, the static release-center page and documentation. It must never contain source code, private candidate artifacts, SBOMs from private build metadata, signing keys, GitHub tokens, backups or customer data.
+The public repository contains only signed envelopes, the release-center static page, indexes and public documentation. Never publish source code, private candidate artifacts, signing keys, App tokens, backups or customer data.
 
 ## Normal release operation
 
-After one-time setup, an administrator uses **管理控制台 → 发行版本 → 平台发行中心**.
+Use Management Console → 发行版本 → 平台发行中心.
+
+### Build the private signing package
 
 1. Enter the target version.
-2. Choose the update channel. Keep `stable` for existing installations currently following `stable.json`.
-3. Choose the release stage separately. The first V2 rollout should use `alpha`.
+2. Choose the update channel. Existing installations currently follow stable.json.
+3. Choose release maturity separately. The first V2 rollout should use alpha.
 4. Enter the installed source sequence (currently 3 for the existing stable installation).
 5. Choose Core-only or Core + Worker.
 6. Enter release notes.
-7. Explicitly attest rollback compatibility. This is a publisher declaration, not proof of a real rollback drill.
-8. Click **发起自动发行**.
+7. Explicitly attest rollback compatibility. This is a publisher declaration, not proof of a rollback drill.
+8. Click 发起构建并生成离线签名包.
 
-The workflow automatically:
-- validates configuration before spending build minutes;
-- runs typecheck, production build, regression, updater, release toolkit, license and dependency-audit gates;
-- builds immutable Linux/amd64 Core and optional Worker images;
-- records image digests and SBOMs;
-- obtains protected environment approval;
-- signs through the isolated signer using GitHub OIDC;
-- verifies the signature and stages the correct source route and immutable history;
-- opens and attempts to merge the release PR;
-- records the run URL and result in the admin console.
+The build workflow validates configuration, runs typecheck/build/regression/updater/release/license/dependency gates, builds immutable images and creates the private offline-signing-bundle artifact. The artifact is retained for 14 days. It includes the toolkit and instructions but no private key.
 
-An Alpha-stage release may record a reasoned waiver for checks not executed. It cannot turn a waiver into PASS. Beta- and Stable-stage releases reject NOT_RUN and WAIVED checks. A failed merge does not count as publication.
+### Sign offline
+
+1. Download the offline-signing-bundle artifact from the completed build run.
+2. Transfer it to the approved offline signing workstation.
+3. Keep the private key at $HOME/.ccvv-signing/release-private.pem and its matching public key at $HOME/.ccvv-signing/release-public.pem, or set CCVV_SIGNING_DIR.
+4. Run bash sign-offline.sh.
+5. Confirm that signed.json is created and the command reports that the Update Agent verifier accepted it.
+
+The signing CLI checks the private-key permissions. On POSIX, group/other access is rejected. Do not upload the private key or the entire signing directory.
+
+### Publish the signed release
+
+1. Return to the admin console.
+2. Upload only signed.json in 上传离线签名文件.
+3. The Core API verifies the Ed25519 signature and key ID with its trusted public key before dispatch.
+4. The release-publishing environment requires its configured reviewer approval.
+5. The publication workflow re-verifies the signed manifest and all existing channel archives, stages the latest feed, source route, immutable archive and history index, then creates and merges a release PR.
+6. The workflow verifies that GitHub Pages serves the exact bytes for latest, source and archive files.
+
+A PR that is not merged is not a published release. A workflow that cannot verify the public feed bytes is not a successful release.
 
 ## Sequence and rollback rules
 
-- The workflow serializes releases by channel and calculates the next sequence from the existing feed and archive.
-- It refuses to reuse a version already present in the channel history.
-- Each release creates an immutable `releases/<channel>/<sequence>/<payload-sha256>.json` archive.
-- Each supported source sequence gets a dedicated `<channel>/from-<source>.json` route.
-- The latest channel pointer remains `<channel>.json` for legacy compatibility.
-- The Update Agent still enforces source sequence, highest sequence, signature, key ID, approved image repositories and anti-replay rules.
-- To roll back from sequence 4 to an older program version, publish a new sequence greater than 4 that points to the older compatible image. Never reset highest sequence or reuse an old sequence.
+- Releases are serialized by channel and sequences are monotonically increasing.
+- Existing signed archives and source-specific routes are verified before publishing.
+- Each release creates releases/<channel>/<sequence>/<payload-sha256>.json.
+- Each source sequence gets a dedicated <channel>/from-<source>.json route.
+- The latest pointer remains <channel>.json for legacy compatibility.
+- The channel history index is derived only from signature-verified immutable archives.
+- The Update Agent continues to enforce key ID, signature, source sequence, highest sequence, expiry, approved image repositories and anti-replay.
+- To roll back program code, publish a new higher sequence pointing to the previously compatible image. Never reset the sequence or reuse an old sequence.
 
-## Operational checks
+## Security and limitations
 
-Useful host commands:
-
-```bash
-docker compose ps
-docker compose logs --tail=100 release-signer
-curl -fsS https://studio.ccvv666.cn/_release-signer/healthz
-curl -fsS https://studio.ccvv666.cn/_release-signer/v1/public-key
-```
-
-Useful GitHub links:
-
-- [Source repository](https://github.com/xavier9802/ccvv-ailab)
-- [Release workflow](https://github.com/xavier9802/ccvv-ailab/actions/workflows/release-v2.yml)
-- [Public release repository](https://github.com/xavier9802/ccvv-ailab-releases)
-- [Release center](https://xavier9802.github.io/ccvv-ailab-releases/)
-
-## Security and limits
-
-- The Self-Hosted Lite runtime uses PostgreSQL. The retired CloudBase Node SDK is kept only as a development dependency for historical provider adapters and is excluded from the production runtime dependency graph. The Self-Hosted Core explicitly rejects `NP_STORAGE=cloudbase`; do not configure that legacy mode on the self-hosted deployment.
-- The signer is isolated from Core and Worker, has no Docker socket or database connection, runs non-root, read-only, with a read-only key mount and bounded resource limits.
-- GitHub OIDC is short-lived and bound to one exact workflow identity; there is no static shared signing token. The signer also atomically records each workflow run/attempt in a persistent, permission-restricted replay ledger and refuses a second signing request from the same run.
-- The Ed25519 private key remains on the self-hosted signer host. This is an isolated file-backed signer, not a hardware-backed KMS/HSM.
-- The GitHub App RSA key is a separate credential used for GitHub API access. It is mounted read-only into Core and stored as a GitHub Actions secret for publication.
-- The current installer requires the existing public key trusted by the Update Agent. It intentionally refuses silent key rotation.
-- The existing updater protocol and signature envelope remain unchanged. No database migration or runtime component is published unless the release workflow includes its corresponding tested component and evidence.
+- The Ed25519 private key remains offline at all times. The server-side release signer and OIDC signer architecture are not used.
+- The production Core receives only the public verification key. The GitHub App RSA credential is a separate credential and does not sign release manifests.
+- The publication workflow receives only signed.json and the public key. It re-verifies both the signature and history before creating a release PR.
+- The current offline signing CLI uses OpenSSL and Python 3.12+ on the signing workstation.
+- Alpha-stage WAIVED checks remain visibly waived; they are not proof of staging upgrade, performance, PWA, security review, image license review or backup/restore acceptance.
+- The release system does not itself prove a real production upgrade, runtime rotation, backup restore or rollback drill. Those remain separate acceptance items.
