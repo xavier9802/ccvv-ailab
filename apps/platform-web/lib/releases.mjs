@@ -28,9 +28,6 @@ export async function releaseHandler(req,store,env=process.env,fetcher=fetch){
     const version=input?.version,channel=input?.channel,source=Number(input?.sourceSequence),notes=input?.notes;
     if(!validVersion(version))return reply({error:'VERSION_INVALID'},400);
     if(!['alpha','beta','stable'].includes(channel))return reply({error:'CHANNEL_INVALID'},400);
-    if(channel==='alpha'&&!version.includes('-alpha'))return reply({error:'VERSION_CHANNEL_MISMATCH'},400);
-    if(channel==='beta'&&!version.includes('-beta'))return reply({error:'VERSION_CHANNEL_MISMATCH'},400);
-    if(channel==='stable'&&version.includes('-'))return reply({error:'VERSION_CHANNEL_MISMATCH'},400);
     if(!Number.isInteger(source)||source<0||source>2147483647)return reply({error:'SOURCE_SEQUENCE_INVALID'},400);
     if(typeof notes!=='string'||notes.trim().length<8||notes.length>8000)return reply({error:'RELEASE_NOTES_INVALID'},400);
     if(input.rollbackCompatible!==true)return reply({error:'ROLLBACK_ATTESTATION_REQUIRED'},400);
