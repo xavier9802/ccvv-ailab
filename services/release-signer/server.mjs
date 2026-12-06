@@ -95,7 +95,7 @@ async function claimWorkflowRun(claims,cfg){
   const id=claims.run_id+'-'+claims.run_attempt;
   const path=join(cfg.replayDir,id+'.json');
   try{
-    await writeFile(path,JSON.stringify({runId:claims.run_id,runAttempt:claims.run_attempt,sha:claims.sha,usedAt:new Date().toISOString()})+'\\n',{mode:0o600,flag:'wx'});
+    await writeFile(path,JSON.stringify({runId:claims.run_id,runAttempt:claims.run_attempt,sha:claims.sha,usedAt:new Date().toISOString()})+'\n',{mode:0o600,flag:'wx'});
   }catch(error){
     if(error.code==='EEXIST')throw Object.assign(Error('OIDC_RUN_REPLAY'),{status:409});
     throw error;
