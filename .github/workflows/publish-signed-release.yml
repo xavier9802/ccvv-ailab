@@ -1,0 +1,185 @@
+name: CCVV Publish Offline-Signed Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Update distribution channel
+        required: true
+        type: choice
+        options: [nightly, beta, stable]
+      source_sequence:
+        description: Source sequence embedded in the signed manifest
+        required: true
+        type: string
+      signed_envelope:
+        description: Base64-encoded signed.json envelope from the offline signing workstation
+        required: true
+        type: string
+      public_key:
+        description: Base64-encoded public Ed25519 key (public material only)
+        required: true
+        type: string
+
+permissions: {}
+concurrency:
+  group: ccvv-release-publish-\${{ inputs.channel }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.event.repository.private && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: release-publishing
+    permissions:
+      contents: read
+    env:
+      RELEASE_CHANNEL: \${{ inputs.channel }}
+      SOURCE_SEQUENCE: \${{ inputs.source_sequence }}
+      SIGNED_ENVELOPE_B64: \${{ inputs.signed_envelope }}
+      PUBLIC_KEY_B64: \${{ inputs.public_key }}
+      EXPECTED_KEY_ID: \${{ vars.RELEASE_KEY_ID }}
+      RELEASE_FEED_BASE_URL: \${{ vars.RELEASE_FEED_BASE_URL }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22.16.0'
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12'
+      - name: Validate and stage offline-signed envelope
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_SEQUENCE" =~ ^[0-9]+$ ]]
+          (( SOURCE_SEQUENCE <= 2147483647 ))
+          [[ "$EXPECTED_KEY_ID" =~ ^[A-Za-z0-9_-]{1,64}$ ]]
+          test "$RELEASE_FEED_BASE_URL" = 'https://xavier9802.github.io/ccvv-ailab-releases'
+          mkdir -p release-output
+          python3 - <<'PY'
+          import base64,json,os
+          from pathlib import Path
+          def decode(value,name):
+              if not value or len(value)>65535: raise SystemExit(name+'_SIZE_INVALID')
+              try: raw=base64.b64decode(value,validate=True)
+              except Exception: raise SystemExit(name+'_BASE64_INVALID')
+              if base64.b64encode(raw).decode()!=value: raise SystemExit(name+'_BASE64_NONCANONICAL')
+              return raw
+          envelope_raw=decode(os.environ['SIGNED_ENVELOPE_B64'],'ENVELOPE')
+          public_raw=decode(os.environ['PUBLIC_KEY_B64'],'PUBLIC_KEY')
+          envelope=json.loads(envelope_raw)
+          if set(envelope)!={'keyId','payload','signature'}: raise SystemExit('ENVELOPE_FIELDS_INVALID')
+          if envelope['keyId']!=os.environ['EXPECTED_KEY_ID']: raise SystemExit('SIGNING_KEY_ID_MISMATCH')
+          payload=base64.b64decode(envelope['payload'],validate=True)
+          manifest=json.loads(payload)
+          channel=os.environ['RELEASE_CHANNEL'];source=int(os.environ['SOURCE_SEQUENCE'])
+          if manifest.get('product')!='ccvv-ailab' or manifest.get('format')!=1: raise SystemExit('MANIFEST_PRODUCT_INVALID')
+          if manifest.get('channel')!=channel or manifest.get('fromSequence')!=source: raise SystemExit('MANIFEST_ROUTE_MISMATCH')
+          if not isinstance(manifest.get('sequence'),int) or manifest['sequence']<=source: raise SystemExit('MANIFEST_SEQUENCE_INVALID')
+          Path('release-output/signed.json').write_bytes(envelope_raw)
+          Path('release-output/release-public.pem').write_bytes(public_raw)
+          Path('release-output/manifest.json').write_bytes(payload)
+          print('Offline-signed envelope and public key received; no private key was transmitted.')
+          PY
+          git clone --depth 1 https://github.com/xavier9802/ccvv-ailab-releases.git release-site
+          echo "RELEASE_BASE_SHA=$(git -C release-site rev-parse HEAD)" >> "$GITHUB_ENV"
+          python3 - <<'PY'
+          import json,os,sys
+          from pathlib import Path
+          sys.path.insert(0,'infra/release-toolkit')
+          from release import historical
+          channel=os.environ['RELEASE_CHANNEL'];root=Path('release-site')
+          manifest=json.loads(Path('release-output/manifest.json').read_text())
+          public=Path('release-output/release-public.pem')
+          policy={'keyId':os.environ['EXPECTED_KEY_ID'],'channel':channel,'repositories':{
+            'core':['ghcr.io/xavier9802/ccvv-ailab-core'],
+            'worker':['ghcr.io/xavier9802/ccvv-ailab-worker'],
+            'runtime':['ghcr.io/xavier9802/ccvv-ailab-runtime']}}
+          archive=root/'releases'/channel
+          paths=list(archive.glob('*/*.json')) if archive.exists() else []
+          pointers=[root/(channel+'.json')]
+          if (root/channel).exists(): pointers.extend((root/channel).glob('from-*.json'))
+          highest=0
+          for path in paths+pointers:
+              if not path.exists(): continue
+              if path.is_symlink(): raise SystemExit('RELEASE_HISTORY_SYMLINK')
+              old,digest,_=historical(path,policy,public)
+              if path in paths and (path.parent.name!=str(old['sequence']) or path.name!=digest+'.json'):
+                  raise SystemExit('RELEASE_ARCHIVE_IDENTITY_INVALID')
+              highest=max(highest,old['sequence'])
+              if old['version']==manifest.get('version'): raise SystemExit('RELEASE_VERSION_ALREADY_EXISTS')
+          source=int(os.environ['SOURCE_SEQUENCE'])
+          if source>highest: raise SystemExit(f'SOURCE_SEQUENCE_AHEAD_OF_HISTORY: {source}>{highest}')
+          Path('release-output/policy.json').write_text(json.dumps(policy,indent=2)+'\n')
+          Path('release-output/highest.txt').write_text(str(highest)+'\n')
+          print(f'Verified prior signed history; highest sequence={highest}')
+          PY
+          HIGHEST="$(cat release-output/highest.txt)"
+          python3 infra/release-toolkit/release.py verify \
+            --policy release-output/policy.json --source "$SOURCE_SEQUENCE" --highest "$HIGHEST" \
+            --public-key release-output/release-public.pem --envelope release-output/signed.json
+          python3 infra/release-toolkit/release.py stage \
+            --policy release-output/policy.json --source "$SOURCE_SEQUENCE" --highest "$HIGHEST" \
+            --public-key release-output/release-public.pem --envelope release-output/signed.json --site release-site
+      - name: Publish signed files through the release repository
+        env:
+          RELEASE_APP_ID: \${{ secrets.RELEASE_APP_ID }}
+          RELEASE_APP_INSTALLATION_ID: \${{ secrets.RELEASE_APP_INSTALLATION_ID }}
+          RELEASE_APP_PRIVATE_KEY: \${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          RELEASE_SITE_DIR: release-site
+          RELEASE_BASE_SHA: \${{ env.RELEASE_BASE_SHA }}
+          RELEASE_CHANNEL: \${{ inputs.channel }}
+          RELEASE_SOURCE_SEQUENCE: \${{ inputs.source_sequence }}
+          GITHUB_RUN_ID: \${{ github.run_id }}
+          GITHUB_RUN_ATTEMPT: \${{ github.run_attempt }}
+          RELEASE_AUTO_MERGE: 'true'
+        run: node infra/release-toolkit/publish-release.mjs
+      - name: Verify published update feed
+        shell: bash
+        env:
+          RELEASE_FEED_BASE_URL: \${{ vars.RELEASE_FEED_BASE_URL }}
+          RELEASE_CHANNEL: \${{ inputs.channel }}
+          SOURCE_SEQUENCE: \${{ inputs.source_sequence }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import base64,hashlib,json,os
+          from pathlib import Path
+          envelope=json.loads(Path('release-output/signed.json').read_text())
+          raw=base64.b64decode(envelope['payload'],validate=True)
+          manifest=json.loads(raw);digest=hashlib.sha256(raw).hexdigest()
+          if manifest['channel']!=os.environ['RELEASE_CHANNEL'] or manifest['fromSequence']!=int(os.environ['SOURCE_SEQUENCE']):
+              raise SystemExit('SIGNED_RELEASE_IDENTITY_MISMATCH')
+          paths={'latest':manifest['channel']+'.json','source':manifest['channel']+'/from-'+str(manifest['fromSequence'])+'.json',
+            'archive':'releases/'+manifest['channel']+'/'+str(manifest['sequence'])+'/'+digest+'.json'}
+          Path('release-output/feed-paths.json').write_text(json.dumps(paths,indent=2)+'\n')
+          PY
+          python3 - <<'PY'
+          import json,os,subprocess
+          from pathlib import Path
+          paths=json.loads(Path('release-output/feed-paths.json').read_text())
+          base=os.environ['RELEASE_FEED_BASE_URL'].rstrip('/')
+          for key,path in paths.items():
+              local=Path('release-site')/path;remote=base+'/'+path
+              out=Path('release-output')/(key+'.published.json')
+              subprocess.run(['curl','-fsS','--retry','20','--retry-delay','3','--retry-all-errors','--max-time','20',remote,'-o',str(out)],check=True)
+              if local.read_bytes()!=out.read_bytes(): raise SystemExit('PUBLISHED_BYTES_MISMATCH: '+path)
+              print('Verified online:',remote)
+          PY
+      - name: Release summary
+        if: always()
+        env:
+          RELEASE_CHANNEL: \${{ inputs.channel }}
+          SOURCE_SEQUENCE: \${{ inputs.source_sequence }}
+        run: |
+          {
+            echo "## CCVV AILAB offline-signed release publication"
+            echo "- Update channel: $RELEASE_CHANNEL"
+            echo "- Source sequence: $SOURCE_SEQUENCE"
+            echo "- The signing key stayed offline; only signed.json and the public key were received."
+            echo "- Publication requires the protected release-publishing environment and an approved release-repository PR merge."
+          } >> "$GITHUB_STEP_SUMMARY"
