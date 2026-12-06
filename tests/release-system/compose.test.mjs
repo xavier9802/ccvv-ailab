@@ -23,6 +23,8 @@ test('release signer is isolated from Core, database and Docker socket',()=>{
  assert.match(signer,/user:\s*'10001:10001'/);
  assert.match(signer,/mem_limit:\s*256m/);
  assert.match(signer,/runtime\/release-signer:\/run\/release-signer:ro/);
+ assert.match(signer,/RELEASE_SIGNER_REPLAY_DIR/);
+ assert.match(signer,/release-signer-state/);
  assert.doesNotMatch(signer,/docker\.sock|DATABASE_URL|NP_SESSION_SECRET|GITHUB_APP_PRIVATE_KEY/);
 });
 
@@ -52,5 +54,6 @@ test('one-time installer preserves key trust and protects runtime files',()=>{
  assert.match(installer,/release-private\.pem/);
  assert.match(installer,/app\.pem/);
  assert.match(installer,/docker compose --profile release-signer up/);
+ assert.match(installer,/release-signer-state/);
  assert.doesNotMatch(installer,/echo .*PRIVATE_KEY_SOURCE/);
 });
