@@ -29,6 +29,8 @@ jobs:
         run: corepack enable && corepack prepare pnpm@10.11.0 --activate && pnpm install --frozen-lockfile
       - name: Typecheck
         run: pnpm typecheck
+      - name: Build web application
+        run: pnpm build
       - name: App management regression tests
         run: pnpm test:product && node --test tests/unit/routing.test.mjs
       - name: Self-host regression tests
