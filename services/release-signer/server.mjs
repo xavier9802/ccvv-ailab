@@ -1,13 +1,13 @@
 import http from 'node:http';
-import {createPublicKey,createPrivateKey,verify as verifySignature} from 'node:crypto';
+import {createPublicKey,createPrivateKey,verify as verifySignature,timingSafeEqual} from 'node:crypto';
 import {readFile,mkdtemp,writeFile,rm,lstat} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawn} from 'node:child_process';
 
-const MAX_BODY=100*1024*1024;
+const MAX_BODY=48*1024*1024;
 const MAX_FILES=20;
-const MAX_FILE=64*1024*1024;
+const MAX_FILE=24*1024*1024;
 const ALLOWED_FILES=new Set([
   'candidate.json','manifest.json','approval.json','report.md',
   'ci-tests.log','license-report.json','sbom.spdx.json','THIRD_PARTY_NOTICES.txt',
@@ -17,7 +17,7 @@ const ALLOWED_FILES=new Set([
 const json=(res,status,data)=>{const body=Buffer.from(JSON.stringify(data));res.writeHead(status,{'content-type':'application/json; charset=utf-8','content-length':body.length,'cache-control':'no-store','x-content-type-options':'nosniff'});res.end(body);};
 const b64url=s=>Buffer.from(s).toString('base64url');
 const decodePart=s=>JSON.parse(Buffer.from(s,'base64url').toString('utf8'));
-const safeEqual=(a,b)=>Buffer.from(a).equals(Buffer.from(b));
+const safeEqual=(a,b)=>{const x=Buffer.from(a),y=Buffer.from(b);return x.length===y.length&&timingSafeEqual(x,y);};
 
 export async function verifyOidcToken(token,cfg,fetcher=fetch){
   if(typeof token!=='string'||token.length>20000)throw Error('OIDC_TOKEN_INVALID');
@@ -58,8 +58,9 @@ function runPython(args,env){
     let stdout='',stderr='';
     child.stdout.on('data',c=>{stdout=(stdout+c).slice(-12000);});
     child.stderr.on('data',c=>{stderr=(stderr+c).slice(-12000);});
-    child.on('error',reject);
-    child.on('close',code=>code===0?resolve(stdout):reject(Object.assign(Error('SIGNING_REJECTED'),{detail:(stderr||stdout).slice(-4000)})));
+    const timer=setTimeout(()=>{child.kill('SIGKILL');reject(Error('SIGNING_TIMEOUT'));},30000);
+    child.on('error',error=>{clearTimeout(timer);reject(error);});
+    child.on('close',code=>{clearTimeout(timer);code===0?resolve(stdout):reject(Object.assign(Error('SIGNING_REJECTED'),{detail:(stderr||stdout).slice(-4000)}));});
   });
 }
 
@@ -151,7 +152,9 @@ export function createServer(cfg){
     if(req.method==='GET'&&path==='/healthz')return json(res,200,{status:'ok'});
     if(req.method==='GET'&&path==='/v1/public-key')return json(res,200,{keyId:cfg.basePolicy.keyId,publicKey:await readFile(cfg.publicKeyPath,'utf8')});
     if(req.method!=='POST'||path!=='/v1/sign')return json(res,404,{error:'NOT_FOUND'});
-    const ip=req.socket.remoteAddress||'unknown',now=Date.now(),recent=(hits.get(ip)||[]).filter(t=>now-t<60000);
+    const ip=req.socket.remoteAddress||'unknown',now=Date.now();
+    if(hits.size>1000)for(const [key,values] of hits)if(!values.some(t=>now-t<60000))hits.delete(key);
+    const recent=(hits.get(ip)||[]).filter(t=>now-t<60000);
     if(recent.length>=20)return json(res,429,{error:'RATE_LIMITED'});
     recent.push(now);hits.set(ip,recent);
     try{
@@ -164,7 +167,7 @@ export function createServer(cfg){
       const raw=Buffer.from(JSON.stringify(result.envelope));
       return json(res,200,{keyId:result.envelope.keyId,sha256:(await import('node:crypto')).createHash('sha256').update(raw).digest('hex'),envelope:result.envelope,provenance:result.claims});
     }catch(error){
-      const status=error.status||(/OIDC_/.test(error.message)?401:400);
+      const status=error.status||(error.message==='OIDC_JWKS_UNAVAILABLE'?503:(/OIDC_/.test(error.message)?401:400));
       if(status>=500)process.stderr.write('release-signer request failed\n');
       return json(res,status,{error:status===401?error.message:'SIGNING_REJECTED',detail:status===401?undefined:String(error.message||'').slice(0,120)});
     }
