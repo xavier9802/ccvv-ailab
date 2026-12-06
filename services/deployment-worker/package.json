@@ -10,7 +10,9 @@
     "once": "node index.mjs once"
   },
   "dependencies": {
-    "@cloudbase/node-sdk": "4.2.1",
     "tencentcloud-sdk-nodejs-tcbr": "4.1.353"
+  },
+  "devDependencies": {
+    "@cloudbase/node-sdk": "4.2.1"
   }
 }
