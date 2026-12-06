@@ -54,11 +54,12 @@ The current `compliance/reviews.json` contains 51 records:
 | `caniuse-lite@1.0.30001829` | CC-BY-4.0 | No | No | Build/lock inventory item, not found as a package in either final image SBOM. Its license text is in the npm notices, but the required source attribution should be explicit if any licensed data is distributed. |
 | `postgres@3.4.5` | Unlicense | Yes | Yes | The exact upstream v3.4.5 source contains an `UNLICENSE` file. The scanner does not recognize the `UNLICENSE` filename, so the notice was omitted. Add the exact upstream text and fix the scanner. |
 
-The upstream `@img/sharp-libvips-linux-x64@1.3.5` package manifest declares LGPL-3.0-or-later. Its version-pinned upstream `THIRD-PARTY-NOTICES.md` lists LGPLv3 components including fribidi, glib, libexif, libheif, librsvg, libvips, pango, and proxy-libintl, alongside other licenses. The upstream repository separately explains that its packaging scripts and the shared libraries in the tarballs have different licensing scopes. Do not infer that the package is Apache-only from the repository-root license.
+The upstream `@img/sharp-libvips-linux-x64@1.3.5` package manifest declares LGPL-3.0-or-later. Its version-pinned upstream `THIRD-PARTY-NOTICES.md` lists LGPLv3 components including fribidi, glib, libexif, libheif, librsvg, libvips, pango, and proxy-libintl, alongside other licenses. The package manifest's `files` list names `lib` and `versions.json`, not the repository-root notice file, so the exact published npm tarball must be inspected before claiming that the notices are included. Importantly, the sharp maintainer has publicly stated that users of sharp's prebuilt binaries do not need to consider LGPL compliance, while still needing to satisfy Apache-2.0 compliance; the same comment says the prebuilt tarballs contain third-party license details. This is relevant upstream guidance, not a legal opinion, and it must be reconciled with the exact `@img/sharp-libvips-linux-x64@1.3.5` tarball, its declared LGPL metadata, and the actual notice contents. Do not automatically assume either that a full LGPL source offer is required or that no LGPL obligations exist. Obtain a documented rights-holder/legal review of the exact distribution path.
 
 References:
 - https://github.com/lovell/sharp-libvips/blob/v1.3.5/npm/linux-x64/package.json
 - https://github.com/lovell/sharp-libvips/blob/v1.3.5/THIRD-PARTY-NOTICES.md
+- https://github.com/lovell/sharp/issues/3565 (upstream maintainer's prebuilt-binary licensing guidance; not a legal opinion)
 - https://github.com/porsager/postgres/blob/v3.4.5/UNLICENSE
 - https://github.com/browserslist/caniuse-lite/blob/main/README.md
 
@@ -128,7 +129,7 @@ The repository's `LICENSE` explicitly says the rights holder has not selected a 
 
 ### P0 — must be resolved before any public image or customer distribution
 
-1. **sharp/libvips decision:** either remove the package from the Core runtime after proving Next.js image handling still works and the exact package is absent from the final image, or retain it and prepare the full version-pinned upstream notice, applicable LGPL license texts, corresponding source/source offer, and a tested replace/relink path. No release clearance based only on a generic internal-use review.
+1. **sharp/libvips decision:** inspect the exact npm tarball and its notice contents; compare it with the version-pinned upstream notices and the sharp maintainer's published guidance. Obtain documented legal review of the exact package and distribution model. If obligations remain, include the required license/attribution material and source/relink provisions; alternatively test removing/replacing the package and prove image functionality is unaffected. No release clearance based only on a generic internal-use review or on an unqualified interpretation of the upstream comment.
 2. **Debian OS source and notices:** export the exact package list from both image digests; map binary packages to source package names/versions; preserve all relevant copyright files; prepare source archives/URLs or an approved written offer for copyleft components.
 3. **Node/npm:** map Node's license and bundled third-party notices. Remove unused npm/npx/Corepack from final images if runtime tests prove they are unnecessary; otherwise include their full notices.
 4. **Docker CLI:** map the exact copied CLI binary to its source version, Apache-2.0 license, and vendored third-party dependencies; add an explicit component entry to the release SBOM/notice bundle.
