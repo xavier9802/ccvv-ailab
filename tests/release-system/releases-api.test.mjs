@@ -49,6 +49,32 @@ test('release API dispatches a valid administrator request through a GitHub App'
  assert.equal(dispatch.inputs.rollback_compatible,'true');
 });
 
+test('release API reports ready only when signer key and GitHub workflow access are healthy',async()=>{
+ const fake=async(url)=>{
+  if(url.endsWith('/healthz'))return new Response(JSON.stringify({status:'ok'}),{status:200});
+  if(url.endsWith('/v1/public-key'))return new Response(JSON.stringify({keyId:'ccvv-release-1',publicKey:'-----BEGIN PUBLIC KEY-----\\ntest\\n-----END PUBLIC KEY-----'}),{status:200});
+  if(url.endsWith('/access_tokens'))return new Response(JSON.stringify({token:'ghs_test',permissions:{actions:'read',contents:'read'}}),{status:201});
+  if(url.includes('/actions/workflows/release-v2.yml/runs'))return new Response(JSON.stringify({workflow_runs:[{id:7,run_number:2,status:'completed',conclusion:'success',created_at:'2026-12-06T10:00:00Z',updated_at:'2026-12-06T10:01:00Z',html_url:'https://github.com/xavier9802/ccvv-ailab/actions/runs/7',head_sha:'a'.repeat(40),actor:{login:'release-owner'}}]}),{status:200});
+  throw Error('unexpected endpoint '+url);
+ };
+ const response=await releaseHandler(request('GET'),store,env,fake);
+ const data=await response.json();
+ assert.equal(response.status,200);
+ assert.equal(data.configured,true);
+ assert.equal(data.signerHealthy,true);
+ assert.equal(data.keyId,'ccvv-release-1');
+ assert.equal(data.runs[0].conclusion,'success');
+});
+
+test('release API rejects a release stage outside the controlled maturity levels',async()=>{
+ const response=await releaseHandler(request('POST',{
+  version:'0.4.0-alpha.3',channel:'stable',releaseStage:'preview',sourceSequence:3,
+  notes:'Add automated release center and signer.',worker:true,rollbackCompatible:true
+ }),store,env,async()=>{throw Error('must not call GitHub');});
+ assert.equal(response.status,400);
+ assert.equal((await response.json()).error,'RELEASE_STAGE_INVALID');
+});
+
 test('release API rejects a request without rollback attestation',async()=>{
  const response=await releaseHandler(request('POST',{
   version:'0.4.0-alpha.3',channel:'stable',releaseStage:'alpha',sourceSequence:3,
