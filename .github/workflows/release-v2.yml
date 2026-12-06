@@ -425,7 +425,7 @@ jobs:
             'latest':manifest['channel']+'.json',
             'source':manifest['channel']+'/from-'+str(manifest['fromSequence'])+'.json',
             'archive':'releases/'+manifest['channel']+'/'+str(manifest['sequence'])+'/'+digest+'.json'
-          },indent=2)+'\\n')
+          },indent=2)+'\n')
           PY
           python3 - <<'PY'
           import json,os,subprocess
