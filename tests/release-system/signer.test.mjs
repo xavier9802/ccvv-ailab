@@ -6,12 +6,12 @@ import {mkdtemp,writeFile,chmod,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 
-function token(pair,claims,kid='release-test'){
+function token(privateKey,claims,kid='release-test'){
   const enc=value=>Buffer.from(JSON.stringify(value)).toString('base64url');
   const head=enc({alg:'RS256',typ:'JWT',kid});
   const body=enc(claims);
   const input=head+'.'+body;
-  return input+'.'+sign('RSA-SHA256',Buffer.from(input),pair.privateKey).toString('base64url');
+  return input+'.'+sign('RSA-SHA256',Buffer.from(input),privateKey).toString('base64url');
 }
 function claims(overrides={}){
   const now=Math.floor(Date.now()/1000);
