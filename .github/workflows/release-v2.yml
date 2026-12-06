@@ -289,11 +289,13 @@ jobs:
         shell: bash
         env:
           RELEASE_SIGNER_URL: ${{ vars.RELEASE_SIGNER_URL }}
+          RELEASE_KEY_ID: ${{ vars.RELEASE_KEY_ID }}
           RELEASE_CHANNEL: ${{ inputs.channel }}
           SOURCE_SEQUENCE: ${{ inputs.source_sequence }}
         run: |
           set -euo pipefail
           source release-output/state.env
+          export HIGHEST SEQUENCE
           python3 - <<'PY'
           import base64,json
           from pathlib import Path
@@ -325,7 +327,7 @@ jobs:
           import json
           from pathlib import Path
           response=json.loads(Path('release-output/signer-response.json').read_text())
-          if response.get('keyId')!='${{ vars.RELEASE_KEY_ID }}': raise SystemExit('Signer key ID mismatch')
+          if response.get('keyId')!=__import__('os').environ['RELEASE_KEY_ID']: raise SystemExit('Signer key ID mismatch')
           Path('release-output/signed.json').write_text(json.dumps(response['envelope'],separators=(',',':'))+'\n')
           Path('release-output/signer-provenance.json').write_text(json.dumps(response.get('provenance',{}),indent=2)+'\n')
           PY
