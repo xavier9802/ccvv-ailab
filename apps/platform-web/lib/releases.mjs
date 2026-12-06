@@ -13,21 +13,28 @@ export async function releaseHandler(req,store,env=process.env,fetcher=fetch){
     if(env.NODE_ENV==='production'&&(!env.NP_PUBLIC_ORIGIN||!env.NP_PUBLIC_ORIGIN.startsWith('https://')))return reply({error:'PUBLIC_ORIGIN_REQUIRED'},503);
     const state=await store.read(),user=actor(state,session(req),env);
     if(user?.role!=='admin')return reply({error:'FORBIDDEN'},403);
+    const appConfigured=!!(env.NP_RELEASE_GITHUB_APP_ID&&env.NP_RELEASE_GITHUB_INSTALLATION_ID&&env.NP_RELEASE_GITHUB_PRIVATE_KEY_FILE);
+    const signerConfigured=!!(env.NP_RELEASE_SIGNER_URL&&env.NP_RELEASE_KEY_ID&&/^[A-Za-z0-9_-]{1,64}$/.test(env.NP_RELEASE_KEY_ID));
     if(req.method==='GET'){
-      if(!env.NP_RELEASE_GITHUB_APP_ID||!env.NP_RELEASE_GITHUB_INSTALLATION_ID||!env.NP_RELEASE_GITHUB_PRIVATE_KEY_FILE)return reply({configured:false,runs:[]});
+      if(!appConfigured)return reply({configured:false,appConfigured:false,signerConfigured,keyId:env.NP_RELEASE_KEY_ID||null,runs:[]});
       const token=await createInstallationToken(APP_REPO,{actions:'read',contents:'read'},env,fetcher);
       const result=await githubApi(token,'/repos/'+APP_REPO+'/actions/workflows/'+WORKFLOW+'/runs?per_page=10',{},fetcher);
       const runs=(result.workflow_runs||[]).map(r=>({id:r.id,runNumber:r.run_number,status:r.status,conclusion:r.conclusion,createdAt:r.created_at,updatedAt:r.updated_at,url:r.html_url,actor:r.actor?.login,headSha:r.head_sha}));
-      return reply({configured:true,workflowUrl:'https://github.com/'+APP_REPO+'/actions/workflows/'+WORKFLOW,runs});
+      return reply({configured:appConfigured&&signerConfigured,appConfigured,signerConfigured,keyId:env.NP_RELEASE_KEY_ID||null,workflowUrl:'https://github.com/'+APP_REPO+'/actions/workflows/'+WORKFLOW,runs});
     }
     if(req.method!=='POST')return reply({error:'METHOD'},405);
+    if(!appConfigured||!signerConfigured)return reply({error:'RELEASE_CONTROL_NOT_CONFIGURED'},503);
+    if(env.NODE_ENV==='production'){
+      try{const signer=new URL(env.NP_RELEASE_SIGNER_URL),origin=new URL(env.NP_PUBLIC_ORIGIN);if(signer.protocol!=='https:'||signer.origin!==origin.origin||signer.pathname!=='/_release-signer'||signer.search||signer.hash)return reply({error:'RELEASE_SIGNER_URL_INVALID'},503);}
+      catch{return reply({error:'RELEASE_SIGNER_URL_INVALID'},503);}
+    }
     if(req.headers.get('origin')!==(env.NP_PUBLIC_ORIGIN||new URL(req.url).origin))return reply({error:'ORIGIN_REJECTED'},403);
     if(!req.headers.get('content-type')?.startsWith('application/json'))return reply({error:'CONTENT_TYPE'},415);
     const raw=await req.text();if(raw.length>12000)return reply({error:'BODY_TOO_LARGE'},413);
     let input;try{input=JSON.parse(raw);}catch{return reply({error:'INVALID_JSON'},400);}
     const version=input?.version,channel=input?.channel,source=Number(input?.sourceSequence),notes=input?.notes;
     if(!validVersion(version))return reply({error:'VERSION_INVALID'},400);
-    if(!['alpha','beta','stable'].includes(channel))return reply({error:'CHANNEL_INVALID'},400);
+    if(!['nightly','beta','stable'].includes(channel))return reply({error:'CHANNEL_INVALID'},400);
     if(!Number.isInteger(source)||source<0||source>2147483647)return reply({error:'SOURCE_SEQUENCE_INVALID'},400);
     if(typeof notes!=='string'||notes.trim().length<8||notes.length>8000)return reply({error:'RELEASE_NOTES_INVALID'},400);
     if(input.rollbackCompatible!==true)return reply({error:'ROLLBACK_ATTESTATION_REQUIRED'},400);
