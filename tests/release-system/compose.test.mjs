@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 
 const compose=await readFile(new URL('../../compose.yaml',import.meta.url),'utf8');
-const dockerfile=await readFile(new URL('../../Dockerfile.release-signer',import.meta.url),'utf8');
-const route=await readFile(new URL('../../infra/release-signer/traefik.example.yml',import.meta.url),'utf8');
 const installer=await readFile(new URL('../../scripts/install-release-system.sh',import.meta.url),'utf8');
+const buildWorkflow=await readFile(new URL('../../.github/workflows/release-v2.yml',import.meta.url),'utf8');
+const publishWorkflow=await readFile(new URL('../../.github/workflows/publish-signed-release.yml',import.meta.url),'utf8');
 
 function service(name,next){
  const start=compose.indexOf('  '+name+':');
@@ -14,46 +14,43 @@ function service(name,next){
  return compose.slice(start,end<0?compose.length:end);
 }
 
-test('release signer is isolated from Core, database and Docker socket',()=>{
- const signer=service('release-signer','migrator');
- assert.match(signer,/profiles:\s*\[release-signer\]/);
- assert.match(signer,/networks:\s*\[ingress\]/);
- assert.match(signer,/read_only:\s*true/);
- assert.match(signer,/cap_drop:\s*\[ALL\]/);
- assert.match(signer,/user:\s*'10001:10001'/);
- assert.match(signer,/mem_limit:\s*256m/);
- assert.match(signer,/runtime\/release-signer:\/run\/release-signer:ro/);
- assert.match(signer,/RELEASE_SIGNER_REPLAY_DIR/);
- assert.match(signer,/release-signer-state/);
- assert.doesNotMatch(signer,/docker\.sock|DATABASE_URL|NP_SESSION_SECRET|GITHUB_APP_PRIVATE_KEY/);
-});
-
-test('Core receives only the scoped GitHub App key and signer metadata',()=>{
+test('Core receives the trusted public key and separate GitHub App credential only',()=>{
  const core=service('core','gateway');
  assert.match(core,/NP_RELEASE_GITHUB_APP_ID/);
  assert.match(core,/NP_RELEASE_GITHUB_INSTALLATION_ID/);
  assert.match(core,/NP_RELEASE_GITHUB_PRIVATE_KEY_FILE: \/run\/release-app\/app\.pem/);
- assert.match(core,/NP_RELEASE_SIGNER_URL/);
+ assert.match(core,/NP_RELEASE_PUBLIC_KEY_FILE/);
  assert.match(core,/NP_RELEASE_KEY_ID/);
  assert.match(core,/runtime\/release-app:\/run\/release-app:ro/);
+ assert.doesNotMatch(core,/RELEASE_SIGNER|release-private\.pem/);
 });
 
-test('signer image runs non-root and Traefik publishes only the HTTPS path',()=>{
- assert.match(dockerfile,/USER 10001:10001/);
- assert.match(dockerfile,/EXPOSE 8080/);
- assert.match(route,/Host\(/);
- assert.match(route,/PathPrefix\(/);
- assert.match(route,/stripPrefix/);
- assert.match(route,/http:\/\/release-signer:8080/);
+test('Production Compose does not deploy a server-side Ed25519 signer',()=>{
+ assert.doesNotMatch(compose,/^  release-signer:/m);
+ assert.doesNotMatch(compose,/RELEASE_SIGNER_PRIVATE_KEY_FILE|release-signer-state/);
 });
 
-test('one-time installer preserves key trust and protects runtime files',()=>{
+test('Build workflow creates a private offline signing package without signing',()=>{
+ assert.match(buildWorkflow,/offline-signing-bundle:/);
+ assert.match(buildWorkflow,/sign-offline\.sh/);
+ assert.match(buildWorkflow,/Ed25519 private key remains offline/);
+ assert.doesNotMatch(buildWorkflow,/RELEASE_SIGNER_URL|ACTIONS_ID_TOKEN_REQUEST_TOKEN|release-signer/);
+});
+
+test('Publish workflow is protected and pins the supplied public key to the trusted fingerprint',()=>{
+ assert.match(publishWorkflow,/environment: release-publishing/);
+ assert.match(publishWorkflow,/RELEASE_PUBLIC_KEY_SHA256/);
+ assert.match(publishWorkflow,/TRUSTED_PUBLIC_KEY_FINGERPRINT_MISMATCH/);
+ assert.match(publishWorkflow,/release\.py verify/);
+ assert.match(publishWorkflow,/publish-release\.mjs/);
+ assert.doesNotMatch(publishWorkflow,/RELEASE_SIGNER_PRIVATE_KEY|RELEASE_APP_PRIVATE_KEY.*public_key/);
+});
+
+test('One-time installer copies public key only and refuses server-side release private keys',()=>{
  assert.match(installer,/umask 077/);
- assert.match(installer,/cmp -s/);
- assert.match(installer,/refusing silent key rotation/i);
- assert.match(installer,/release-private\.pem/);
- assert.match(installer,/app\.pem/);
- assert.match(installer,/docker compose --profile release-signer up/);
- assert.match(installer,/release-signer-state/);
- assert.doesNotMatch(installer,/echo .*PRIVATE_KEY_SOURCE/);
+ assert.match(installer,/RELEASE_PUBLIC_KEY_SOURCE/);
+ assert.match(installer,/RELEASE_GITHUB_APP_PRIVATE_KEY_SOURCE/);
+ assert.match(installer,/release-public\.pem/);
+ assert.match(installer,/release private key was found/i);
+ assert.doesNotMatch(installer,/RELEASE_SIGNER_PRIVATE_KEY_SOURCE|install .*release-private\.pem|docker compose --profile release-signer/);
 });

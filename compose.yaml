@@ -47,8 +47,7 @@ services:
       NP_RELEASE_GITHUB_APP_ID: ${NP_RELEASE_GITHUB_APP_ID:-}
       NP_RELEASE_GITHUB_INSTALLATION_ID: ${NP_RELEASE_GITHUB_INSTALLATION_ID:-}
       NP_RELEASE_GITHUB_PRIVATE_KEY_FILE: /run/release-app/app.pem
-      NP_RELEASE_SIGNER_URL: ${NP_RELEASE_SIGNER_URL:-}
-      NP_RELEASE_SIGNER_INTERNAL_URL: http://release-signer:8080
+      NP_RELEASE_PUBLIC_KEY_FILE: ${NP_RELEASE_PUBLIC_KEY_FILE:-/run/release-app/release-public.pem}
       NP_RELEASE_KEY_ID: ${NP_RELEASE_KEY_ID:-}
     volumes:
       - ./runtime/installer/incoming:/installer-incoming
@@ -172,44 +171,6 @@ services:
     cpus: '0.1'
     security_opt: [no-new-privileges:true]
     logging: *logging
-  release-signer:
-    profiles: [release-signer]
-    build:
-      context: .
-      dockerfile: Dockerfile.release-signer
-    restart: unless-stopped
-    environment:
-      RELEASE_SIGNER_PORT: 8080
-      RELEASE_SIGNER_PRIVATE_KEY_FILE: /run/release-signer/release-private.pem
-      RELEASE_SIGNER_PUBLIC_KEY_FILE: /run/release-signer/release-public.pem
-      RELEASE_SIGNER_BASE_POLICY_FILE: /run/release-signer/policy.json
-      RELEASE_SIGNER_ALLOWED_REPOSITORY: xavier9802/ccvv-ailab
-      RELEASE_SIGNER_WORKFLOW_REF: xavier9802/ccvv-ailab/.github/workflows/release-v2.yml@refs/heads/main
-      RELEASE_SIGNER_REF: refs/heads/main
-      RELEASE_SIGNER_AUDIENCE: ccvv-ailab-release-signer
-      RELEASE_SIGNER_CHANNELS: nightly,beta,stable
-      RELEASE_SIGNER_RELEASE_TOOLKIT_PATH: /app/infra/release-toolkit/release.py
-      RELEASE_SIGNER_REPLAY_DIR: /var/lib/release-signer/replay
-    volumes:
-      - ./runtime/release-signer:/run/release-signer:ro
-      - ./runtime/release-signer-state:/var/lib/release-signer
-    networks: [ingress]
-    user: '10001:10001'
-    read_only: true
-    tmpfs:
-      - /tmp:rw,nosuid,noexec,size=96m,uid=10001,gid=10001
-    cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
-    pids_limit: 50
-    mem_limit: 256m
-    memswap_limit: 256m
-    cpus: '0.25'
-    logging: *logging
-    healthcheck:
-      test: [CMD, node, -e, 'fetch("http://127.0.0.1:8080/healthz").then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))']
-      interval: 15s
-      timeout: 5s
-      retries: 5
   migrator:
     profiles: [tools]
     image: ${NP_WORKER_IMAGE:-next-platform-worker:unconfigured}
