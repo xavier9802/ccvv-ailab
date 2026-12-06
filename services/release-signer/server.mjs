@@ -58,7 +58,7 @@ function runPython(args,env){
     let stdout='',stderr='';
     child.stdout.on('data',c=>{stdout=(stdout+c).slice(-12000);});
     child.stderr.on('data',c=>{stderr=(stderr+c).slice(-12000);});
-    const timer=setTimeout(()=>{child.kill('SIGKILL');reject(Error('SIGNING_TIMEOUT'));},30000);
+    const timer=setTimeout(()=>{child.kill('SIGKILL');reject(Error('SIGNING_TIMEOUT'));},90000);
     child.on('error',error=>{clearTimeout(timer);reject(error);});
     child.on('close',code=>{clearTimeout(timer);code===0?resolve(stdout):reject(Object.assign(Error('SIGNING_REJECTED'),{detail:(stderr||stdout).slice(-4000)}));});
   });
@@ -126,7 +126,9 @@ export async function createSignerConfig(env=process.env){
   if(!owner||!name||repository.split('/').length!==2)throw Error('SIGNER_REPOSITORY_INVALID');
   const privateKeyPath=env.RELEASE_SIGNER_PRIVATE_KEY_FILE,publicKeyPath=env.RELEASE_SIGNER_PUBLIC_KEY_FILE;
   const st=await lstat(privateKeyPath);
-  if(st.isSymbolicLink()||((st.mode&0o077)!==0))throw Error('SIGNING_KEY_PERMISSIONS');
+  if(!st.isFile()||st.isSymbolicLink()||((st.mode&0o077)!==0))throw Error('SIGNING_KEY_PERMISSIONS');
+  const [publicStat,policyStat]=await Promise.all([lstat(publicKeyPath),lstat(env.RELEASE_SIGNER_BASE_POLICY_FILE)]);
+  if(!publicStat.isFile()||publicStat.isSymbolicLink()||!policyStat.isFile()||policyStat.isSymbolicLink())throw Error('SIGNER_CONFIG_FILE_INVALID');
   const privatePem=await readFile(privateKeyPath),publicPem=await readFile(publicKeyPath);
   const privateKey=createPrivateKey(privatePem),publicKey=createPublicKey(publicPem);
   if(privateKey.asymmetricKeyType!=='ed25519'||publicKey.asymmetricKeyType!=='ed25519')throw Error('ED25519_REQUIRED');
@@ -134,7 +136,7 @@ export async function createSignerConfig(env=process.env){
   const configured=publicKey.export({format:'der',type:'spki'});
   if(!safeEqual(derived,configured))throw Error('SIGNING_KEY_PAIR_MISMATCH');
   const basePolicy=JSON.parse(await readFile(env.RELEASE_SIGNER_BASE_POLICY_FILE,'utf8'));
-  if(!basePolicy.keyId||!basePolicy.repositories?.core)throw Error('SIGNER_POLICY_INVALID');
+  if(!basePolicy.keyId||!basePolicy.repositories?.core||!Array.isArray(basePolicy.repositories.core)||!basePolicy.repositories.core.length)throw Error('SIGNER_POLICY_INVALID');
   return {
     repository,owner,ref:env.RELEASE_SIGNER_REF||'refs/heads/main',
     workflowRef:env.RELEASE_SIGNER_WORKFLOW_REF,audience:env.RELEASE_SIGNER_AUDIENCE,
