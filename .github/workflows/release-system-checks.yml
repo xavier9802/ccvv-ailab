@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - '.github/workflows/release-v2.yml'
+      - '.github/workflows/publish-signed-release.yml'
       - '.github/workflows/release-system-checks.yml'
       - 'apps/platform-web/app/console.tsx'
       - 'apps/platform-web/app/release-center-panel.tsx'
@@ -11,13 +12,12 @@ on:
       - 'apps/platform-web/app/api/releases/**'
       - 'apps/platform-web/lib/releases.mjs'
       - 'apps/platform-web/lib/github-app.mjs'
-      - 'services/release-signer/**'
       - 'infra/release-signer/**'
       - 'infra/release-toolkit/**'
       - 'infra/updater/**'
       - 'compose.yaml'
-      - 'Dockerfile.release-signer'
       - 'scripts/install-release-system.sh'
+      - 'docs/RELEASE-SYSTEM-V2.md'
       - 'tests/release-system/**'
       - 'tests/release-toolkit/**'
       - 'package.json'
@@ -56,7 +56,7 @@ jobs:
         run: pnpm typecheck && pnpm build
       - name: Unit, worker and schema regression tests
         run: pnpm test:local && pnpm test:worker && pnpm test:schema
-      - name: Release signer and admin API tests
+      - name: Offline signing and admin API tests
         run: pnpm test:release-system
       - name: Release toolkit tests
         run: pnpm test:release
