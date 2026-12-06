@@ -23,7 +23,7 @@ on:
 
 permissions: {}
 concurrency:
-  group: ccvv-release-publish-\${{ inputs.channel }}
+  group: ccvv-release-publish-${{ inputs.channel }}
   cancel-in-progress: false
 
 jobs:
@@ -35,12 +35,12 @@ jobs:
     permissions:
       contents: read
     env:
-      RELEASE_CHANNEL: \${{ inputs.channel }}
-      SOURCE_SEQUENCE: \${{ inputs.source_sequence }}
-      SIGNED_ENVELOPE_B64: \${{ inputs.signed_envelope }}
-      PUBLIC_KEY_B64: \${{ inputs.public_key }}
-      EXPECTED_KEY_ID: \${{ vars.RELEASE_KEY_ID }}
-      RELEASE_FEED_BASE_URL: \${{ vars.RELEASE_FEED_BASE_URL }}
+      RELEASE_CHANNEL: ${{ inputs.channel }}
+      SOURCE_SEQUENCE: ${{ inputs.source_sequence }}
+      SIGNED_ENVELOPE_B64: ${{ inputs.signed_envelope }}
+      PUBLIC_KEY_B64: ${{ inputs.public_key }}
+      EXPECTED_KEY_ID: ${{ vars.RELEASE_KEY_ID }}
+      RELEASE_FEED_BASE_URL: ${{ vars.RELEASE_FEED_BASE_URL }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
         with:
@@ -127,23 +127,23 @@ jobs:
             --public-key release-output/release-public.pem --envelope release-output/signed.json --site release-site
       - name: Publish signed files through the release repository
         env:
-          RELEASE_APP_ID: \${{ secrets.RELEASE_APP_ID }}
-          RELEASE_APP_INSTALLATION_ID: \${{ secrets.RELEASE_APP_INSTALLATION_ID }}
-          RELEASE_APP_PRIVATE_KEY: \${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          RELEASE_APP_ID: ${{ secrets.RELEASE_APP_ID }}
+          RELEASE_APP_INSTALLATION_ID: ${{ secrets.RELEASE_APP_INSTALLATION_ID }}
+          RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
           RELEASE_SITE_DIR: release-site
-          RELEASE_BASE_SHA: \${{ env.RELEASE_BASE_SHA }}
-          RELEASE_CHANNEL: \${{ inputs.channel }}
-          RELEASE_SOURCE_SEQUENCE: \${{ inputs.source_sequence }}
-          GITHUB_RUN_ID: \${{ github.run_id }}
-          GITHUB_RUN_ATTEMPT: \${{ github.run_attempt }}
+          RELEASE_BASE_SHA: ${{ env.RELEASE_BASE_SHA }}
+          RELEASE_CHANNEL: ${{ inputs.channel }}
+          RELEASE_SOURCE_SEQUENCE: ${{ inputs.source_sequence }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
           RELEASE_AUTO_MERGE: 'true'
         run: node infra/release-toolkit/publish-release.mjs
       - name: Verify published update feed
         shell: bash
         env:
-          RELEASE_FEED_BASE_URL: \${{ vars.RELEASE_FEED_BASE_URL }}
-          RELEASE_CHANNEL: \${{ inputs.channel }}
-          SOURCE_SEQUENCE: \${{ inputs.source_sequence }}
+          RELEASE_FEED_BASE_URL: ${{ vars.RELEASE_FEED_BASE_URL }}
+          RELEASE_CHANNEL: ${{ inputs.channel }}
+          SOURCE_SEQUENCE: ${{ inputs.source_sequence }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -173,8 +173,8 @@ jobs:
       - name: Release summary
         if: always()
         env:
-          RELEASE_CHANNEL: \${{ inputs.channel }}
-          SOURCE_SEQUENCE: \${{ inputs.source_sequence }}
+          RELEASE_CHANNEL: ${{ inputs.channel }}
+          SOURCE_SEQUENCE: ${{ inputs.source_sequence }}
         run: |
           {
             echo "## CCVV AILAB offline-signed release publication"
