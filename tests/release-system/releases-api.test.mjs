@@ -12,7 +12,7 @@ const env={
  NP_ADMIN_PASSWORD_HASH:passwordHash('release test password 123'),
  NP_SESSION_SECRET:'release-session-secret-'.repeat(3),
  NP_PUBLIC_ORIGIN:'http://localhost:3000',
- NP_RELEASE_SIGNER_URL:'https://localhost:3000/_release-signer',NP_RELEASE_KEY_ID:'ccvv-release-1',
+ NP_RELEASE_SIGNER_URL:'https://localhost:3000/_release-signer',NP_RELEASE_SIGNER_INTERNAL_URL:'http://signer.local',NP_RELEASE_KEY_ID:'ccvv-release-1',
  NP_RELEASE_GITHUB_APP_ID:'123',NP_RELEASE_GITHUB_INSTALLATION_ID:'456',
  NP_RELEASE_GITHUB_PRIVATE_KEY_FILE:'/tmp/test-app.pem'
 };
@@ -30,6 +30,8 @@ test('release API dispatches a valid administrator request through a GitHub App'
  const calls=[];
  const fake=async(url,options)=>{
   calls.push({url,options});
+  if(url.endsWith('/healthz'))return new Response(JSON.stringify({status:'ok'}),{status:200});
+  if(url.endsWith('/v1/public-key'))return new Response(JSON.stringify({keyId:'ccvv-release-1',publicKey:'-----BEGIN PUBLIC KEY-----\\ntest\\n-----END PUBLIC KEY-----'}),{status:200});
   if(url.endsWith('/access_tokens'))return new Response(JSON.stringify({token:'ghs_test'}),{status:201});
   if(url.endsWith('/dispatches'))return new Response(null,{status:204});
   throw Error('unexpected endpoint');
@@ -39,8 +41,8 @@ test('release API dispatches a valid administrator request through a GitHub App'
   notes:'Add automated release center and signer.',worker:true,rollbackCompatible:true
  }),store,env,fake);
  assert.equal(response.status,200,await response.clone().text());
- assert.equal(calls.length,2);
- const dispatch=JSON.parse(calls[1].options.body);
+ assert.equal(calls.length,4);
+ const dispatch=JSON.parse(calls[3].options.body);
  assert.equal(dispatch.ref,'main');
  assert.equal(dispatch.inputs.source_sequence,'3');
  assert.equal(dispatch.inputs.rollback_compatible,'true');
