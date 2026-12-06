@@ -34,7 +34,7 @@ class ReleaseTests(unittest.TestCase):
   raw=self.d/'release.json';ap=self.d/'review.json';signed=self.d/'signed.json'
   self.cli('prepare','--candidate',self.b,'--sequence',2,'--notes',self.notes,'--rollback-compatible','--output',raw)
   self.cli('review-template','--candidate',self.b,'--manifest',raw,'--report',self.report,'--output',ap)
-  r=json.loads(ap.read_text());self.assertTrue(all(v=='NOT_RUN' for v in r['checks'].values()));r['reviewer']='TEST ONLY';r['approvalSource']='https://github.com/xavier9802/ccvv-ailab/actions/runs/12345';r['checks']={k:'PASS' for k in r['checks']};r['waivers']={};ap.write_bytes(encode(r))
+  r=json.loads(ap.read_text());self.assertTrue(all(v=='NOT_RUN' for v in r['checks'].values()));r['reviewer']='TEST ONLY';r['approvalSource']='https://github.com/xavier9802/ccvv-ailab/actions/runs/12345';r['releaseStage']='stable';r['checks']={k:'PASS' for k in r['checks']};r['waivers']={};ap.write_bytes(encode(r))
   args=['--candidate',self.b,'--manifest',raw,'--approval',ap,'--report',self.report,'--private-key',self.priv,'--public-key',self.pub,'--output',signed]
   self.cli('sign',*args);self.cli('verify','--envelope',signed,'--public-key',self.pub);self.cli('stage','--envelope',signed,'--public-key',self.pub,'--site',self.site)
   self.assertEqual((self.site/'stable.json').read_bytes(),signed.read_bytes());self.assertEqual((self.site/'stable/from-1.json').read_bytes(),signed.read_bytes());self.assertEqual(len(list(self.site.glob('releases/stable/2/*.json'))),1)
@@ -68,21 +68,21 @@ class ReleaseTests(unittest.TestCase):
  def test_review_not_run_blocks(self):
   m=self.d/'release.json';m.write_bytes(encode(self.manifest()));a=self.d/'approval.json';self.cli('review-template','--candidate',self.b,'--manifest',m,'--report',self.report,'--output',a)
   self.cli('sign','--candidate',self.b,'--manifest',m,'--approval',a,'--report',self.report,'--private-key',self.priv,'--public-key',self.pub,'--output',self.d/'no.json',ok=False)
- def test_nightly_waivers_are_explicit_and_blocked_on_stable(self):
-  for channel,allowed in [('nightly',True),('stable',False)]:
-   self.c['channel']=channel;self.p.write_bytes(encode(self.c))
-   m=self.manifest();m['channel']=channel
-   raw=self.d/(channel+'-manifest.json');raw.write_bytes(encode(m))
-   approval=self.d/(channel+'-approval.json')
+ def test_alpha_waivers_are_separate_from_update_feed_channel(self):
+  for stage,allowed in [('alpha',True),('stable',False)]:
+   self.c['channel']='stable';self.p.write_bytes(encode(self.c))
+   m=self.manifest();m['channel']='stable'
+   raw=self.d/(stage+'-manifest.json');raw.write_bytes(encode(m))
+   approval=self.d/(stage+'-approval.json')
    self.cli('review-template','--candidate',self.b,'--manifest',raw,'--report',self.report,'--output',approval)
-   r=json.loads(approval.read_text());r['reviewer']='TEST ONLY';r['approvalSource']='https://github.com/xavier9802/ccvv-ailab/actions/runs/12345'
+   r=json.loads(approval.read_text());r['reviewer']='TEST ONLY';r['approvalSource']='https://github.com/xavier9802/ccvv-ailab/actions/runs/12345';r['releaseStage']=stage
    for key in r['checks']:
     if key=='rollbackCompatibility':r['checks'][key]='PASS'
     else:
      r['checks'][key]='WAIVED'
      r['waivers'][key]='Explicit unit-test waiver only; this evidence was not run and is not claimed as PASS.'
    approval.write_bytes(encode(r))
-   args=['--candidate',self.b,'--manifest',raw,'--approval',approval,'--report',self.report,'--private-key',self.priv,'--public-key',self.pub,'--output',self.d/(channel+'-signed.json')]
+   args=['--candidate',self.b,'--manifest',raw,'--approval',approval,'--report',self.report,'--private-key',self.priv,'--public-key',self.pub,'--output',self.d/(stage+'-signed.json')]
    self.cli('sign',*args,ok=allowed)
  def test_source_routes(self):
   c={'feed':'https://owner.github.io/release/stable.json','channel':'stable'};self.assertEqual(release_feed(c,{'sequence':1}),c['feed']);c['feedMode']='by-source';self.assertEqual(release_feed(c,{'sequence':4}),'https://owner.github.io/release/stable/from-4.json');c['feed']+='?bad=1';self.assertRaisesRegex(Reject,'FEED_PATH_INVALID',release_feed,c,{'sequence':4})
