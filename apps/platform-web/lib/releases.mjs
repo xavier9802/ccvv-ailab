@@ -8,7 +8,7 @@ const session=req=>req.headers.get('cookie')?.split(';').map(v=>v.trim()).find(v
 const validVersion=v=>typeof v==='string'&&/^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]{1,40})?$/.test(v)&&v.length<=64;
 async function signerHealthy(env,fetcher){
   if(!env.NP_RELEASE_SIGNER_URL||!env.NP_RELEASE_KEY_ID)return false;
-  const base=(env.NP_RELEASE_SIGNER_INTERNAL_URL||env.NP_RELEASE_SIGNER_URL).replace(/\\/$/,'');
+  const base=(env.NP_RELEASE_SIGNER_INTERNAL_URL||env.NP_RELEASE_SIGNER_URL).replace(/\/$/,'');
   try{
     const [health,keyResponse]=await Promise.all([
       fetcher(base+'/healthz',{signal:AbortSignal.timeout(4000)}),
@@ -39,7 +39,6 @@ export async function releaseHandler(req,store,env=process.env,fetcher=fetch){
     }
     if(req.method!=='POST')return reply({error:'METHOD'},405);
     if(!appConfigured||!signerConfigured)return reply({error:'RELEASE_CONTROL_NOT_CONFIGURED'},503);
-    if(!(await signerHealthy(env,fetcher)))return reply({error:'RELEASE_SIGNER_UNAVAILABLE'},503);
     if(env.NODE_ENV==='production'){
       try{const signer=new URL(env.NP_RELEASE_SIGNER_URL),origin=new URL(env.NP_PUBLIC_ORIGIN);if(signer.protocol!=='https:'||signer.origin!==origin.origin||signer.pathname!=='/_release-signer'||signer.search||signer.hash)return reply({error:'RELEASE_SIGNER_URL_INVALID'},503);}
       catch{return reply({error:'RELEASE_SIGNER_URL_INVALID'},503);}
@@ -47,7 +46,7 @@ export async function releaseHandler(req,store,env=process.env,fetcher=fetch){
     if(req.headers.get('origin')!==(env.NP_PUBLIC_ORIGIN||new URL(req.url).origin))return reply({error:'ORIGIN_REJECTED'},403);
     if(!req.headers.get('content-type')?.startsWith('application/json'))return reply({error:'CONTENT_TYPE'},415);
     const reader=req.body?.getReader();let raw='',size=0;
-    if(reader){const decoder=new TextDecoder();while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>12000){await reader.cancel();return reply({error:'BODY_TOO_LARGE'},413);}raw+=decoder.decode(value,{stream:true});}raw+=new TextDecoder().decode();}
+    if(reader){const decoder=new TextDecoder();while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>12000){await reader.cancel();return reply({error:'BODY_TOO_LARGE'},413);}raw+=decoder.decode(value,{stream:true});}raw+=decoder.decode();}
     let input;try{input=JSON.parse(raw);}catch{return reply({error:'INVALID_JSON'},400);}
     const version=input?.version,channel=input?.channel,source=Number(input?.sourceSequence),notes=input?.notes;
     if(!validVersion(version))return reply({error:'VERSION_INVALID'},400);
@@ -56,6 +55,7 @@ export async function releaseHandler(req,store,env=process.env,fetcher=fetch){
     if(typeof notes!=='string'||notes.trim().length<8||notes.length>8000)return reply({error:'RELEASE_NOTES_INVALID'},400);
     if(input.rollbackCompatible!==true)return reply({error:'ROLLBACK_ATTESTATION_REQUIRED'},400);
     if(typeof input.worker!=='boolean')return reply({error:'WORKER_SELECTION_REQUIRED'},400);
+    if(!(await signerHealthy(env,fetcher)))return reply({error:'RELEASE_SIGNER_UNAVAILABLE'},503);
     const token=await createInstallationToken(APP_REPO,{actions:'write',contents:'read'},env,fetcher);
     await githubApi(token,'/repos/'+APP_REPO+'/actions/workflows/'+WORKFLOW+'/dispatches',{
       method:'POST',
