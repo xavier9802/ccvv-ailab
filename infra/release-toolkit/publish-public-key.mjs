@@ -1,5 +1,7 @@
 import {createPrivateKey,createPublicKey,createSign} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
 
 const API='https://api.github.com';
 const REPOSITORY='xavier9802/ccvv-ailab-releases';
@@ -69,4 +71,6 @@ async function main(){
   process.stdout.write(JSON.stringify(result,null,2)+'\n');
   if(!merged)throw Error('RELEASE_PUBLIC_KEY_PR_NOT_MERGED');
 }
-main().catch(error=>{process.stderr.write('Public key publication failed: '+error.message+'\n');process.exitCode=1;});
+if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
+  main().catch(error=>{process.stderr.write('Public key publication failed: '+error.message+'\n');process.exitCode=1;});
+}
