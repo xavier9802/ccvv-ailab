@@ -2,20 +2,20 @@
 set -Eeuo pipefail
 umask 077
 
-ROOT="$(cd -- "$(dirname -- "\${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-if [[ "\${EUID:-$(id -u)}" -ne 0 ]]; then
+if [[ "${EUID:-$(id -u)}" -ne 0 ]]; then
   echo "Run this one-time installer as root." >&2
   exit 1
 fi
 
-: "\${NP_PUBLIC_ORIGIN:?Set NP_PUBLIC_ORIGIN to the platform HTTPS origin}"
-: "\${NP_RELEASE_GITHUB_APP_ID:?Set the GitHub App ID}"
-: "\${NP_RELEASE_GITHUB_INSTALLATION_ID:?Set the GitHub App installation ID}"
-: "\${NP_RELEASE_KEY_ID:?Set the existing Update Agent trusted key ID}"
-: "\${RELEASE_PUBLIC_KEY_SOURCE:?Path to the matching public Ed25519 key already trusted by Update Agent}"
-: "\${RELEASE_GITHUB_APP_PRIVATE_KEY_SOURCE:?Path to the GitHub App RSA private key}"
+: "${NP_PUBLIC_ORIGIN:?Set NP_PUBLIC_ORIGIN to the platform HTTPS origin}"
+: "${NP_RELEASE_GITHUB_APP_ID:?Set the GitHub App ID}"
+: "${NP_RELEASE_GITHUB_INSTALLATION_ID:?Set the GitHub App installation ID}"
+: "${NP_RELEASE_KEY_ID:?Set the existing Update Agent trusted key ID}"
+: "${RELEASE_PUBLIC_KEY_SOURCE:?Path to the matching public Ed25519 key already trusted by Update Agent}"
+: "${RELEASE_GITHUB_APP_PRIVATE_KEY_SOURCE:?Path to the GitHub App RSA private key}"
 
 for command in openssl install python3 docker curl cmp; do
   command -v "$command" >/dev/null || { echo "Missing required command: $command" >&2; exit 1; }
@@ -89,7 +89,7 @@ docker compose config --quiet
 docker compose up -d --no-deps --force-recreate core
 
 for attempt in $(seq 1 30); do
-  if curl --fail --silent --show-error "\${NP_PUBLIC_ORIGIN%/}/api/ready" >/dev/null 2>&1; then
+  if curl --fail --silent --show-error "${NP_PUBLIC_ORIGIN%/}/api/ready" >/dev/null 2>&1; then
     break
   fi
   if [[ "$attempt" -eq 30 ]]; then
