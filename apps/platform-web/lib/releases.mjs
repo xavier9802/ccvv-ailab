@@ -6,6 +6,23 @@ const cookie='np_session';
 const reply=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store'}});
 const session=req=>req.headers.get('cookie')?.split(';').map(v=>v.trim()).find(v=>v.startsWith(cookie+'='))?.slice(cookie.length+1);
 const validVersion=v=>typeof v==='string'&&/^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]{1,40})?$/.test(v)&&v.length<=64;
+const DEFAULT_FEED_URL='https://xavier9802.github.io/ccvv-ailab-releases';
+async function releaseFeed(env,fetcher){
+  const base=(env.NP_RELEASE_FEED_BASE_URL||DEFAULT_FEED_URL).replace(/\\/+$/,'');
+  try{
+    const response=await fetcher(base+'/release-index.json',{cache:'no-store',signal:AbortSignal.timeout(5000)});
+    if(!response.ok)throw Error('FEED_HTTP_'+response.status);
+    const index=await response.json();
+    if(index?.format!==1||index?.product!=='ccvv-ailab'||!index.channels||!Array.isArray(index.releases))throw Error('FEED_INDEX_INVALID');
+    for(const channel of ['stable','beta','nightly']){
+      if(!index.channels[channel]||!Number.isSafeInteger(index.channels[channel].releaseCount)||index.channels[channel].releaseCount<0)throw Error('FEED_CHANNEL_INVALID');
+    }
+    return {healthy:true,url:base+'/',generatedAt:index.generatedAt||null,channels:index.channels,releases:index.releases.slice(0,8)};
+  }catch{
+    return {healthy:false,url:base+'/',generatedAt:null,channels:null,releases:[]};
+  }
+}
+
 async function signerHealthy(env,fetcher){
   if(!env.NP_RELEASE_SIGNER_URL||!env.NP_RELEASE_KEY_ID)return false;
   const base=(env.NP_RELEASE_SIGNER_INTERNAL_URL||env.NP_RELEASE_SIGNER_URL).replace(/\/$/,'');
@@ -27,15 +44,17 @@ export async function releaseHandler(req,store,env=process.env,fetcher=fetch){
     const state=await store.read(),user=actor(state,session(req),env);
     if(user?.role!=='admin')return reply({error:'FORBIDDEN'},403);
     const appConfigured=!!(env.NP_RELEASE_GITHUB_APP_ID&&env.NP_RELEASE_GITHUB_INSTALLATION_ID&&env.NP_RELEASE_GITHUB_PRIVATE_KEY_FILE);
+    const feed=await releaseFeed(env,fetcher);
+    const feedState={feedHealthy:feed.healthy,feedUrl:feed.url,feedUpdatedAt:feed.generatedAt,feedChannels:feed.channels,feedReleases:feed.releases};
     const signerConfigured=!!(env.NP_RELEASE_SIGNER_URL&&env.NP_RELEASE_KEY_ID&&/^[A-Za-z0-9_-]{1,64}$/.test(env.NP_RELEASE_KEY_ID));
     if(req.method==='GET'){
-      if(!appConfigured)return reply({configured:false,appConfigured:false,signerConfigured,signerHealthy:false,keyId:env.NP_RELEASE_KEY_ID||null,runs:[]});
+      if(!appConfigured)return reply({configured:false,appConfigured:false,signerConfigured,signerHealthy:false,keyId:env.NP_RELEASE_KEY_ID||null,runs:[],...feedState});
       const healthy=signerConfigured&&await signerHealthy(env,fetcher);
-      if(!healthy)return reply({configured:false,appConfigured,signerConfigured,signerHealthy:false,keyId:env.NP_RELEASE_KEY_ID||null,runs:[]});
+      if(!healthy)return reply({configured:false,appConfigured,signerConfigured,signerHealthy:false,keyId:env.NP_RELEASE_KEY_ID||null,runs:[],...feedState});
       const token=await createInstallationToken(APP_REPO,{actions:'read',contents:'read'},env,fetcher);
       const result=await githubApi(token,'/repos/'+APP_REPO+'/actions/workflows/'+WORKFLOW+'/runs?per_page=10',{},fetcher);
       const runs=(result.workflow_runs||[]).map(r=>({id:r.id,runNumber:r.run_number,status:r.status,conclusion:r.conclusion,createdAt:r.created_at,updatedAt:r.updated_at,url:r.html_url,actor:r.actor?.login,headSha:r.head_sha}));
-      return reply({configured:true,appConfigured,signerConfigured,signerHealthy:true,keyId:env.NP_RELEASE_KEY_ID||null,workflowUrl:'https://github.com/'+APP_REPO+'/actions/workflows/'+WORKFLOW,runs});
+      return reply({configured:feed.healthy,appConfigured,signerConfigured,signerHealthy:true,keyId:env.NP_RELEASE_KEY_ID||null,workflowUrl:'https://github.com/'+APP_REPO+'/actions/workflows/'+WORKFLOW,runs,...feedState});
     }
     if(req.method!=='POST')return reply({error:'METHOD'},405);
     if(!appConfigured||!signerConfigured)return reply({error:'RELEASE_CONTROL_NOT_CONFIGURED'},503);
@@ -57,6 +76,7 @@ export async function releaseHandler(req,store,env=process.env,fetcher=fetch){
     if(input.rollbackCompatible!==true)return reply({error:'ROLLBACK_ATTESTATION_REQUIRED'},400);
     if(typeof input.worker!=='boolean')return reply({error:'WORKER_SELECTION_REQUIRED'},400);
     if(!(await signerHealthy(env,fetcher)))return reply({error:'RELEASE_SIGNER_UNAVAILABLE'},503);
+    if(!(await releaseFeed(env,fetcher)).healthy)return reply({error:'RELEASE_FEED_UNAVAILABLE'},503);
     const token=await createInstallationToken(APP_REPO,{actions:'write',contents:'read'},env,fetcher);
     await githubApi(token,'/repos/'+APP_REPO+'/actions/workflows/'+WORKFLOW+'/dispatches',{
       method:'POST',
