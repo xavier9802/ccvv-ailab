@@ -32,8 +32,8 @@ async function readTrustedPublicKey(env){
   if(key.asymmetricKeyType!=='ed25519')throw Error('RELEASE_PUBLIC_KEY_INVALID');
   return {key,pem};
 }
-async function workflowRuns(token,workflow,kind){
-  const result=await githubApi(token,'/repos/'+APP_REPO+'/actions/workflows/'+workflow+'/runs?per_page=10');
+async function workflowRuns(token,workflow,kind,fetcher){
+  const result=await githubApi(token,'/repos/'+APP_REPO+'/actions/workflows/'+workflow+'/runs?per_page=10',{},fetcher);
   return (result.workflow_runs||[]).map(r=>({id:r.id,runNumber:r.run_number,status:r.status,conclusion:r.conclusion,createdAt:r.created_at,updatedAt:r.updated_at,url:r.html_url,actor:r.actor?.login,headSha:r.head_sha,workflow:kind}));
 }
 
@@ -46,8 +46,8 @@ export async function releaseHandler(req,store,env=process.env,fetcher=fetch){
       await readTrustedPublicKey(env);
       const token=await createInstallationToken(APP_REPO,{actions:'read',contents:'read'},env,fetcher);
       const [build,publish]=await Promise.all([
-        workflowRuns(token,BUILD_WORKFLOW,'build'),
-        workflowRuns(token,PUBLISH_WORKFLOW,'publish')
+        workflowRuns(token,BUILD_WORKFLOW,'build',fetcher),
+        workflowRuns(token,PUBLISH_WORKFLOW,'publish',fetcher)
       ]);
       const runs=[...build,...publish].sort((a,b)=>Date.parse(b.createdAt)-Date.parse(a.createdAt)).slice(0,10);
       return reply({configured:true,appConfigured:true,publicKeyConfigured:true,keyId:env.NP_RELEASE_KEY_ID,
