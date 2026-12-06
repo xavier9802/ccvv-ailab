@@ -87,6 +87,7 @@ In the private source repository xavier9802/ccvv-ailab, set Actions variables:
 | Name | Value |
 |---|---|
 | RELEASE_KEY_ID | Existing Update Agent trusted key ID, e.g. ccvv-release-1 |
+| RELEASE_PUBLIC_KEY_SHA256 | SHA256 of the exact public-key PEM file printed by the host installer |
 | RELEASE_FEED_BASE_URL | https://xavier9802.github.io/ccvv-ailab-releases |
 
 Set these Actions secrets:
