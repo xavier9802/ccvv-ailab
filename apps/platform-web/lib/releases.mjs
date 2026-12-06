@@ -94,7 +94,7 @@ export async function publishSignedReleaseHandler(req,store,env=process.env,fetc
     const length=Number(req.headers.get('content-length')||0);if(length>128*1024)return reply({error:'BODY_TOO_LARGE'},413);
     let form;try{form=await req.formData();}catch{return reply({error:'MULTIPART_INVALID'},400);}
     const file=form.get('signed');
-    if(!file||typeof file.arrayBuffer!=='function'||file.size<32||file.size>64*1024)return reply({error:'SIGNED_FILE_INVALID'},400);
+    if(!file||typeof file.arrayBuffer!=='function'||file.size<32||file.size>32*1024)return reply({error:'SIGNED_FILE_INVALID'},400);
     let envelope;try{envelope=JSON.parse(Buffer.from(await file.arrayBuffer()).toString('utf8'));}catch{return reply({error:'SIGNED_JSON_INVALID'},400);}
     if(!envelope||typeof envelope!=='object'||Array.isArray(envelope)||Object.keys(envelope).sort().join(',')!=='keyId,payload,signature')return reply({error:'SIGNED_ENVELOPE_INVALID'},400);
     if(envelope.keyId!==env.NP_RELEASE_KEY_ID)return reply({error:'SIGNING_KEY_ID_MISMATCH'},400);
