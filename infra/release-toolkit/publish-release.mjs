@@ -54,7 +54,7 @@ async function main(){
   if(!publicKey.includes('-----BEGIN PUBLIC KEY-----')||!publicKey.includes('-----END PUBLIC KEY-----'))throw Error('RELEASE_PUBLIC_KEY_MISSING');
   const index=await buildReleaseIndex(site);
   const indexPath=join(site,'release-index.json');
-  await writeFile(indexPath,JSON.stringify(index,null,2)+'\\n',{mode:0o644});
+  await writeFile(indexPath,JSON.stringify(index,null,2)+'\n',{mode:0o644});
   const files=[
     {path:channel+'.json',local:latestPath},
     {path:channel+'/from-'+source+'.json',local:join(site,channel,'from-'+source+'.json')},
