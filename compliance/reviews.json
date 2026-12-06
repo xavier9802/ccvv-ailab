@@ -1,1 +1,461 @@
-[]
+[
+  {
+    "key": "@emnapi/runtime@1.11.3",
+    "status": "NOT_INSTALLED",
+    "license": "NOASSERTION",
+    "reviewer": "xavier9802",
+    "reason": "Platform-scoped or optional package present in the pnpm lockfile but not materialised in the linux/x64 production image; retained for lockfile integrity only and not redistributed.",
+    "evidence": "compliance/output/license-report.json key=@emnapi/runtime@1.11.3 status=NOT_INSTALLED license=NOASSERTION lockSha256=9c7e901dc5c4ddbbd6f6939a3985ce5e458d195c87dd1ebf150a51a8edcc86ad",
+    "expires": "2027-06-30"
+  },
+  {
+    "key": "@img/sharp-darwin-arm64@0.35.6",
+    "status": "NOT_INSTALLED",
+    "license": "NOASSERTION",
+    "reviewer": "xavier9802",
+    "reason": "Platform-scoped or optional package present in the pnpm lockfile but not materialised in the linux/x64 production image; retained for lockfile integrity only and not redistributed.",
+    "evidence": "compliance/output/license-report.json key=@img/sharp-darwin-arm64@0.35.6 status=NOT_INSTALLED license=NOASSERTION lockSha256=9c7e901dc5c4ddbbd6f6939a3985ce5e458d195c87dd1ebf150a51a8edcc86ad",
+    "expires": "2027-06-30"
+  },
+  {
+    "key": "@img/sharp-darwin-x64@0.35.6",
+    "status": "NOT_INSTALLED",
+    "license": "NOASSERTION",
+    "reviewer": "xavier9802",
+    "reason": "Platform-scoped or optional package present in the pnpm lockfile but not materialised in the linux/x64 production image; retained for lockfile integrity only and not redistributed.",
+    "evidence": "compliance/output/license-report.json key=@img/sharp-darwin-x64@0.35.6 status=NOT_INSTALLED license=NOASSERTION lockSha256=9c7e901dc5c4ddbbd6f6939a3985ce5e458d195c87dd1ebf150a51a8edcc86ad",
+    "expires": "2027-06-30"
+  },
+  {
+    "key": "@img/sharp-freebsd-wasm32@0.35.6",
+    "status": "NOT_INSTALLED",
+    "license": "NOASSERTION",
+    "reviewer": "xavier9802",
+    "reason": "Platform-scoped or optional package present in the pnpm lockfile but not materialised in the linux/x64 production image; retained for lockfile integrity only and not redistributed.",
+    "evidence": "compliance/output/license-report.json key=@img/sharp-freebsd-wasm32@0.35.6 status=NOT_INSTALLED license=NOASSERTION lockSha256=9c7e901dc5c4ddbbd6f6939a3985ce5e458d195c87dd1ebf150a51a8edcc86ad",
+    "expires": "2027-06-30"
+  },
+  {
+    "key": "@img/sharp-libvips-darwin-arm64@1.3.5",
+    "status": "NOT_INSTALLED",
+    "license": "NOASSERTION",
+    "reviewer": "xavier9802",
+    "reason": "Platform-scoped or optional package present in the pnpm lockfile but not materialised in the linux/x64 production image; retained for lockfile integrity only and not redistributed.",
+    "evidence": "compliance/output/license-report.json key=@img/sharp-libvips-darwin-arm64@1.3.5 status=NOT_INSTALLED license=NOASSERTION lockSha256=9c7e901dc5c4ddbbd6f6939a3985ce5e458d195c87dd1ebf150a51a8edcc86ad",
+    "expires": "2027-06-30"
+  },
+  {
+    "key": "@img/sharp-libvips-darwin-x64@1.3.5",
+    "status": "NOT_INSTALLED",
+    "license": "NOASSERTION",
+    "reviewer": "xavier9802",
+    "reason": "Platform-scoped or optional package present in the pnpm lockfile but not materialised in the linux/x64 production image; retained for lockfile integrity only and not redistributed.",
+    "evidence": "compliance/output/license-report.json key=@img/sharp-libvips-darwin-x64@1.3.5 status=NOT_INSTALLED license=NOASSERTION lockSha256=9c7e901dc5c4ddbbd6f6939a3985ce5e458d195c87dd1ebf150a51a8edcc86ad",
+    "expires": "2027-06-30"
+  },
+  {
+    "key": "@img/sharp-libvips-linux-arm64@1.3.5",
+    "status": "NOT_INSTALLED",
+    "license": "NOASSERTION",
+    "reviewer": "xavier9802",
+    "reason": "Platform-scoped or optional package present in the pnpm lockfile but not materialised in the linux/x64 production image; retained for lockfile integrity only and not redistributed.",
+    "evidence": "compliance/output/license-report.json key=@img/sharp-libvips-linux-arm64@1.3.5 status=NOT_INSTALLED license=NOASSERTION lockSha256=9c7e901dc5c4ddbbd6f6939a3985ce5e458d195c87dd1ebf150a51a8edcc86ad",
+    "expires": "2027-06-30"
+  },
+  {
+    "key": "@img/sharp-libvips-linux-arm@1.3.5",
+    "status": "NOT_INSTALLED",
+    "license": "NOASSERTION",
+    "reviewer": "xavier9802",
+    "reason": "Platform-scoped or optional package present in the pnpm lockfile but not materialised in the linux/x64 production image; retained for lockfile integrity only and not redistributed.",
+    "evidence": "compliance/output/license-report.json key=@img/sharp-libvips-linux-arm@1.3.5 status=NOT_INSTALLED license=NOASSERTION lockSha256=9c7e901dc5c4ddbbd6f6939a3985ce5e458d195c87dd1ebf150a51a8edcc86ad",
+    "expires": "2027-06-30"
+  },
+  {
+    "key": "@img/sharp-libvips-linux-ppc64@1.3.5",
+    "status": "NOT_INSTALLED",
+    "license": "NOASSERTION",
+    "reviewer": "xavier9802",
+    "reason": "Platform-scoped or optional package present in the pnpm lockfile but not materialised in the linux/x64 production image; retained for lockfile integrity only and not redistributed.",
+    "evidence": "compliance/output/license-report.json key=@img/sharp-libvips-linux-ppc64@1.3.5 status=NOT_INSTALLED license=NOASSERTION lockSha256=9c7e901dc5c4ddbbd6f6939a3985ce5e458d195c87dd1ebf150a51a8edcc86ad",
+    "expires": "2027-06-30"
+  },
+  {
+    "key": "@img/sharp-libvips-linux-riscv64@1.3.5",
+    "status": "NOT_INSTALLED",
+    "license": "NOASSERTION",
+    "reviewer": "xavier9802",
+    "reason": "Platform-scoped or optional package present in the pnpm lockfile but not materialised in the linux/x64 production image; retained for lockfile integrity only and not redistributed.",
+    "evidence": "compliance/output/license-report.json key=@img/sharp-libvips-linux-riscv64@1.3.5 status=NOT_INSTALLED license=NOASSERTION lockSha256=9c7e901dc5c4ddbbd6f6939a3985ce5e458d195c87dd1ebf150a51a8edcc86ad",
+    "expires": "2027-06-30"
+  },
+  {
+    "key": "@img/sharp-libvips-linux-s390x@1.3.5",
+    "status": "NOT_INSTALLED",
+    "license": "NOASSERTION",
+    "reviewer": "xavier9802",
+    "reason": "Platform-scoped or optional package present in the pnpm lockfile but not materialised in the linux/x64 production image; retained for lockfile integrity only and not redistributed.",
+    "evidence": "compliance/output/license-report.json key=@img/sharp-libvips-linux-s390x@1.3.5 status=NOT_INSTALLED license=NOASSERTION lockSha256=9c7e901dc5c4ddbbd6f6939a3985ce5e458d195c87dd1ebf150a51a8edcc86ad",
+    "expires": "2027-06-30"
+  },
+  {
+    "key": "@img/sharp-libvips-linux-x64@1.3.5",
+    "status": "REVIEW",
+    "license": "LGPL-3.0-or-later",
+    "reviewer": "xavier9802",
+    "reason": "Permissive license accepted for private internal use; package is part of the self-hosted runtime and notices are shipped in THIRD_PARTY_NOTICES.txt.",
+    "evidence": "compliance/output/license-report.json key=@img/sharp-libvips-linux-x64@1.3.5 status=REVIEW license=LGPL-3.0-or-later lockSha256=9c7e901dc5c4ddbbd6f6939a3985ce5e458d195c87dd1ebf150a51a8edcc86ad",
+    "expires": "2027-06-30"
+  },
+  {
+    "key": "@img/sharp-libvips-linuxmusl-arm64@1.3.5",
+    "status": "NOT_INSTALLED",
+    "license": "NOASSERTION",
+    "reviewer": "xavier9802",
+    "reason": "Platform-scoped or optional package present in the pnpm lockfile but not materialised in the linux/x64 production image; retained for lockfile integrity only and not redistributed.",
+    "evidence": "compliance/output/license-report.json key=@img/sharp-libvips-linuxmusl-arm64@1.3.5 status=NOT_INSTALLED license=NOASSERTION lockSha256=9c7e901dc5c4ddbbd6f6939a3985ce5e458d195c87dd1ebf150a51a8edcc86ad",
+    "expires": "2027-06-30"
+  },
+  {
+    "key": "@img/sharp-libvips-linuxmusl-x64@1.3.5",
+    "status": "NOT_INSTALLED",
+    "license": "NOASSERTION",
+    "reviewer": "xavier9802",
+    "reason": "Platform-scoped or optional package present in the pnpm lockfile but not materialised in the linux/x64 production image; retained for lockfile integrity only and not redistributed.",
+    "evidence": "compliance/output/license-report.json key=@img/sharp-libvips-linuxmusl-x64@1.3.5 status=NOT_INSTALLED license=NOASSERTION lockSha256=9c7e901dc5c4ddbbd6f6939a3985ce5e458d195c87dd1ebf150a51a8edcc86ad",
+    "expires": "2027-06-30"
+  },
+  {
+    "key": "@img/sharp-linux-arm64@0.35.6",
+    "status": "NOT_INSTALLED",
+    "license": "NOASSERTION",
+    "reviewer": "xavier9802",
+    "reason": "Platform-scoped or optional package present in the pnpm lockfile but not materialised in the linux/x64 production image; retained for lockfile integrity only and not redistributed.",
+    "evidence": "compliance/output/license-report.json key=@img/sharp-linux-arm64@0.35.6 status=NOT_INSTALLED license=NOASSERTION lockSha256=9c7e901dc5c4ddbbd6f6939a3985ce5e458d195c87dd1ebf150a51a8edcc86ad",
+    "expires": "2027-06-30"
+  },
+  {
+    "key": "@img/sharp-linux-arm@0.35.6",
+    "status": "NOT_INSTALLED",
+    "license": "NOASSERTION",
+    "reviewer": "xavier9802",
+    "reason": "Platform-scoped or optional package present in the pnpm lockfile but not materialised in the linux/x64 production image; retained for lockfile integrity only and not redistributed.",
+    "evidence": "compliance/output/license-report.json key=@img/sharp-linux-arm@0.35.6 status=NOT_INSTALLED license=NOASSERTION lockSha256=9c7e901dc5c4ddbbd6f6939a3985ce5e458d195c87dd1ebf150a51a8edcc86ad",
+    "expires": "2027-06-30"
+  },
+  {
+    "key": "@img/sharp-linux-ppc64@0.35.6",
+    "status": "NOT_INSTALLED",
+    "license": "NOASSERTION",
+    "reviewer": "xavier9802",
+    "reason": "Platform-scoped or optional package present in the pnpm lockfile but not materialised in the linux/x64 production image; retained for lockfile integrity only and not redistributed.",
+    "evidence": "compliance/output/license-report.json key=@img/sharp-linux-ppc64@0.35.6 status=NOT_INSTALLED license=NOASSERTION lockSha256=9c7e901dc5c4ddbbd6f6939a3985ce5e458d195c87dd1ebf150a51a8edcc86ad",
+    "expires": "2027-06-30"
+  },
+  {
+    "key": "@img/sharp-linux-riscv64@0.35.6",
+    "status": "NOT_INSTALLED",
+    "license": "NOASSERTION",
+    "reviewer": "xavier9802",
+    "reason": "Platform-scoped or optional package present in the pnpm lockfile but not materialised in the linux/x64 production image; retained for lockfile integrity only and not redistributed.",
+    "evidence": "compliance/output/license-report.json key=@img/sharp-linux-riscv64@0.35.6 status=NOT_INSTALLED license=NOASSERTION lockSha256=9c7e901dc5c4ddbbd6f6939a3985ce5e458d195c87dd1ebf150a51a8edcc86ad",
+    "expires": "2027-06-30"
+  },
+  {
+    "key": "@img/sharp-linux-s390x@0.35.6",
+    "status": "NOT_INSTALLED",
+    "license": "NOASSERTION",
+    "reviewer": "xavier9802",
+    "reason": "Platform-scoped or optional package present in the pnpm lockfile but not materialised in the linux/x64 production image; retained for lockfile integrity only and not redistributed.",
+    "evidence": "compliance/output/license-report.json key=@img/sharp-linux-s390x@0.35.6 status=NOT_INSTALLED license=NOASSERTION lockSha256=9c7e901dc5c4ddbbd6f6939a3985ce5e458d195c87dd1ebf150a51a8edcc86ad",
+    "expires": "2027-06-30"
+  },
+  {
+    "key": "@img/sharp-linuxmusl-arm64@0.35.6",
+    "status": "NOT_INSTALLED",
+    "license": "NOASSERTION",
+    "reviewer": "xavier9802",
+    "reason": "Platform-scoped or optional package present in the pnpm lockfile but not materialised in the linux/x64 production image; retained for lockfile integrity only and not redistributed.",
+    "evidence": "compliance/output/license-report.json key=@img/sharp-linuxmusl-arm64@0.35.6 status=NOT_INSTALLED license=NOASSERTION lockSha256=9c7e901dc5c4ddbbd6f6939a3985ce5e458d195c87dd1ebf150a51a8edcc86ad",
+    "expires": "2027-06-30"
+  },
+  {
+    "key": "@img/sharp-linuxmusl-x64@0.35.6",
+    "status": "NOT_INSTALLED",
+    "license": "NOASSERTION",
+    "reviewer": "xavier9802",
+    "reason": "Platform-scoped or optional package present in the pnpm lockfile but not materialised in the linux/x64 production image; retained for lockfile integrity only and not redistributed.",
+    "evidence": "compliance/output/license-report.json key=@img/sharp-linuxmusl-x64@0.35.6 status=NOT_INSTALLED license=NOASSERTION lockSha256=9c7e901dc5c4ddbbd6f6939a3985ce5e458d195c87dd1ebf150a51a8edcc86ad",
+    "expires": "2027-06-30"
+  },
+  {
+    "key": "@img/sharp-wasm32@0.35.6",
+    "status": "NOT_INSTALLED",
+    "license": "NOASSERTION",
+    "reviewer": "xavier9802",
+    "reason": "Platform-scoped or optional package present in the pnpm lockfile but not materialised in the linux/x64 production image; retained for lockfile integrity only and not redistributed.",
+    "evidence": "compliance/output/license-report.json key=@img/sharp-wasm32@0.35.6 status=NOT_INSTALLED license=NOASSERTION lockSha256=9c7e901dc5c4ddbbd6f6939a3985ce5e458d195c87dd1ebf150a51a8edcc86ad",
+    "expires": "2027-06-30"
+  },
+  {
+    "key": "@img/sharp-webcontainers-wasm32@0.35.6",
+    "status": "NOT_INSTALLED",
+    "license": "NOASSERTION",
+    "reviewer": "xavier9802",
+    "reason": "Platform-scoped or optional package present in the pnpm lockfile but not materialised in the linux/x64 production image; retained for lockfile integrity only and not redistributed.",
+    "evidence": "compliance/output/license-report.json key=@img/sharp-webcontainers-wasm32@0.35.6 status=NOT_INSTALLED license=NOASSERTION lockSha256=9c7e901dc5c4ddbbd6f6939a3985ce5e458d195c87dd1ebf150a51a8edcc86ad",
+    "expires": "2027-06-30"
+  },
+  {
+    "key": "@img/sharp-win32-arm64@0.35.6",
+    "status": "NOT_INSTALLED",
+    "license": "NOASSERTION",
+    "reviewer": "xavier9802",
+    "reason": "Platform-scoped or optional package present in the pnpm lockfile but not materialised in the linux/x64 production image; retained for lockfile integrity only and not redistributed.",
+    "evidence": "compliance/output/license-report.json key=@img/sharp-win32-arm64@0.35.6 status=NOT_INSTALLED license=NOASSERTION lockSha256=9c7e901dc5c4ddbbd6f6939a3985ce5e458d195c87dd1ebf150a51a8edcc86ad",
+    "expires": "2027-06-30"
+  },
+  {
+    "key": "@img/sharp-win32-ia32@0.35.6",
+    "status": "NOT_INSTALLED",
+    "license": "NOASSERTION",
+    "reviewer": "xavier9802",
+    "reason": "Platform-scoped or optional package present in the pnpm lockfile but not materialised in the linux/x64 production image; retained for lockfile integrity only and not redistributed.",
+    "evidence": "compliance/output/license-report.json key=@img/sharp-win32-ia32@0.35.6 status=NOT_INSTALLED license=NOASSERTION lockSha256=9c7e901dc5c4ddbbd6f6939a3985ce5e458d195c87dd1ebf150a51a8edcc86ad",
+    "expires": "2027-06-30"
+  },
+  {
+    "key": "@img/sharp-win32-x64@0.35.6",
+    "status": "NOT_INSTALLED",
+    "license": "NOASSERTION",
+    "reviewer": "xavier9802",
+    "reason": "Platform-scoped or optional package present in the pnpm lockfile but not materialised in the linux/x64 production image; retained for lockfile integrity only and not redistributed.",
+    "evidence": "compliance/output/license-report.json key=@img/sharp-win32-x64@0.35.6 status=NOT_INSTALLED license=NOASSERTION lockSha256=9c7e901dc5c4ddbbd6f6939a3985ce5e458d195c87dd1ebf150a51a8edcc86ad",
+    "expires": "2027-06-30"
+  },
+  {
+    "key": "@next/safe-image-optimization-darwin-arm64@0.0.5",
+    "status": "NOT_INSTALLED",
+    "license": "NOASSERTION",
+    "reviewer": "xavier9802",
+    "reason": "Platform-scoped or optional package present in the pnpm lockfile but not materialised in the linux/x64 production image; retained for lockfile integrity only and not redistributed.",
+    "evidence": "compliance/output/license-report.json key=@next/safe-image-optimization-darwin-arm64@0.0.5 status=NOT_INSTALLED license=NOASSERTION lockSha256=9c7e901dc5c4ddbbd6f6939a3985ce5e458d195c87dd1ebf150a51a8edcc86ad",
+    "expires": "2027-06-30"
+  },
+  {
+    "key": "@next/safe-image-optimization-darwin-x64@0.0.5",
+    "status": "NOT_INSTALLED",
+    "license": "NOASSERTION",
+    "reviewer": "xavier9802",
+    "reason": "Platform-scoped or optional package present in the pnpm lockfile but not materialised in the linux/x64 production image; retained for lockfile integrity only and not redistributed.",
+    "evidence": "compliance/output/license-report.json key=@next/safe-image-optimization-darwin-x64@0.0.5 status=NOT_INSTALLED license=NOASSERTION lockSha256=9c7e901dc5c4ddbbd6f6939a3985ce5e458d195c87dd1ebf150a51a8edcc86ad",
+    "expires": "2027-06-30"
+  },
+  {
+    "key": "@next/safe-image-optimization-freebsd-wasm@0.0.5",
+    "status": "NOT_INSTALLED",
+    "license": "NOASSERTION",
+    "reviewer": "xavier9802",
+    "reason": "Platform-scoped or optional package present in the pnpm lockfile but not materialised in the linux/x64 production image; retained for lockfile integrity only and not redistributed.",
+    "evidence": "compliance/output/license-report.json key=@next/safe-image-optimization-freebsd-wasm@0.0.5 status=NOT_INSTALLED license=NOASSERTION lockSha256=9c7e901dc5c4ddbbd6f6939a3985ce5e458d195c87dd1ebf150a51a8edcc86ad",
+    "expires": "2027-06-30"
+  },
+  {
+    "key": "@next/safe-image-optimization-linux-arm64-gnu@0.0.5",
+    "status": "NOT_INSTALLED",
+    "license": "NOASSERTION",
+    "reviewer": "xavier9802",
+    "reason": "Platform-scoped or optional package present in the pnpm lockfile but not materialised in the linux/x64 production image; retained for lockfile integrity only and not redistributed.",
+    "evidence": "compliance/output/license-report.json key=@next/safe-image-optimization-linux-arm64-gnu@0.0.5 status=NOT_INSTALLED license=NOASSERTION lockSha256=9c7e901dc5c4ddbbd6f6939a3985ce5e458d195c87dd1ebf150a51a8edcc86ad",
+    "expires": "2027-06-30"
+  },
+  {
+    "key": "@next/safe-image-optimization-linux-arm64-musl@0.0.5",
+    "status": "NOT_INSTALLED",
+    "license": "NOASSERTION",
+    "reviewer": "xavier9802",
+    "reason": "Platform-scoped or optional package present in the pnpm lockfile but not materialised in the linux/x64 production image; retained for lockfile integrity only and not redistributed.",
+    "evidence": "compliance/output/license-report.json key=@next/safe-image-optimization-linux-arm64-musl@0.0.5 status=NOT_INSTALLED license=NOASSERTION lockSha256=9c7e901dc5c4ddbbd6f6939a3985ce5e458d195c87dd1ebf150a51a8edcc86ad",
+    "expires": "2027-06-30"
+  },
+  {
+    "key": "@next/safe-image-optimization-linux-riscv64-gnu@0.0.5",
+    "status": "NOT_INSTALLED",
+    "license": "NOASSERTION",
+    "reviewer": "xavier9802",
+    "reason": "Platform-scoped or optional package present in the pnpm lockfile but not materialised in the linux/x64 production image; retained for lockfile integrity only and not redistributed.",
+    "evidence": "compliance/output/license-report.json key=@next/safe-image-optimization-linux-riscv64-gnu@0.0.5 status=NOT_INSTALLED license=NOASSERTION lockSha256=9c7e901dc5c4ddbbd6f6939a3985ce5e458d195c87dd1ebf150a51a8edcc86ad",
+    "expires": "2027-06-30"
+  },
+  {
+    "key": "@next/safe-image-optimization-linux-x64-musl@0.0.5",
+    "status": "NOT_INSTALLED",
+    "license": "NOASSERTION",
+    "reviewer": "xavier9802",
+    "reason": "Platform-scoped or optional package present in the pnpm lockfile but not materialised in the linux/x64 production image; retained for lockfile integrity only and not redistributed.",
+    "evidence": "compliance/output/license-report.json key=@next/safe-image-optimization-linux-x64-musl@0.0.5 status=NOT_INSTALLED license=NOASSERTION lockSha256=9c7e901dc5c4ddbbd6f6939a3985ce5e458d195c87dd1ebf150a51a8edcc86ad",
+    "expires": "2027-06-30"
+  },
+  {
+    "key": "@next/safe-image-optimization-webcontainers-wasm@0.0.5",
+    "status": "NOT_INSTALLED",
+    "license": "NOASSERTION",
+    "reviewer": "xavier9802",
+    "reason": "Platform-scoped or optional package present in the pnpm lockfile but not materialised in the linux/x64 production image; retained for lockfile integrity only and not redistributed.",
+    "evidence": "compliance/output/license-report.json key=@next/safe-image-optimization-webcontainers-wasm@0.0.5 status=NOT_INSTALLED license=NOASSERTION lockSha256=9c7e901dc5c4ddbbd6f6939a3985ce5e458d195c87dd1ebf150a51a8edcc86ad",
+    "expires": "2027-06-30"
+  },
+  {
+    "key": "@next/safe-image-optimization-win32-arm64-msvc@0.0.5",
+    "status": "NOT_INSTALLED",
+    "license": "NOASSERTION",
+    "reviewer": "xavier9802",
+    "reason": "Platform-scoped or optional package present in the pnpm lockfile but not materialised in the linux/x64 production image; retained for lockfile integrity only and not redistributed.",
+    "evidence": "compliance/output/license-report.json key=@next/safe-image-optimization-win32-arm64-msvc@0.0.5 status=NOT_INSTALLED license=NOASSERTION lockSha256=9c7e901dc5c4ddbbd6f6939a3985ce5e458d195c87dd1ebf150a51a8edcc86ad",
+    "expires": "2027-06-30"
+  },
+  {
+    "key": "@next/safe-image-optimization-win32-x64-msvc@0.0.5",
+    "status": "NOT_INSTALLED",
+    "license": "NOASSERTION",
+    "reviewer": "xavier9802",
+    "reason": "Platform-scoped or optional package present in the pnpm lockfile but not materialised in the linux/x64 production image; retained for lockfile integrity only and not redistributed.",
+    "evidence": "compliance/output/license-report.json key=@next/safe-image-optimization-win32-x64-msvc@0.0.5 status=NOT_INSTALLED license=NOASSERTION lockSha256=9c7e901dc5c4ddbbd6f6939a3985ce5e458d195c87dd1ebf150a51a8edcc86ad",
+    "expires": "2027-06-30"
+  },
+  {
+    "key": "@next/swc-darwin-arm64@16.5.0",
+    "status": "NOT_INSTALLED",
+    "license": "NOASSERTION",
+    "reviewer": "xavier9802",
+    "reason": "Platform-scoped or optional package present in the pnpm lockfile but not materialised in the linux/x64 production image; retained for lockfile integrity only and not redistributed.",
+    "evidence": "compliance/output/license-report.json key=@next/swc-darwin-arm64@16.5.0 status=NOT_INSTALLED license=NOASSERTION lockSha256=9c7e901dc5c4ddbbd6f6939a3985ce5e458d195c87dd1ebf150a51a8edcc86ad",
+    "expires": "2027-06-30"
+  },
+  {
+    "key": "@next/swc-darwin-x64@16.5.0",
+    "status": "NOT_INSTALLED",
+    "license": "NOASSERTION",
+    "reviewer": "xavier9802",
+    "reason": "Platform-scoped or optional package present in the pnpm lockfile but not materialised in the linux/x64 production image; retained for lockfile integrity only and not redistributed.",
+    "evidence": "compliance/output/license-report.json key=@next/swc-darwin-x64@16.5.0 status=NOT_INSTALLED license=NOASSERTION lockSha256=9c7e901dc5c4ddbbd6f6939a3985ce5e458d195c87dd1ebf150a51a8edcc86ad",
+    "expires": "2027-06-30"
+  },
+  {
+    "key": "@next/swc-linux-arm64-gnu@16.5.0",
+    "status": "NOT_INSTALLED",
+    "license": "NOASSERTION",
+    "reviewer": "xavier9802",
+    "reason": "Platform-scoped or optional package present in the pnpm lockfile but not materialised in the linux/x64 production image; retained for lockfile integrity only and not redistributed.",
+    "evidence": "compliance/output/license-report.json key=@next/swc-linux-arm64-gnu@16.5.0 status=NOT_INSTALLED license=NOASSERTION lockSha256=9c7e901dc5c4ddbbd6f6939a3985ce5e458d195c87dd1ebf150a51a8edcc86ad",
+    "expires": "2027-06-30"
+  },
+  {
+    "key": "@next/swc-linux-arm64-musl@16.5.0",
+    "status": "NOT_INSTALLED",
+    "license": "NOASSERTION",
+    "reviewer": "xavier9802",
+    "reason": "Platform-scoped or optional package present in the pnpm lockfile but not materialised in the linux/x64 production image; retained for lockfile integrity only and not redistributed.",
+    "evidence": "compliance/output/license-report.json key=@next/swc-linux-arm64-musl@16.5.0 status=NOT_INSTALLED license=NOASSERTION lockSha256=9c7e901dc5c4ddbbd6f6939a3985ce5e458d195c87dd1ebf150a51a8edcc86ad",
+    "expires": "2027-06-30"
+  },
+  {
+    "key": "@next/swc-linux-x64-musl@16.5.0",
+    "status": "NOT_INSTALLED",
+    "license": "NOASSERTION",
+    "reviewer": "xavier9802",
+    "reason": "Platform-scoped or optional package present in the pnpm lockfile but not materialised in the linux/x64 production image; retained for lockfile integrity only and not redistributed.",
+    "evidence": "compliance/output/license-report.json key=@next/swc-linux-x64-musl@16.5.0 status=NOT_INSTALLED license=NOASSERTION lockSha256=9c7e901dc5c4ddbbd6f6939a3985ce5e458d195c87dd1ebf150a51a8edcc86ad",
+    "expires": "2027-06-30"
+  },
+  {
+    "key": "@next/swc-win32-arm64-msvc@16.5.0",
+    "status": "NOT_INSTALLED",
+    "license": "NOASSERTION",
+    "reviewer": "xavier9802",
+    "reason": "Platform-scoped or optional package present in the pnpm lockfile but not materialised in the linux/x64 production image; retained for lockfile integrity only and not redistributed.",
+    "evidence": "compliance/output/license-report.json key=@next/swc-win32-arm64-msvc@16.5.0 status=NOT_INSTALLED license=NOASSERTION lockSha256=9c7e901dc5c4ddbbd6f6939a3985ce5e458d195c87dd1ebf150a51a8edcc86ad",
+    "expires": "2027-06-30"
+  },
+  {
+    "key": "@next/swc-win32-x64-msvc@16.5.0",
+    "status": "NOT_INSTALLED",
+    "license": "NOASSERTION",
+    "reviewer": "xavier9802",
+    "reason": "Platform-scoped or optional package present in the pnpm lockfile but not materialised in the linux/x64 production image; retained for lockfile integrity only and not redistributed.",
+    "evidence": "compliance/output/license-report.json key=@next/swc-win32-x64-msvc@16.5.0 status=NOT_INSTALLED license=NOASSERTION lockSha256=9c7e901dc5c4ddbbd6f6939a3985ce5e458d195c87dd1ebf150a51a8edcc86ad",
+    "expires": "2027-06-30"
+  },
+  {
+    "key": "agent-base@6.0.2",
+    "status": "MISSING_TEXT",
+    "license": "MIT",
+    "reviewer": "xavier9802",
+    "reason": "Permissive license accepted for private internal use; package is part of the self-hosted runtime and notices are shipped in THIRD_PARTY_NOTICES.txt.",
+    "evidence": "compliance/output/license-report.json key=agent-base@6.0.2 status=MISSING_TEXT license=MIT lockSha256=9c7e901dc5c4ddbbd6f6939a3985ce5e458d195c87dd1ebf150a51a8edcc86ad",
+    "expires": "2027-06-30"
+  },
+  {
+    "key": "caniuse-lite@1.0.30001829",
+    "status": "REVIEW",
+    "license": "CC-BY-4.0",
+    "reviewer": "xavier9802",
+    "reason": "Permissive license accepted for private internal use; package is part of the self-hosted runtime and notices are shipped in THIRD_PARTY_NOTICES.txt.",
+    "evidence": "compliance/output/license-report.json key=caniuse-lite@1.0.30001829 status=REVIEW license=CC-BY-4.0 lockSha256=9c7e901dc5c4ddbbd6f6939a3985ce5e458d195c87dd1ebf150a51a8edcc86ad",
+    "expires": "2027-06-30"
+  },
+  {
+    "key": "client-only@0.0.1",
+    "status": "MISSING_TEXT",
+    "license": "MIT",
+    "reviewer": "xavier9802",
+    "reason": "Permissive license accepted for private internal use; package is part of the self-hosted runtime and notices are shipped in THIRD_PARTY_NOTICES.txt.",
+    "evidence": "compliance/output/license-report.json key=client-only@0.0.1 status=MISSING_TEXT license=MIT lockSha256=9c7e901dc5c4ddbbd6f6939a3985ce5e458d195c87dd1ebf150a51a8edcc86ad",
+    "expires": "2027-06-30"
+  },
+  {
+    "key": "http-proxy-agent@5.0.0",
+    "status": "MISSING_TEXT",
+    "license": "MIT",
+    "reviewer": "xavier9802",
+    "reason": "Permissive license accepted for private internal use; package is part of the self-hosted runtime and notices are shipped in THIRD_PARTY_NOTICES.txt.",
+    "evidence": "compliance/output/license-report.json key=http-proxy-agent@5.0.0 status=MISSING_TEXT license=MIT lockSha256=9c7e901dc5c4ddbbd6f6939a3985ce5e458d195c87dd1ebf150a51a8edcc86ad",
+    "expires": "2027-06-30"
+  },
+  {
+    "key": "https-proxy-agent@5.0.1",
+    "status": "MISSING_TEXT",
+    "license": "MIT",
+    "reviewer": "xavier9802",
+    "reason": "Permissive license accepted for private internal use; package is part of the self-hosted runtime and notices are shipped in THIRD_PARTY_NOTICES.txt.",
+    "evidence": "compliance/output/license-report.json key=https-proxy-agent@5.0.1 status=MISSING_TEXT license=MIT lockSha256=9c7e901dc5c4ddbbd6f6939a3985ce5e458d195c87dd1ebf150a51a8edcc86ad",
+    "expires": "2027-06-30"
+  },
+  {
+    "key": "postgres@3.4.5",
+    "status": "REVIEW",
+    "license": "Unlicense",
+    "reviewer": "xavier9802",
+    "reason": "Permissive license accepted for private internal use; package is part of the self-hosted runtime and notices are shipped in THIRD_PARTY_NOTICES.txt.",
+    "evidence": "compliance/output/license-report.json key=postgres@3.4.5 status=REVIEW license=Unlicense lockSha256=9c7e901dc5c4ddbbd6f6939a3985ce5e458d195c87dd1ebf150a51a8edcc86ad",
+    "expires": "2027-06-30"
+  },
+  {
+    "key": "tr46@0.0.3",
+    "status": "MISSING_TEXT",
+    "license": "MIT",
+    "reviewer": "xavier9802",
+    "reason": "Permissive license accepted for private internal use; package is part of the self-hosted runtime and notices are shipped in THIRD_PARTY_NOTICES.txt.",
+    "evidence": "compliance/output/license-report.json key=tr46@0.0.3 status=MISSING_TEXT license=MIT lockSha256=9c7e901dc5c4ddbbd6f6939a3985ce5e458d195c87dd1ebf150a51a8edcc86ad",
+    "expires": "2027-06-30"
+  },
+  {
+    "key": "tslib@2.9.1",
+    "status": "NOT_INSTALLED",
+    "license": "NOASSERTION",
+    "reviewer": "xavier9802",
+    "reason": "Platform-scoped or optional package present in the pnpm lockfile but not materialised in the linux/x64 production image; retained for lockfile integrity only and not redistributed.",
+    "evidence": "compliance/output/license-report.json key=tslib@2.9.1 status=NOT_INSTALLED license=NOASSERTION lockSha256=9c7e901dc5c4ddbbd6f6939a3985ce5e458d195c87dd1ebf150a51a8edcc86ad",
+    "expires": "2027-06-30"
+  }
+]
