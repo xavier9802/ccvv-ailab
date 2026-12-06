@@ -4,13 +4,12 @@ import {useCallback,useEffect,useState,type FormEvent} from 'react';
 type Run={id:number;runNumber:number;status:string;conclusion:string|null;createdAt:string;updatedAt:string;url:string;actor?:string;headSha:string};
 type State={configured:boolean;workflowUrl?:string;runs:Run[]};
 const statusLabel:Record<string,string>={queued:'排队中',in_progress:'执行中',completed:'已结束',success:'成功',failure:'失败',cancelled:'已取消',skipped:'已跳过',action_required:'等待审批',timed_out:'超时'};
-const channelLabel:Record<string,string>={alpha:'Alpha 内测',beta:'Beta 公测',stable:'Stable 正式'};
 const date=(v:string)=>new Date(v).toLocaleString('zh-CN',{hour12:false});
 
 export default function ReleaseCenterPanel(){
  const [state,setState]=useState<State|null>(null);
  const [version,setVersion]=useState('0.4.0-alpha.3');
- const [channel,setChannel]=useState('alpha');
+ const [channel,setChannel]=useState('stable');
  const [sourceSequence,setSourceSequence]=useState('3');
  const [notes,setNotes]=useState('应用管理入口与永久删除能力完善；发行中心自动化升级。');
  const [worker,setWorker]=useState(true);
