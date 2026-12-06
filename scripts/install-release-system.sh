@@ -17,7 +17,7 @@ fi
 : "${RELEASE_PUBLIC_KEY_SOURCE:?Path to the matching public Ed25519 key already trusted by Update Agent}"
 : "${RELEASE_GITHUB_APP_PRIVATE_KEY_SOURCE:?Path to the GitHub App RSA private key}"
 
-for command in openssl install python3 docker curl cmp; do
+for command in openssl install python3 docker curl sha256sum; do
   command -v "$command" >/dev/null || { echo "Missing required command: $command" >&2; exit 1; }
 done
 
