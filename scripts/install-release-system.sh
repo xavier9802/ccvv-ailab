@@ -102,5 +102,7 @@ done
 echo "Release API configuration installed. Only the public Ed25519 key is mounted into Core."
 echo "The Ed25519 private key remains on the offline signing workstation and was neither read nor copied."
 echo "GitHub App RSA credentials are installed separately for GitHub API access."
+echo "Set GitHub Actions variable RELEASE_PUBLIC_KEY_SHA256 to this public-key fingerprint:"
+sha256sum "$APP_DIR/release-public.pem"
 echo "Configuration backup: $BACKUP"
 echo "Next: configure GitHub Actions variables/secrets and protect the release-publishing environment."
