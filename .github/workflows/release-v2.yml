@@ -80,6 +80,7 @@ jobs:
           [[ "$RELEASE_SIGNER_URL" =~ ^https://[^/]+/_release-signer$ ]]
           test "$RELEASE_FEED_BASE_URL" = 'https://xavier9802.github.io/ccvv-ailab-releases'
           curl -fsSI --max-time 10 "$RELEASE_FEED_BASE_URL/" >/dev/null
+          curl -fsSI --max-time 10 "$RELEASE_FEED_BASE_URL/release-index.json" >/dev/null
           [[ "$RELEASE_KEY_ID" =~ ^[A-Za-z0-9_-]{1,64}$ ]]
           [[ "$RELEASE_APP_ID" =~ ^[0-9]+$ ]]
           [[ "$RELEASE_APP_INSTALLATION_ID" =~ ^[0-9]+$ ]]
@@ -386,7 +387,15 @@ jobs:
           import json
           from pathlib import Path
           obj=json.loads(Path('release-output/public-key.json').read_text())
-          Path('release-output/release-public.pem').write_text(obj['publicKey'])
+          if obj.get('keyId')!=__import__('os').environ['RELEASE_KEY_ID']: raise SystemExit('Signer public key ID mismatch')
+          public_key=obj['publicKey']
+          if '-----BEGIN PUBLIC KEY-----' not in public_key or '-----END PUBLIC KEY-----' not in public_key: raise SystemExit('Signer public key format invalid')
+          Path('release-output/release-public.pem').write_text(public_key)
+          site=Path('release-site/keys')
+          site.mkdir(parents=True,exist_ok=True)
+          key_path=site/(obj['keyId']+'.pem')
+          if key_path.exists() and key_path.read_text()!=public_key: raise SystemExit('Existing public key ID collision; refusing key replacement')
+          key_path.write_text(public_key)
           PY
       - name: Verify signature and stage immutable feed files
         shell: bash
@@ -443,7 +452,7 @@ jobs:
           from pathlib import Path
           paths=json.loads(Path('release-output/feed-paths.json').read_text())
           base=os.environ['RELEASE_FEED_BASE_URL'].rstrip('/')
-          for key in ['latest','source','archive']:
+          for key in ['latest','source','archive','index','publicKey']:
               path=paths[key]
               local=Path('release-site')/path
               remote=base+'/'+path
