@@ -31,7 +31,7 @@ export async function createInstallationToken(repository,permissions,env=process
   });
   if(!response.ok)throw Error('GITHUB_APP_AUTH_FAILED');
   const result=await response.json();
-  if(typeof result.token!=='string'||!result.token)throw Error('GITHUB_APP_AUTH_FAILED');
+  if(typeof result.token!=='string'||!result.token||!result.permissions||Object.entries(permissions).some(([name,level])=>result.permissions[name]!==level))throw Error('GITHUB_APP_AUTH_FAILED');
   return result.token;
 }
 
