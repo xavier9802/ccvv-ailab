@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync,mkdtempSync,rmSync} from 'node:fs';import {tmpdir} from 'node:os';import {join} from 'node:path';import {deflateRawSync,crc32} from 'node:zlib';
-import {initial,manifest,unpack,passwordHash,passwordOK,actor,signSession,mutate,publicApps} from '../../apps/platform-web/lib/catalog.mjs';
+import {initial,manifest,unpack,passwordHash,passwordOK,actor,signSession,mutate,publicApps,hardDeletePlan} from '../../apps/platform-web/lib/catalog.mjs';
 import {localStore,cloudStore} from '../../apps/platform-web/lib/store.mjs';import {handler} from '../../apps/platform-web/lib/http.mjs';
 const m=()=>JSON.parse(readFileSync(new URL('../../examples/notes.manifest.json',import.meta.url),'utf8'));
 const env={NP_STORAGE:'local',NODE_ENV:'development',NP_ADMIN_NAME:'admin',NP_ADMIN_PASSWORD_HASH:passwordHash('test password 1234'),NP_SESSION_SECRET:'test-session-secret-'.repeat(4),NP_PUBLIC_ORIGIN:'http://localhost:3000'};
@@ -21,3 +21,30 @@ test('production requires explicit auth settings and HTTPS origin',async t=>{con
 test('cloud repository uses fixed document transaction and audit atomic path (SDK-shaped fake)',async()=>{let data={np_catalog_v1:{platform:{catalog:initial()}},np_catalog_audit_v1:{}};const make=d=>({collection:name=>({doc:id=>({get:async()=>({data:d[name][id]}),set:async v=>{d[name][id]=structuredClone(v);}}),orderBy:()=>({limit:()=>({get:async()=>({data:Object.values(d[name])})})})})});const db={...make(data),runTransaction:async fn=>{const draft=structuredClone(data),result=await fn(make(draft));Object.assign(data,draft);return {result};}};const s=cloudStore(db);await s.transact(state=>({value:true,audit:mutate(state,'register',input(),admin,env)}));assert.equal((await s.read()).apps.length,1);assert.equal((await s.audit()).length,1);});
 
 test('runtime manifest schema matches canonical schema',async()=>{const {default:s}=await import('../../apps/platform-web/lib/manifest.schema.mjs');assert.deepEqual(s,JSON.parse(readFileSync(new URL('../../schemas/app-manifest.schema.json',import.meta.url),'utf8')));});
+
+test('hard delete blocks app-owned runtime, route reservations and unfinished jobs',()=>{
+ const state=initial();mutate(state,'register',input(),admin,env);const id=m().id,app=state.apps[0];
+ app.route={basePath:'/apps/notes',status:'PENDING'};
+ assert.equal(hardDeletePlan(state,id).blockers[0].code,'APP_ROUTE_NOT_RELEASED');
+ assert.throws(()=>mutate(state,'app-hard-delete',{id,confirmId:id,confirmed:true},admin,env),/APP_ROUTE_NOT_RELEASED/);
+ delete app.route;app.managed={status:'RUNNING'};
+ assert.throws(()=>mutate(state,'app-hard-delete',{id,confirmId:id,confirmed:true},admin,env),/APP_MANAGED_RESOURCE_REMAINS/);
+ delete app.managed;state.jobs=[{id:'job-1',appId:id,status:'NEEDS_ATTENTION'}];
+ assert.throws(()=>mutate(state,'app-hard-delete',{id,confirmId:id,confirmed:true},admin,env),/APP_JOBS_ACTIVE/);
+ state.jobs=[];app.installer={kind:'static'};
+ assert.throws(()=>mutate(state,'app-hard-delete',{id,confirmId:id,confirmed:true},admin,env),/APP_INSTALLER_RESOURCE_REMAINS/);
+});
+test('hard delete preflight, exact confirmation, cleanup and idempotent retry',async t=>{
+ const s=store(t),cookie=await auth(t,s),id=m().id;
+ const post=async(action,input,status=200)=>{const r=await handler(request('POST',{action,input},cookie),s,env);assert.equal(r.status,status,await r.clone().text());return r;};
+ await post('register',input());await post('visibility',{id,visible:true});
+ await s.transact(state=>{state.jobs=[{id:'job-1',appId:id,status:'SUCCEEDED'}];state.installerHistory=[{id:'history-1',appId:id,status:'SUCCEEDED'}];state.installerJob={id:'installer-1',appId:id,status:'SUCCEEDED'};return {value:true};});
+ const checked=await post('app-delete-check',{id});const plan=(await checked.json()).plan;
+ assert.equal(plan.willUnpublish,true);assert.equal(plan.blockers.length,0);assert.equal(plan.cleanup.releaseVersions,1);assert.equal(plan.cleanup.deploymentJobs,1);assert.equal(plan.cleanup.installerHistoryEntries,1);
+ await post('app-hard-delete',{id,confirmId:'wrong',confirmed:true},400);
+ await post('app-hard-delete',{id,confirmId:id,confirmed:true});
+ let state=await s.read();assert.equal(state.apps.length,0);assert.equal(state.jobs.length,0);assert.equal(state.installerHistory.length,0);assert.equal(state.installerJob,undefined);
+ assert.equal((await s.audit()).filter(x=>x.action==='app-hard-delete').length,1);
+ await post('app-hard-delete',{id,confirmId:id,confirmed:true});
+ assert.equal((await s.audit()).filter(x=>x.action==='app-hard-delete').length,1);
+});

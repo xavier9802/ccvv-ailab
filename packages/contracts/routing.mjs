@@ -21,3 +21,23 @@ export function changeRoute(state,a,action,input,env){
  else if(action==='route-release'){if(!r||r.status==='OPERATOR_CONFIRMED'||input.removed!==true)fail('ROUTE_REMOVAL_ATTESTATION_REQUIRED');delete a.route;}
  else fail('ROUTE_OPERATION_UNSUPPORTED');
 }
+
+/**
+ * Resolve the app-owned administration entrypoint.
+ * Managed and attested path-routed apps use the platform gateway; ordinary
+ * registered apps fall back to their own HTTPS origin. Apps own their auth.
+ */
+export function adminEntry(a){
+ const m=a?.releases?.at(-1)?.manifest,entry=m?.entrypoints?.admin;
+ if(typeof entry!=='string')return null;
+ try{
+  if(a.managed)return a.managed.status==='RUNNING'?appPath(a.managed.basePath,entry):null;
+  const r=a.route;
+  if(r?.status==='OPERATOR_CONFIRMED'&&r.version===a.version)return appPath(r.basePath,entry);
+  const u=new URL(a.url);
+  if(u.username||u.password||u.protocol!=='https:'&&!(u.protocol==='http:'&&['localhost','127.0.0.1'].includes(u.hostname)))return null;
+  const base=m.routing?.basePath;
+  const alreadyAtBase=typeof base==='string'&&(u.pathname===base||u.pathname===base+'/');
+  return u.origin+(alreadyAtBase?appPath(base,entry):entry);
+ }catch{return null;}
+}
