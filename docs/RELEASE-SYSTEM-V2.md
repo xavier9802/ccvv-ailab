@@ -14,17 +14,18 @@ Release System V2.0 replaces the repeated offline handoff with an administrator-
 
 The signing key is not downloaded to CI, included in a GitHub secret, copied into the public release repository, or returned by the signer. The existing trusted key must be mounted read-only on the isolated signer host.
 
-## Release channels
+## Update channels and release maturity
 
-The current Update Agent accepts these channel names:
+The Update Agent channel is the distribution feed and remains one of `nightly`, `beta` or `stable`. The release maturity is a separate approval tier: `alpha`, `beta` or `stable`.
 
-| Channel | Intended use | Gate policy |
+| Dimension | Values | Purpose |
 |---|---|---|
-| `nightly` | Alpha / internal builds | CI gates must pass. Manual staging, performance, PWA, image-license and backup/restore checks may be explicitly recorded as `WAIVED` with a reason. They are never represented as PASS. |
-| `beta` | Public beta | All required release checks must be PASS. |
-| `stable` | Production | All required release checks must be PASS. |
+| Update channel | `nightly`, `beta`, `stable` | Selects the client update feed and source-specific route. |
+| Release stage | `alpha`, `beta`, `stable` | Selects the required evidence and approval gate. |
 
-The release channel is an update-feed track; it does not force a particular SemVer suffix. For example, the existing platform version `0.4.0-alpha.2` is currently carried by the `stable` feed, while new internal candidates should normally use the `nightly` feed.
+Alpha-stage releases may record explicit `WAIVED` checks with a reason. They are never represented as PASS. Beta- and Stable-stage releases require every required check to be PASS. The protected signing environment is still required for all stages.
+
+The two dimensions are intentionally independent. The existing platform version `0.4.0-alpha.2` is currently carried by the `stable` update feed. Therefore the first Release System V2 release should target update channel `stable` while using release stage `alpha`; this preserves the current installed updater configuration and allows any unrun integration checks to remain explicitly waived.
 
 The current public stable feed is sequence **3**. For an installation currently at sequence 3, the next upgrade route is generated as `stable/from-3.json` and receives a new monotonically increasing sequence. Always use the installed Update Agent's actual sequence for the source input; do not guess it.
 
@@ -146,12 +147,13 @@ The public repository contains only signed release envelopes, the static release
 After one-time setup, an administrator uses **管理控制台 → 发行版本 → 平台发行中心**.
 
 1. Enter the target version.
-2. Choose `Nightly / Alpha`, `Beta` or `Stable`.
-3. Enter the installed source sequence (currently 3 for the existing stable installation).
-4. Choose Core-only or Core + Worker.
-5. Enter release notes.
-6. Explicitly attest rollback compatibility. This is a publisher declaration, not proof of a real rollback drill.
-7. Click **发起自动发行**.
+2. Choose the update channel. Keep `stable` for existing installations currently following `stable.json`.
+3. Choose the release stage separately. The first V2 rollout should use `alpha`.
+4. Enter the installed source sequence (currently 3 for the existing stable installation).
+5. Choose Core-only or Core + Worker.
+6. Enter release notes.
+7. Explicitly attest rollback compatibility. This is a publisher declaration, not proof of a real rollback drill.
+8. Click **发起自动发行**.
 
 The workflow automatically:
 - validates configuration before spending build minutes;
