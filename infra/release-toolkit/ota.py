@@ -4,6 +4,7 @@ import argparse, base64, hashlib, json, os, re, subprocess, sys, tempfile, time
 from pathlib import Path
 from types import SimpleNamespace
 import release as rt
+import trust
 
 REQUEST = Path('release/ota-request.json')
 KEYS = {'version','channel','stage','worker','notes','rollbackCompatible','waivers','catchupCompatibility'}
@@ -40,6 +41,11 @@ def read_history(root,policy,pub):
             rt.require(p.name==f"from-{m['fromSequence']}.json",'SOURCE_POINTER_IDENTITY')
         maximum=max(maximum,m['sequence']); seen.add(m['version']); manifests.append(m)
     current,_,_=rt.historical(latest,policy,pub)
+    registry=trust.registry(policy,pub)
+    if registry is not None:
+        rt.require(maximum>=registry['baseline']['sequence'],'TRUST_HISTORY_REGRESSION')
+        if maximum==registry['baseline']['sequence']:
+            rt.require(trust.sha(latest.read_bytes())==registry['baseline']['envelopeSha256'],'TRUST_BASELINE_CHANGED')
     rt.require(current['sequence']==maximum,'OTA_LATEST_NOT_HIGHEST')
     return maximum,current,seen,manifests
 
@@ -68,6 +74,8 @@ def compatible_sources(root,policy,pub,version):
         sources.update(a for a,b in edges if b in sources)
         changed=len(sources)!=before
     # Bound each release to the latest plus 15 verified predecessor routes.
+    registry=trust.registry(policy,pub)
+    if registry is not None:sources={n for n in sources if n>=registry['baseline']['sequence']}
     return [highest]+sorted(sources-{highest},reverse=True)[:15]
 
 def trusted_public(path):
