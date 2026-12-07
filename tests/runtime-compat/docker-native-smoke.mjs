@@ -105,10 +105,6 @@ try{
  const rolled=await switchRelease(s,initial,{...dbSwitch,operation:'rollback-data',rollbackState:switched,oldPrepared:await staged(next),newPrepared:await staged(previous)});assert.equal(rolled.restored,false);s=initial;
  assert.equal(await (await get('/runtime-check/database')).text(),'db-persisted');assert.equal(await (await get('/runtime-check/data')).text(),'persisted');
  console.log('PASS: real combined PostgreSQL + filesystem upgrade, failed-health rollback, explicit version-and-state rollback.');
- // Public route closure is verified via the actual route file; no live Traefik/TLS is claimed.
- const removalCtx={...ctx,probe:async(spec,url,opt={})=>{if(opt.closed){assert.equal(await routes.exists(spec),false);return;}return probe(spec,url,opt);}};
- assert.equal(await activate(s,'uninstall',{...removalCtx,preserveDatabase:true}),'REMOVED');assert.equal(await readFile(join(storagePaths(s,root).data,'fixture.txt'),'utf8'),'persisted');
- console.log('PASS: actual shared runtime build, local digest registry, signed V5 package, real non-root read-only Docker, config injection/rotation, storage quota mount, persistence and verified backup/restore, ISR and image cache endpoints.');
  // Persist a real cgroup sample from the running native app for the automated release budget gate.
  const runtimeContainer=inspect(),stats=JSON.parse(docker(['stats','--no-stream','--format','{{json .}}',containerName(s)]));
  const performance={format:1,scope:'per-application Docker cgroup sample; not a whole-host capacity certification',sampledAt:new Date().toISOString(),image:s.image,container:{memoryLimitBytes:runtimeContainer.HostConfig.Memory,nanoCpus:runtimeContainer.HostConfig.NanoCpus,oomKilled:runtimeContainer.State.OOMKilled===true,restartCount:runtimeContainer.RestartCount||0},stats};
@@ -116,6 +112,11 @@ try{
  assert.ok(performance.container.nanoCpus>0&&!performance.container.oomKilled&&performance.container.restartCount===0);
  if(process.env.AILAB_PERFORMANCE_REPORT)await writeFile(process.env.AILAB_PERFORMANCE_REPORT,JSON.stringify(performance,null,2)+'\n',{flag:'w'});
  console.log('PASS: bounded per-app cgroup resource sample; memory and CPU limits enforced without OOM or restart.');
+
+ // Public route closure is verified via the actual route file; no live Traefik/TLS is claimed.
+ const removalCtx={...ctx,probe:async(spec,url,opt={})=>{if(opt.closed){assert.equal(await routes.exists(spec),false);return;}return probe(spec,url,opt);}};
+ assert.equal(await activate(s,'uninstall',{...removalCtx,preserveDatabase:true}),'REMOVED');assert.equal(await readFile(join(storagePaths(s,root).data,'fixture.txt'),'utf8'),'persisted');
+ console.log('PASS: actual shared runtime build, local digest registry, signed V5 package, real non-root read-only Docker, config injection/rotation, storage quota mount, persistence and verified backup/restore, ISR and image cache endpoints.');
 }catch(e){if(s)try{console.error(docker(['logs','--tail','40',containerName(s)]));}catch{}throw e;}
 finally{
  if(s)try{docker(['rm','-f',containerName(s)]);}catch{}

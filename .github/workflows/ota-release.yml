@@ -86,7 +86,7 @@ jobs:
           import json,os
           from pathlib import Path
           # This record is emitted only after every preceding test, container smoke and pnpm audit command exited successfully.
-          Path('release-output/test-evidence/security-evidence.json').write_text(json.dumps({'format':1,'sourceCommit':os.environ['GITHUB_SHA'],'dependencyAudit':'PASS','unitIntegrationTests':'PASS','containerIsolation':'PASS'},sort_keys=True,indent=2)+'\\n')
+          Path('release-output/test-evidence/security-evidence.json').write_text(json.dumps({'format':1,'sourceCommit':os.environ['GITHUB_SHA'],'dependencyAudit':'PASS','unitIntegrationTests':'PASS','containerIsolation':'PASS'},sort_keys=True,indent=2)+'\n')
           PY
       - name: Record build provenance
         shell: bash
