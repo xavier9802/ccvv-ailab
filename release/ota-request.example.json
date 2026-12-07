@@ -1,0 +1,16 @@
+{
+  "version": "0.4.0-alpha.5",
+  "channel": "stable",
+  "stage": "alpha",
+  "worker": false,
+  "notes": "OTA Engine 3.0: 自动发行与更新体验；包含 alpha.4 修复。",
+  "rollbackCompatible": true,
+  "waivers": {
+    "stagingUpgrade": "EXAMPLE ONLY: replace with the release owner's explicit risk decision and actual rationale before creating a live request.",
+    "performance": "EXAMPLE ONLY: replace with the release owner's explicit risk decision and actual rationale before creating a live request.",
+    "pwa": "EXAMPLE ONLY: replace with the release owner's explicit risk decision and actual rationale before creating a live request.",
+    "security": "EXAMPLE ONLY: replace with the release owner's explicit risk decision and actual rationale before creating a live request.",
+    "imageLicenses": "EXAMPLE ONLY: replace with the release owner's explicit risk decision and actual rationale before creating a live request.",
+    "backupRestore": "EXAMPLE ONLY: replace with the release owner's explicit risk decision and actual rationale before creating a live request."
+  }
+}

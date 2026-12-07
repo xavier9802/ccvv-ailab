@@ -1,0 +1,254 @@
+name: CCVV OTA Engine 3.0
+on:
+  push:
+    branches: [main]
+    paths: ['release/ota-request.json']
+  workflow_dispatch:
+
+permissions: {}
+concurrency:
+  group: ccvv-release-publish-global
+  cancel-in-progress: false
+
+env:
+  SYFT_VERSION: v1.57.2
+  SYFT_SHA256: ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b
+
+jobs:
+  preflight:
+    if: github.event.repository.private && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.request.outputs.version }}
+      channel: ${{ steps.request.outputs.channel }}
+      worker: ${{ steps.request.outputs.worker }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Validate reviewed release request
+        id: request
+        run: python3 infra/release-toolkit/ota.py request
+      - name: Check public feed configuration
+        env:
+          FEED: ${{ vars.RELEASE_FEED_BASE_URL }}
+          KEY_ID: ${{ vars.RELEASE_KEY_ID }}
+          FINGERPRINT: ${{ vars.RELEASE_PUBLIC_KEY_SHA256 }}
+        run: |
+          set -euo pipefail
+          test "$FEED" = 'https://xavier9802.github.io/ccvv-ailab-releases'
+          [[ "$KEY_ID" =~ ^[A-Za-z0-9_-]{1,64}$ ]]
+          [[ "$FINGERPRINT" =~ ^[a-f0-9]{64}$ ]]
+          curl -fsSI --max-time 10 "$FEED/" >/dev/null
+
+  tests:
+    needs: preflight
+    if: github.event.repository.private && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22.16.0'
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12'
+      - name: Install locked toolchain
+        run: |
+          corepack enable
+          corepack prepare pnpm@10.11.0 --activate
+          pnpm install --frozen-lockfile
+          python -m pip install -r requirements-dev.txt
+      - name: Build, test and license gates
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release-output/test-evidence
+          (
+            pnpm typecheck
+            pnpm build
+            pnpm test:local
+            pnpm test:worker
+            pnpm test:product
+            pnpm test:selfhost
+            pnpm test:installer
+            pnpm test:updater
+            pnpm test:schema
+            pnpm test:license
+            pnpm license:check
+            pnpm test:release
+            pnpm test:release-system
+            pnpm audit --prod --audit-level high
+          ) 2>&1 | tee release-output/test-evidence/ci-tests.log
+          cp compliance/output/{license-report.json,sbom.spdx.json,THIRD_PARTY_NOTICES.txt} release-output/test-evidence/
+      - name: Record build provenance
+        shell: bash
+        run: |
+          {
+            echo "commit=$GITHUB_SHA"
+            echo "run=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+            echo "repository=$GITHUB_REPOSITORY"
+            node --version
+            pnpm --version
+            python3 --version
+          } | tee release-output/test-evidence/toolchain.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: private-test-evidence
+          path: release-output/test-evidence/
+          if-no-files-found: error
+          retention-days: 14
+
+  candidate:
+    needs: [preflight, tests]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: private-test-evidence
+          path: release-output/test-evidence
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.11.1
+      - name: Install pinned Syft
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -sSfL -o "$RUNNER_TEMP/syft.tar.gz" \
+            "https://github.com/anchore/syft/releases/download/${SYFT_VERSION}/syft_${SYFT_VERSION#v}_linux_amd64.tar.gz"
+          echo "${SYFT_SHA256}  $RUNNER_TEMP/syft.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/syft.tar.gz" -C "$RUNNER_TEMP/bin" syft
+          "$RUNNER_TEMP/bin/syft" version
+      - name: Login to private GHCR
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.3.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build immutable candidate images
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
+          RELEASE_WORKER: ${{ needs.preflight.outputs.worker }}
+          SYFT_CMD: ${{ runner.temp }}/bin/syft
+        run: |
+          set -euo pipefail
+          args=()
+          if [[ "$RELEASE_WORKER" == 'true' ]]; then args+=(--worker); fi
+          python3 infra/release-toolkit/build-images.py \
+            --version "$RELEASE_VERSION" \
+            --owner "${GITHUB_REPOSITORY_OWNER,,}" \
+            --source-commit "$GITHUB_SHA" \
+            --run "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
+            --syft "$SYFT_CMD" \
+            --evidence release-output/test-evidence \
+            --output release-output/candidate "${args[@]}"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: private-release-candidate
+          path: release-output/candidate/
+          if-no-files-found: error
+          retention-days: 14
+
+  sign:
+    needs: [preflight, candidate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: ota-signing
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: private-release-candidate
+          path: release-output/candidate
+      - name: Clone current public feed
+        run: git clone --depth 1 https://github.com/xavier9802/ccvv-ailab-releases.git release-site
+      - name: Sign verified candidate with isolated environment credential
+        env:
+          OTA_ED25519_PRIVATE_KEY: ${{ secrets.OTA_ED25519_PRIVATE_KEY }}
+          RELEASE_KEY_ID: ${{ vars.RELEASE_KEY_ID }}
+          RELEASE_PUBLIC_KEY_SHA256: ${{ vars.RELEASE_PUBLIC_KEY_SHA256 }}
+        run: python3 infra/release-toolkit/ota.py sign
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ota-signed-envelope
+          path: |
+            ota-bundle/signed.json
+            ota-bundle/release-public.pem
+            ota-bundle/policy.json
+            ota-bundle/base.txt
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: [preflight, sign]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: release-publishing
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ota-signed-envelope
+          path: ota-bundle
+      - name: Verify and stage immutable signed release
+        env:
+          RELEASE_KEY_ID: ${{ vars.RELEASE_KEY_ID }}
+          RELEASE_PUBLIC_KEY_SHA256: ${{ vars.RELEASE_PUBLIC_KEY_SHA256 }}
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/xavier9802/ccvv-ailab-releases.git release-site
+          python3 infra/release-toolkit/ota.py stage
+      - name: Publish signed update
+        env:
+          RELEASE_APP_ID: ${{ secrets.RELEASE_APP_ID }}
+          RELEASE_APP_INSTALLATION_ID: ${{ secrets.RELEASE_APP_INSTALLATION_ID }}
+          RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          RELEASE_AUTO_MERGE: 'true'
+        run: node infra/release-toolkit/publish-release.mjs
+      - name: Verify live feed including history index
+        run: |
+          python3 - <<'PY'
+          import json,time,urllib.request
+          from pathlib import Path
+          result=json.loads(Path('ota-publish.json').read_text())
+          publication=json.loads(Path('publish-result.json').read_text())
+          if publication.get('merged') is not True: raise SystemExit('OTA_NOT_MERGED')
+          for path in result['paths']:
+              expected=(Path('release-site')/path).read_bytes()
+              url='https://xavier9802.github.io/ccvv-ailab-releases/'+path
+              for attempt in range(30):
+                  try:
+                      req=urllib.request.Request(url,headers={'Cache-Control':'no-cache'})
+                      with urllib.request.urlopen(req,timeout=10) as res:
+                          if res.read(len(expected)+1)==expected:break
+                  except Exception:pass
+                  time.sleep(5)
+              else:raise SystemExit('OTA_PUBLIC_FEED_MISMATCH: '+path)
+              print('Verified public feed:',path)
+          PY
