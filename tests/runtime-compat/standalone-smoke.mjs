@@ -1,6 +1,6 @@
 // Run only in an isolated CI checkout. Fixture packages are never production releases.
 import assert from 'node:assert/strict';
-import {mkdtemp,mkdir,writeFile,readFile,rm,cp,lstat} from 'node:fs/promises';
+import {mkdtemp,mkdir,writeFile,readFile,rm,cp,lstat,symlink,realpath} from 'node:fs/promises';
 import {join,resolve,dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {tmpdir} from 'node:os';
@@ -18,11 +18,15 @@ const additions=['app/runtime-check','pages/compat-legacy.tsx','public/runtime-c
 const exists=async p=>{try{await lstat(p);return true;}catch(e){if(e.code==='ENOENT')return false;throw e}};
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 const work=await mkdtemp(join(tmpdir(),'ailab-native-real-'));
-let child,output='',created=[],oldConfig;const configPath=join(app,'next.config.mjs');
+let child,output='',created=[],oldConfig,oldHealth;const configPath=join(app,'next.config.mjs');
 try{
  for(const rel of additions)if(await exists(join(app,rel)))throw Error('FIXTURE_DESTINATION_EXISTS '+rel);
  for(const rel of additions){const target=join(app,rel);await mkdir(dirname(target),{recursive:true});created.push(target);await cp(join(fixture,rel),target,{recursive:true});}
  for(const size of [192,512]){const p=join(app,'public','runtime-icon-'+size+'.png');if(await exists(p))throw Error('FIXTURE_DESTINATION_EXISTS');created.push(p);await writeFile(p,fixturePng(size),{flag:'wx'});}
+ const healthFile=join(app,'app/api/health/route.ts');oldHealth=await readFile(healthFile,'utf8');
+ await writeFile(healthFile,"export const dynamic='force-dynamic';export function GET(){return Response.json({status:process.env.APP_MODE==='fixture-unhealthy'?'failed':'ok',appId:'com.xavier.notes',version:process.env.AILAB_APP_VERSION||'1.3.0',basePath:process.env.NEXT_PUBLIC_APP_BASE_PATH||''});}");
+ const pgLink=join(app,'node_modules/postgres');if(await exists(pgLink))throw Error('FIXTURE_DESTINATION_EXISTS');await symlink(await realpath(join(repo,'apps/platform-web/node_modules/postgres')),pgLink,'dir');created.push(pgLink);
+ const readyPath=join(app,'app/api/ready');if(await exists(readyPath))throw Error('FIXTURE_DESTINATION_EXISTS');await cp(join(fixture,'ready'),readyPath,{recursive:true});created.push(readyPath);
  oldConfig=await readFile(configPath,'utf8');const handler=join(app,'runtime-cache-handler.cjs');if(await exists(handler))throw Error('FIXTURE_DESTINATION_EXISTS');created.push(handler);await cp(join(repo,'sdk/native/cache-handler.cjs'),handler);await writeFile(configPath,oldConfig.replace("  poweredByHeader: false","  cacheHandler: fileURLToPath(new URL('./runtime-cache-handler.cjs',import.meta.url)),\n  cacheMaxMemorySize: 0,\n  poweredByHeader: false"));
  const build=spawnSync('pnpm',['--filter','@next-platform/notes','build'],{cwd:repo,env:{...process.env,APP_BASE_PATH:'/apps/notes',NEXT_TELEMETRY_DISABLED:'1',AILAB_INCREMENTAL_CACHE_DIR:join(work,'build-cache'),AILAB_CACHE_NAMESPACE:'fixture-build'},stdio:'inherit',timeout:240000});
  if(build.status!==0)throw Error('NEXT_FIXTURE_BUILD_FAILED');
@@ -69,6 +73,7 @@ try{
 finally{
  if(child){child.kill('SIGTERM');await Promise.race([new Promise(r=>child.once('exit',r)),pause(3000)]);if(child.exitCode===null)child.kill('SIGKILL');}
  if(oldConfig!==undefined)await writeFile(configPath,oldConfig);
+ if(oldHealth!==undefined)await writeFile(join(app,'app/api/health/route.ts'),oldHealth);
  for(const p of created.reverse())await rm(p,{recursive:true,force:true});
  await rm(work,{recursive:true,force:true});
 }

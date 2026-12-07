@@ -11,7 +11,7 @@ MAX=256*1024
 IMAGE=re.compile(r'[a-z0-9][a-z0-9.:-]*/[a-z0-9][a-z0-9._/-]*@sha256:[a-f0-9]{64}\Z')
 VERSION=re.compile(r'\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?\Z')
 IDENT=re.compile(r'[a-z][a-z0-9_]{0,39}\Z')
-ACTIVE={'UPLOADING','QUEUED','RUNNING','NEEDS_ATTENTION'}
+ACTIVE={'UPLOADING','AWAITING_CONFIG','QUEUED','RUNNING','NEEDS_ATTENTION'}
 class Reject(Exception): pass
 
 def require(condition, code):

@@ -87,6 +87,10 @@ class Test(unittest.TestCase):
    self.assertIsNone(guard_legacy_rollback(c,'0.5.0'))
    self.assertRaisesRegex(Reject,'NATIVE_V5_ROLLBACK_REQUIRES_OPERATOR',guard_legacy_rollback,{'apps':[{'previousRelease':{'spec':spec}}]},'0.4.0-alpha.5')
   self.assertIsNone(guard_legacy_rollback({'apps':[{'installer':{'kind':'native'}}]},'0.4.0-alpha.5'))
+ def test_pending_configuration_blocks_platform_ota(self):
+  h=Host({'project':str(self.root)})
+  h.catalog=lambda:{'installerJob':{'status':'AWAITING_CONFIG'}}
+  self.assertRaisesRegex(Reject,'APP_TASK_ACTIVE',h.idle)
  def test_duplicate_json(self):
   with self.assertRaisesRegex(Reject,'DUPLICATE_JSON_KEY'):parse(b'{"x":1,"x":2}')
  def engine(self,host):
