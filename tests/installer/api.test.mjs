@@ -4,3 +4,13 @@ test('authenticated bounded upload, offset check, resume and submit',async t=>{c
 test('auth, origin and disabled legacy conflict',async t=>{const c=await context(t);assert.equal((await c.call('begin',{size:32},{cookie:''})).status,403);assert.equal((await c.call('begin',{size:32},{origin:'https://evil.test'})).status,403);c.env.NP_MANAGED_ENABLED='true';assert.equal((await c.call('begin',{size:32})).status,503);});
 test('cancel frees the slot and deletes partial file',async t=>{const c=await context(t);const j=await (await c.call('begin',{size:32})).json();assert.equal((await c.call('cancel',{id:j.id})).status,200);await assert.rejects(readFile(join(c.root,j.id+'.npkg')),/ENOENT/);assert.equal((await c.call('begin',{size:32})).status,200);});
 test('legacy catalog operations cannot mutate installed runtime',()=>{const s=initial();s.apps.push({id:'com.test.sample',installer:{kind:'static'}});assert.throws(()=>mutate(s,'archive',{id:'com.test.sample'},{role:'admin',name:'admin'}),/INSTALLER_OPERATION_REQUIRED/);});
+
+test('configuration rotation is a single expiring authorized job, no envelope in API response',async t=>{
+ const c=await context(t),digest='a'.repeat(64),keyId='b'.repeat(64);
+ await c.store.transact(s=>{s.apps.push({id:'com.test.sample',releaseArchive:'fixture',installer:{configuration:[{name:'APP_MODE',required:true,secret:false}],manifestDigest:digest},managed:{status:'RUNNING'}});s.installerConfigKey={id:keyId,spki:'fixture'};return {value:true};});
+ const begin=await c.call('rotate-begin',{appId:'com.test.sample'});assert.equal(begin.status,200);const j=await begin.json();assert.equal(j.status,'AWAITING_CONFIG');
+ assert.equal((await c.call('begin',{size:32})).status,409);
+ const envelope={digest,keyId,iv:'A'.repeat(16),wrappedKey:'A'.repeat(512),ciphertext:'A'.repeat(24)};
+ const submit=await c.call('rotate-submit',{id:j.id,configEnvelope:envelope});assert.equal(submit.status,200);assert.equal((await submit.json()).configEnvelope,undefined);
+ assert.equal((await c.call('rotate-submit',{id:j.id,configEnvelope:envelope})).status,409);
+});

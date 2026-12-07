@@ -1,6 +1,6 @@
 // Root-controlled per-release configuration. Never put values in Docker args or catalog.
-import {createHash} from 'node:crypto';
-import {open,mkdir,lstat,chmod,chown,unlink} from 'node:fs/promises';
+import {createHash,randomUUID} from 'node:crypto';
+import {open,mkdir,lstat,chmod,chown,unlink,link,rename} from 'node:fs/promises';
 import {constants} from 'node:fs';
 import {join} from 'node:path';
 import {configurationSchema,configurationValues} from '../../packages/contracts/app-config.mjs';
@@ -41,4 +41,27 @@ export function configBootstrap(schema){
  const declared=configurationSchema(schema).map(x=>x.name);
  const code="import {readFileSync} from 'node:fs';const v=JSON.parse(readFileSync("+JSON.stringify(CONFIG_TARGET)+",'utf8'));for(const k of "+JSON.stringify(declared)+"){if(Object.hasOwn(v,k))process.env[k]=v[k];}";
  return 'data:text/javascript;base64,'+Buffer.from(code).toString('base64');
+}
+
+// Caller must stop the container and hold the installer lock. Prior file remains root-controlled.
+export async function rotateConfigurationFile(s,values,root='/installer',id=randomUUID()){
+ if(process.getuid?.()!==0||!/^[a-f0-9-]{36}$/.test(id))fail('APP_CONFIG_ROOT_REQUIRED');
+ const clean=configurationValues(s.configuration,values);await loadConfiguration(s,root);
+ const dir=await directory(root),path=configPath(s,root),next=path+'.next-'+id,prior=path+'.prior-'+id;
+ let f,linked=false,switched=false;
+ const sync=async()=>{const h=await open(dir,'r');try{await h.sync();}finally{await h.close();}};
+ try{
+  f=await open(next,'wx',0o600);await f.writeFile(JSON.stringify(clean));await f.chown(0,1000);await f.chmod(0o440);await f.sync();await f.close();f=undefined;
+  await link(path,prior);linked=true;await rename(next,path);switched=true;await sync();await loadConfiguration(s,root);
+ }catch(e){
+  await f?.close().catch(()=>{});
+  if(switched)fail('APP_CONFIG_ROTATION_RECONCILIATION_REQUIRED');
+  if(linked)await unlink(prior).catch(()=>{});await unlink(next).catch(()=>{});
+  fail('APP_CONFIG_ROTATION_PREPARE_FAILED');
+ }
+ let done=false;
+ return {
+  commit:async()=>{if(done)fail('APP_CONFIG_ROTATION_FINALIZED');await unlink(prior);await sync();done=true;},
+  rollback:async()=>{if(done)fail('APP_CONFIG_ROTATION_FINALIZED');await rename(prior,path);await sync();await loadConfiguration(s,root);done=true;}
+ };
 }

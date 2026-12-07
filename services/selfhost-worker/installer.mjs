@@ -9,6 +9,9 @@ import {createStorageSnapshot,restoreStorageSnapshot} from './app-storage-snapsh
 import {command,containerName} from './docker.mjs';
 import {assertNative} from './installer-engine.mjs';
 import {provisionConfiguration} from './app-config-manager.mjs';
+import {rotateRuntimeConfiguration} from './app-config-rotation.mjs';
+import {inspectPackage} from '../../packages/contracts/npkg2.mjs';
+import {specFrom} from './installer-engine.mjs';
 import {ensureConfigIngressKey,configPublicInfo,decryptApplicationConfiguration} from './config-ingress.mjs';
 import {archivePath,archivePackage,removeArchive,compatibleReplacement,sameRelease,switchRelease} from './release-engine.mjs';
 const env=process.env,instance=env.NP_INSTANCE_ID,origin=env.NP_PUBLIC_ORIGIN,hostRoot=env.NP_INSTALLER_HOST_ROOT;if(env.NP_INSTALLER_ENABLED!=='true'||env.NP_MANAGED_ENABLED==='true'||env.NP_STORAGE!=='postgres'||!/^[a-f0-9]{32}$/.test(instance||'')||!/^\/[a-zA-Z0-9_/-]+$/.test(hostRoot||''))throw Error('INSTALLER_DISABLED');
@@ -21,7 +24,7 @@ async function tick(){
  await fence();if((await store.read()).installerJob?.status!=='QUEUED')return false;
  const j=await store.transact(s=>{const j=s.installerJob;if(j?.status!=='QUEUED')return {value:null};j.status='RUNNING';j.step='VERIFY';const claimed=structuredClone(j);delete j.configEnvelope;return {value:claimed,audit:audit('installer-claim',j.id)};});if(!j)return false;
  let reserved=false,temp,oldTemp,packagePath,spec,app,createdArchive=false,sideEffects=false,finalized=false,discard=[];
- const progress=step=>{if(['PUBLISH_ARTIFACT','SWITCH_REMOVE_OLD','REMOVE_ROUTE','PROVISION_DATABASE'].includes(step))sideEffects=true;return update(j.id,(_,r)=>{r.step=step;return {value:true}});};
+ const progress=step=>{if(['PUBLISH_ARTIFACT','SWITCH_REMOVE_OLD','REMOVE_ROUTE','PROVISION_DATABASE','ROTATE_CONFIG'].includes(step))sideEffects=true;return update(j.id,(_,r)=>{r.step=step;return {value:true}});};
  const ctx={instance,origin,hostRoot,progress,provision:provisionDatabase,migrate:applyDatabaseSchema};
  try{
   if(['install','attach','upgrade'].includes(j.operation)){
@@ -43,8 +46,15 @@ async function tick(){
     if(!app.previousRelease||!app.releaseArchive||app.managed.status!=='RUNNING')throw Error('INSTALLER_STATE_CONFLICT');
     const p=await inspectAndExtract(archivePath(app.previousRelease.archive),await policy(),j.id);temp=p.temp;spec=p.s;if(!sameRelease(spec,app.previousRelease.spec))throw Error('ARCHIVE_SPEC_MISMATCH');
    }else{
-    reserved=!['backup-data','restore-data','backup-db','restore-db','backup-state','restore-state'].includes(j.operation);if(j.operation==='start'&&spec.kind==='native'&&!runtimeSpecApproved(await policy(),spec))throw Error('RUNTIME_NOT_APPROVED');
+    reserved=!['backup-data','restore-data','backup-db','restore-db','backup-state','restore-state','rotate-config'].includes(j.operation);if(j.operation==='start'&&spec.kind==='native'&&!runtimeSpecApproved(await policy(),spec))throw Error('RUNTIME_NOT_APPROVED');
    }
+  }
+  if(j.operation==='rotate-config'){
+   if(!app||!configIngress||!j.configEnvelope||!spec.configuration||!app.releaseArchive||!['RUNNING','STOPPED'].includes(app.managed.status))throw Error('APP_CONFIG_ROTATION_STATE_CONFLICT');
+   const trust=await policy(),verified=specFrom(await inspectPackage(archivePath(app.releaseArchive),trust),trust);if(!sameRelease(verified,spec)||!runtimeSpecApproved(trust,spec))throw Error('ARCHIVE_SPEC_MISMATCH');
+   const values=decryptApplicationConfiguration(j.configEnvelope,j.id,spec,configIngress);delete j.configEnvelope;
+   const result=await rotateRuntimeConfiguration(spec,values,app.managed.status,{ctx});
+   await update(j.id,(s,r)=>{const a=s.apps.find(a=>a.id===app.id);if(!a||!sameRelease(a.installer,spec))throw Error('APP_STATE_CHANGED');a.managed.status=result.status;r.status=result.restored?'FAILED':'SUCCEEDED';r.step=result.restored?'RESTORED':'DONE';if(result.restored)r.error=result.error;r.finishedAt=new Date().toISOString();return {value:true,audit:audit('installer-rotate-config',a.id)};});return true;
   }
   if(['backup-state','restore-state'].includes(j.operation)){
    if(!app||!spec.database||!spec.storage||app.managed.status!=='STOPPED'||j.operation==='restore-state'&&!app.stateSnapshot)throw Error('APP_STATE_SNAPSHOT_CONFLICT');

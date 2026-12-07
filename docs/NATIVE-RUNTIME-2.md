@@ -64,3 +64,6 @@ New installable NPKG3 manifests target platform 0.5.x and require signed applica
 
 ## Browser and PWA compatibility smoke
 The signed V5 fixture is prepared through the Native Builder, including real scoped manifest and PNG icons, and serves Next image optimization. The standard runner's Chrome is controlled through CDP without new package dependencies to verify hydration, a real React Server Action, manifest discovery, service worker scope and an offline cached resource. CI must complete before these capabilities are marked passed.
+
+## Application configuration rotation
+The authenticated UI creates an expiring single rotation job; values are encrypted against that job and the installed signed release digest, and never returned through status/history. Worker rechecks the archived signed release and approved runtime, validates new declarations, stops a running app, atomically replaces its root-controlled configuration file, then restarts and checks health. Failed health restores the prior file before restarting; ambiguous file or container operations require reconciliation. Stopped apps can rotate without starting. Previous secret file is removed only after success; filesystem and host backup protection remain required (no at-rest encryption claim). Real Docker mount behavior must be verified.
