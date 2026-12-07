@@ -20,6 +20,7 @@ jobs:
           OTA_ED25519_PRIVATE_KEY: ${{ secrets.OTA_ED25519_PRIVATE_KEY }}
           RELEASE_KEY_ID: ${{ vars.RELEASE_KEY_ID }}
           RELEASE_PUBLIC_KEY_SHA256: ${{ vars.RELEASE_PUBLIC_KEY_SHA256 }}
+          OTA_TRUST_REGISTRY: ${{ vars.OTA_TRUST_REGISTRY }}
         run: |
           python3 - <<'PY'
           import os,sys,tempfile,subprocess,re

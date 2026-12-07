@@ -39,6 +39,7 @@ jobs:
       SOURCE_SEQUENCE: ${{ inputs.source_sequence }}
       SIGNED_ENVELOPE_B64: ${{ inputs.signed_envelope }}
       PUBLIC_KEY_B64: ${{ inputs.public_key }}
+      OTA_TRUST_REGISTRY: ${{ vars.OTA_TRUST_REGISTRY }}
       EXPECTED_KEY_ID: ${{ vars.RELEASE_KEY_ID }}
       EXPECTED_PUBLIC_KEY_SHA256: ${{ vars.RELEASE_PUBLIC_KEY_SHA256 }}
       RELEASE_FEED_BASE_URL: ${{ vars.RELEASE_FEED_BASE_URL }}

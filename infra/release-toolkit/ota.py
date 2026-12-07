@@ -4,6 +4,7 @@ import argparse, base64, hashlib, json, os, re, subprocess, sys, tempfile, time
 from pathlib import Path
 from types import SimpleNamespace
 import release as rt
+import trust
 
 REQUEST = Path('release/ota-request.json')
 KEYS = {'version','channel','stage','worker','notes','rollbackCompatible','waivers','catchupCompatibility'}
@@ -30,16 +31,23 @@ def read_history(root,policy,pub):
     paths=list(archive.glob('*/*.json'))
     pointers=list((root/ch).glob('from-*.json'))
     rt.require(latest.is_file(),'OTA_CHANNEL_BOOTSTRAP_REQUIRED')
-    maximum=0; seen=set(); manifests=[]
+    maximum=0; seen=set(); manifests=[]; archive_hashes=set()
     for p in paths+pointers+[latest]:
         rt.require(not p.is_symlink() and not p.parent.is_symlink(),'SITE_SYMLINK_REJECTED')
-        m,d,_=rt.historical(p,policy,pub)
+        m,d,raw=rt.historical(p,policy,pub)
         if p in paths:
+            archive_hashes.add(trust.sha(raw))
             rt.require(p.parent.name==str(m['sequence']) and p.name==d+'.json','ARCHIVE_IDENTITY')
         if p in pointers:
             rt.require(p.name==f"from-{m['fromSequence']}.json",'SOURCE_POINTER_IDENTITY')
         maximum=max(maximum,m['sequence']); seen.add(m['version']); manifests.append(m)
     current,_,_=rt.historical(latest,policy,pub)
+    registry=trust.registry(policy,pub)
+    if registry is not None:
+        rt.require(set(registry['retired']['envelopeSha256'])<=archive_hashes,'TRUST_PINNED_ARCHIVE_MISSING')
+        rt.require(maximum>=registry['baseline']['sequence'],'TRUST_HISTORY_REGRESSION')
+        if maximum==registry['baseline']['sequence']:
+            rt.require(trust.sha(latest.read_bytes())==registry['baseline']['envelopeSha256'],'TRUST_BASELINE_CHANGED')
     rt.require(current['sequence']==maximum,'OTA_LATEST_NOT_HIGHEST')
     return maximum,current,seen,manifests
 
@@ -68,6 +76,8 @@ def compatible_sources(root,policy,pub,version):
         sources.update(a for a,b in edges if b in sources)
         changed=len(sources)!=before
     # Bound each release to the latest plus 15 verified predecessor routes.
+    registry=trust.registry(policy,pub)
+    if registry is not None:sources={n for n in sources if n>=registry['baseline']['sequence']}
     return [highest]+sorted(sources-{highest},reverse=True)[:15]
 
 def trusted_public(path):

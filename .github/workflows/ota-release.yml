@@ -186,6 +186,7 @@ jobs:
           OTA_ED25519_PRIVATE_KEY: ${{ secrets.OTA_ED25519_PRIVATE_KEY }}
           RELEASE_KEY_ID: ${{ vars.RELEASE_KEY_ID }}
           RELEASE_PUBLIC_KEY_SHA256: ${{ vars.RELEASE_PUBLIC_KEY_SHA256 }}
+          OTA_TRUST_REGISTRY: ${{ vars.OTA_TRUST_REGISTRY }}
         run: python3 infra/release-toolkit/ota.py sign
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -221,6 +222,7 @@ jobs:
         env:
           RELEASE_KEY_ID: ${{ vars.RELEASE_KEY_ID }}
           RELEASE_PUBLIC_KEY_SHA256: ${{ vars.RELEASE_PUBLIC_KEY_SHA256 }}
+          OTA_TRUST_REGISTRY: ${{ vars.OTA_TRUST_REGISTRY }}
         run: |
           set -euo pipefail
           git clone --depth 1 https://github.com/xavier9802/ccvv-ailab-releases.git release-site

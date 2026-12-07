@@ -4,6 +4,7 @@ import argparse, hashlib, json, os, re, subprocess, sys, tempfile, time
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'updater'))
 from agent import verify, parse, require, Reject, VERSION, IMAGE, IDENT, MAX, atomic
+import trust
 
 CHANNELS={'stable','beta','nightly'}
 RELEASE_STAGES={'alpha','beta','stable'}
@@ -144,20 +145,25 @@ def checked(path,c,pub,source,highest,now=None):
 
 def historical(path,c,pub):
     import base64
-    e=load(path);raw=base64.b64decode(e['payload'],validate=True);m=parse(raw)
-    return checked(path,c,pub,m['fromSequence'],m['fromSequence'],now=m['issuedAt'])
+    data=read(path);e=parse(data);raw=base64.b64decode(e['payload'],validate=True);m=parse(raw)
+    with trust.historical_key(data,c,pub) as (historical_policy,historical_pub):
+        actual,digest=verify(e,historical_pub,historical_policy,{'sequence':m['fromSequence'],'highest':m['fromSequence']},now=m['issuedAt'])
+        return actual,digest,data
 
 def identity(m):return {k:v for k,v in m.items() if k not in {'issuedAt','expiresAt'}}
 
 def stage(a):
     c=policy(a.policy);pub=Path(a.public_key);m,h,data=checked(a.envelope,c,pub,a.source,a.highest);root=Path(a.site).resolve();require(root.is_dir() and (root/'.ccvv-release-site').is_file(),'SITE_MARKER_REQUIRED')
+    trust.active_release(c,pub,m)
     ch=c['channel'];archive=root/'releases'/ch;route=root/ch/f"from-{m['fromSequence']}.json";legacy=root/f'{ch}.json'
     for p in (root/'.ccvv-release-site',root/'releases',archive,route.parent,route,legacy,archive/str(m['sequence'])):
         require(not p.is_symlink(),'SITE_SYMLINK_REJECTED')
     # Validate immutable archive history; never regress a source pointer or overwrite an existing sequence with different content.
-    past=[]
+    past=[]; archive_hashes=set()
     for p in archive.glob('*/*.json'):
-        require(not p.is_symlink() and not p.parent.is_symlink(),'SITE_SYMLINK_REJECTED');old,oh,_=historical(p,c,pub);require(p.parent.name==str(old['sequence']) and p.name==oh+'.json','ARCHIVE_IDENTITY');past.append(old)
+        require(not p.is_symlink() and not p.parent.is_symlink(),'SITE_SYMLINK_REJECTED');old,oh,old_bytes=historical(p,c,pub);require(p.parent.name==str(old['sequence']) and p.name==oh+'.json','ARCHIVE_IDENTITY');past.append(old);archive_hashes.add(trust.sha(old_bytes))
+    registry=trust.registry(c,pub)
+    if registry is not None:require(set(registry['retired']['envelopeSha256'])<=archive_hashes,'TRUST_PINNED_ARCHIVE_MISSING')
     maximum=max((x['sequence'] for x in past),default=0);same=[x for x in past if x['sequence']==m['sequence']]
     def same_release(x):
         if identity(x)==identity(m):return True
@@ -179,7 +185,7 @@ def stage(a):
     for item in sorted(archive.glob('*/*.json'),reverse=True):
         require(not item.is_symlink() and not item.parent.is_symlink(),'SITE_SYMLINK_REJECTED')
         old,old_hash,_=historical(item,c,pub)
-        history.append({'channel':ch,'version':old['version'],'sequence':old['sequence'],'fromSequence':old['fromSequence'],'issuedAt':old['issuedAt'],'expiresAt':old['expiresAt'],'keyId':c['keyId'],'payloadSha256':old_hash,'path':str(item.relative_to(root)).replace('\\\\','/')})
+        history.append({'channel':ch,'version':old['version'],'sequence':old['sequence'],'fromSequence':old['fromSequence'],'issuedAt':old['issuedAt'],'expiresAt':old['expiresAt'],'keyId':load(item)['keyId'],'payloadSha256':old_hash,'path':str(item.relative_to(root)).replace('\\\\','/')})
     atomic(root/'releases'/f'{ch}-index.json',(json.dumps({'format':1,'product':'ccvv-ailab','channel':ch,'generatedAt':int(time.time()),'releases':history},ensure_ascii=False,indent=2)+'\n').encode(),0o644)
     print('Staged public files:',target.relative_to(root),route.relative_to(root),f'{ch}.json' if replace_legacy else '(legacy pointer unchanged)')
 
