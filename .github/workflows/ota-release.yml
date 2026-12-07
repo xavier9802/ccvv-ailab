@@ -82,6 +82,12 @@ jobs:
             pnpm audit --prod --audit-level high
           ) 2>&1 | tee release-output/test-evidence/ci-tests.log
           cp compliance/output/{license-report.json,sbom.spdx.json,THIRD_PARTY_NOTICES.txt} release-output/test-evidence/
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          # This record is emitted only after every preceding test, container smoke and pnpm audit command exited successfully.
+          Path('release-output/test-evidence/security-evidence.json').write_text(json.dumps({'format':1,'sourceCommit':os.environ['GITHUB_SHA'],'dependencyAudit':'PASS','unitIntegrationTests':'PASS','containerIsolation':'PASS'},sort_keys=True,indent=2)+'\\n')
+          PY
       - name: Record build provenance
         shell: bash
         run: |
@@ -150,6 +156,7 @@ jobs:
             --syft "$SYFT_CMD" \
             --evidence release-output/test-evidence \
             --output release-output/candidate "${args[@]}"
+          cp release-output/test-evidence/{performance.json,security-evidence.json} release-output/candidate/
       - name: Attach exact release request and derive machine-verified final gates
         shell: bash
         run: |
