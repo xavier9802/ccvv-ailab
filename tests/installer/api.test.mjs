@@ -14,3 +14,12 @@ test('configuration rotation is a single expiring authorized job, no envelope in
  const submit=await c.call('rotate-submit',{id:j.id,configEnvelope:envelope});assert.equal(submit.status,200);assert.equal((await submit.json()).configEnvelope,undefined);
  assert.equal((await c.call('rotate-submit',{id:j.id,configEnvelope:envelope})).status,409);
 });
+
+test('all data-destructive restore operations require explicit server-side confirmation',async t=>{
+ const c=await context(t);
+ await c.store.transact(s=>{s.apps.push({id:'com.test.sample',installer:{storage:{quotaMiB:128}},storageSnapshot:{id:'fixture'},managed:{status:'STOPPED'}});return {value:true};});
+ for(const operation of ['restore-data','restore-db','restore-state','rollback-data']){
+  const r=await c.call('lifecycle',{id:'com.test.sample',operation});assert.equal(r.status,409);assert.equal((await r.json()).error,'DATA_RESTORE_CONFIRMATION_REQUIRED');
+ }
+ const r=await c.call('lifecycle',{id:'com.test.sample',operation:'restore-data',confirmDataRestore:true});assert.equal(r.status,200);assert.equal((await r.json()).status,'QUEUED');
+});
