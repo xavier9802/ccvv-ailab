@@ -6,7 +6,7 @@ import controller as c
 import ota, release as rt, trust
 from agent import require, Reject
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--request',type=Path,required=True);p.add_argument('--candidate-zip',type=Path,required=True);p.add_argument('--source-commit',required=True);p.add_argument('--run-id',type=int,required=True);p.add_argument('--run-attempt',type=int,required=True);p.add_argument('--artifact-id',type=int,required=True);p.add_argument('--artifact-sha256',required=True);p.add_argument('--site',type=Path,required=True);p.add_argument('--public-key',type=Path,required=True);p.add_argument('--trust-registry',type=Path,required=True);p.add_argument('--out',type=Path,required=True);a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--request',type=Path,required=True);p.add_argument('--candidate-zip',type=Path,required=True);p.add_argument('--source-commit',required=True);p.add_argument('--run-id',type=int,required=True);p.add_argument('--run-attempt',type=int,required=True);p.add_argument('--artifact-id',type=int,required=True);p.add_argument('--artifact-sha256',required=True);p.add_argument('--site',type=Path,required=True);p.add_argument('--public-key',type=Path,required=True);p.add_argument('--trust-registry',type=Path,required=True);p.add_argument('--out',type=Path,required=True);p.add_argument('--final-review',type=Path);a=p.parse_args()
     import zipfile
     require(a.candidate_zip.stat().st_size<=c.LIMIT and rt.sha(a.candidate_zip.read_bytes())==a.artifact_sha256,'CONTROL_DOWNLOADED_DIGEST')
     with zipfile.ZipFile(a.candidate_zip) as z:
@@ -17,6 +17,7 @@ def main():
     registry=trust.validate(a.trust_registry.read_bytes())
     highest,_,_,_=ota.read_history(a.site,ota.make_policy('stable',registry['active']['keyId']),a.public_key)
     auth={'format':1,'sourceCommit':a.source_commit,'runId':a.run_id,'runAttempt':a.run_attempt,'artifactId':a.artifact_id,'artifactSha256':a.artifact_sha256,'candidateSha256':rt.sha(raw),'components':candidate['components'],'expectedFeedSequence':highest,'expectedFeedSha256':rt.sha((a.site/'stable.json').read_bytes()),'request':request}
+    if a.final_review:auth['finalReview']=rt.load(a.final_review)
     with tempfile.TemporaryDirectory(prefix='ota-auth-') as d:
         tmp=Path(d);path=tmp/'authorization.json';path.write_bytes(rt.encode(auth));c.read_auth(path)
         c.safe_extract(a.candidate_zip,tmp/'candidate',auth)
