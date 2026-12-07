@@ -22,13 +22,13 @@ def request(path=REQUEST, package=Path('package.json')):
 def make_policy(channel,key_id):
     return {'keyId':key_id,'channel':channel,'repositories':{k:['ghcr.io/xavier9802/ccvv-ailab-'+k] for k in ('core','worker','runtime')}}
 
-def verified_history(root,policy,pub,version):
+def read_history(root,policy,pub):
     ch=policy['channel']; archive=root/'releases'/ch; latest=root/(ch+'.json')
     rt.require((root/'.ccvv-release-site').is_file(),'SITE_MARKER_REQUIRED')
     paths=list(archive.glob('*/*.json'))
     pointers=list((root/ch).glob('from-*.json'))
     rt.require(latest.is_file(),'OTA_CHANNEL_BOOTSTRAP_REQUIRED')
-    maximum=0; seen=set()
+    maximum=0; seen=set(); manifests=[]
     for p in paths+pointers+[latest]:
         rt.require(not p.is_symlink() and not p.parent.is_symlink(),'SITE_SYMLINK_REJECTED')
         m,d,_=rt.historical(p,policy,pub)
@@ -36,9 +36,13 @@ def verified_history(root,policy,pub,version):
             rt.require(p.parent.name==str(m['sequence']) and p.name==d+'.json','ARCHIVE_IDENTITY')
         if p in pointers:
             rt.require(p.name==f"from-{m['fromSequence']}.json",'SOURCE_POINTER_IDENTITY')
-        maximum=max(maximum,m['sequence']); seen.add(m['version'])
+        maximum=max(maximum,m['sequence']); seen.add(m['version']); manifests.append(m)
     current,_,_=rt.historical(latest,policy,pub)
     rt.require(current['sequence']==maximum,'OTA_LATEST_NOT_HIGHEST')
+    return maximum,current,seen,manifests
+
+def verified_history(root,policy,pub,version):
+    maximum,current,seen,_=read_history(root,policy,pub)
     rt.require(version not in seen,'OTA_VERSION_ALREADY_EXISTS')
     # Limit the automatic path to monotonically advancing alpha versions.
     def alpha_version(v):
@@ -48,6 +52,21 @@ def verified_history(root,policy,pub,version):
     rt.require(alpha_version(version)>alpha_version(current['version']),'OTA_VERSION_NOT_ADVANCING')
     rt.require(maximum<2**31-1,'OTA_SEQUENCE_EXHAUSTED')
     return maximum
+
+def compatible_sources(root,policy,pub,version):
+    """Use only verified Core-only, migration-free historical transitions."""
+    highest=verified_history(root,policy,pub,version)
+    _,_,_,history=read_history(root,policy,pub)
+    sources={highest}
+    edges={(m['fromSequence'],m['sequence']) for m in history
+           if set(m['components'])=={'core'} and not m['migrations'] and m['rollbackCompatible'] is True}
+    changed=True
+    while changed:
+        before=len(sources)
+        sources.update(a for a,b in edges if b in sources)
+        changed=len(sources)!=before
+    # Bound each release to the latest plus 15 verified predecessor routes.
+    return [highest]+sorted(sources-{highest},reverse=True)[:15]
 
 def trusted_public(path):
     expected=os.environ.get('RELEASE_PUBLIC_KEY_SHA256','')
@@ -70,7 +89,9 @@ def sign_bundle(root,out,candidate_path,r):
         del pem
         subprocess.run(['openssl','pkey','-in',str(key),'-pubout','-out',str(pub)],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         trusted_public(pub)
-        source=verified_history(root,policy,pub,r['version'])
+        sources=compatible_sources(root,policy,pub,r['version'])
+        source=sources[0]
+        if r['worker']:sources=sources[:1]
         args=dict(policy=out/'policy.json',candidate=candidate_path,source=source,highest=source)
         args['policy'].write_bytes(rt.encode(policy))
         notes=out/'notes.md';notes.write_text(r['notes'],encoding='utf-8')
@@ -84,6 +105,18 @@ def sign_bundle(root,out,candidate_path,r):
         a['checks']={k:'PASS' if k=='rollbackCompatibility' else 'WAIVED' for k in a['checks']}
         approval.write_bytes(rt.encode(a))
         rt.sign(SimpleNamespace(**args,manifest=manifest,report=report,approval=approval,private_key=key,public_key=pub,output=out/'signed.json'))
+        primary=rt.load(manifest)
+        for n in sources[1:]:
+            route=out/f'from-{n}.json'
+            route_manifest=out/f'manifest-{n}.json'
+            route_approval=out/f'approval-{n}.json'
+            route_manifest.write_bytes(rt.encode(dict(primary,fromSequence=n)))
+            alternate=dict(args,source=n)
+            rt.review_template(SimpleNamespace(**alternate,manifest=route_manifest,report=report,output=route_approval))
+            review=rt.load(route_approval)
+            review.update(reviewer=a['reviewer'],approvalSource=a['approvalSource'],releaseStage=a['releaseStage'],waivers=a['waivers'],checks=a['checks'])
+            route_approval.write_bytes(rt.encode(review))
+            rt.sign(SimpleNamespace(**alternate,manifest=route_manifest,report=report,approval=route_approval,private_key=key,public_key=pub,output=route))
     (out/'base.txt').write_text(subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True).strip()+'\n')
 
 def stage_bundle(root,bundle,r):
@@ -93,13 +126,25 @@ def stage_bundle(root,bundle,r):
     expected=(bundle/'base.txt').read_text().strip()
     actual=subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True).strip()
     rt.require(re.fullmatch(r'[a-f0-9]{40}',expected) and expected==actual,'RELEASE_BASE_MOVED')
-    source=verified_history(root,policy,pub,r['version'])
+    sources=compatible_sources(root,policy,pub,r['version'])
+    if r['worker']:sources=sources[:1]
+    source=sources[0]
+    rt.require({p.name for p in bundle.glob('from-*.json')}=={f'from-{n}.json' for n in sources[1:]},'OTA_ROUTE_SET_MISMATCH')
     envelope=bundle/'signed.json'
     m,d,_=rt.checked(envelope,policy,pub,source,source)
     rt.require(m['sequence']==source+1 and m['version']==r['version'] and m['notes']==r['notes'] and not m['migrations'] and set(m['components'])==({'core','worker'} if r['worker'] else {'core'}),'OTA_SIGNED_REQUEST_MISMATCH')
-    rt.stage(SimpleNamespace(policy=bundle/'policy.json',public_key=pub,envelope=envelope,source=source,highest=source,site=root))
-    paths=[r['channel']+'.json',f"{r['channel']}/from-{source}.json",f"releases/{r['channel']}/{m['sequence']}/{d}.json",f"releases/{r['channel']}-index.json"]
-    return {'source':source,'sequence':m['sequence'],'base':actual,'paths':paths,'channel':r['channel']}
+    routes=[(source,envelope,m,d)]
+    for n in sources[1:]:
+        path=bundle/f'from-{n}.json'
+        alt,h,_=rt.checked(path,policy,pub,n,source)
+        rt.require(alt==dict(m,fromSequence=n),'OTA_ROUTE_CONTENT_MISMATCH')
+        routes.append((n,path,alt,h))
+    paths=[r['channel']+'.json',f"releases/{r['channel']}-index.json"]
+    for n,path,alt,h in routes:
+        rt.stage(SimpleNamespace(policy=bundle/'policy.json',public_key=pub,envelope=path,source=n,highest=source,site=root,ota_multi_source=True))
+        paths.extend([f"{r['channel']}/from-{n}.json",f"releases/{r['channel']}/{m['sequence']}/{h}.json"])
+    rt.require((root/(r['channel']+'.json')).read_bytes()==envelope.read_bytes(),'OTA_PRIMARY_POINTER_MISMATCH')
+    return {'source':source,'sources':sources,'sequence':m['sequence'],'base':actual,'paths':paths,'channel':r['channel']}
 
 def main():
     p=argparse.ArgumentParser();p.add_argument('op',choices=['request','sign','stage']);p.add_argument('--site',type=Path,default=Path('release-site'));p.add_argument('--bundle',type=Path,default=Path('ota-bundle'));p.add_argument('--candidate',type=Path,default=Path('release-output/candidate/candidate.json'));a=p.parse_args()

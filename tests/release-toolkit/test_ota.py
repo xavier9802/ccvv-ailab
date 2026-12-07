@@ -36,7 +36,27 @@ class OtaTests(unittest.TestCase):
         self.assertEqual((result['source'],result['sequence']),(4,5))
         self.assertEqual((self.site/'stable/from-4.json').read_bytes(),(bundle/'signed.json').read_bytes())
         self.assertTrue((self.site/'releases/stable-index.json').exists())
+        self.assertEqual(result['sources'],[4,3])
+        old,_,_=rt.checked(self.site/'stable/from-3.json',self.policy,self.pub,3,4)
+        self.assertEqual(old['sequence'],5)
+        self.assertEqual((self.site/'stable.json').read_bytes(),(bundle/'signed.json').read_bytes())
+        self.assertEqual(len(list((self.site/'releases/stable/5').glob('*.json'))),2)
         self.assertFalse(any('private' in p.name for p in bundle.iterdir()))
+    def test_worker_boundary_blocks_catchup(self):
+        m,_,_=rt.historical(self.site/'stable.json',self.policy,self.pub)
+        m['components']['worker']=self.policy['repositories']['worker'][0]+'@sha256:'+'b'*64
+        raw=self.d/'worker-baseline.json';raw.write_bytes(rt.encode(m))
+        (self.site/'stable.json').unlink()
+        subprocess.run([sys.executable,str(ROOT/'infra/updater/release-sign.py'),str(raw),str(self.key),str(self.site/'stable.json'),'--key-id','fixture'],check=True)
+        self.assertEqual(ota.compatible_sources(self.site,self.policy,self.pub,self.request['version']),[4])
+    def test_missing_signed_route_blocks_publication(self):
+        bundle=self.d/'bundle'
+        with patch.dict(os.environ,self.env):
+            ota.sign_bundle(self.site,bundle,self.candidate,self.request)
+            (bundle/'from-3.json').unlink()
+            with self.assertRaisesRegex(rt.Reject,'OTA_ROUTE_SET_MISMATCH'):
+                ota.stage_bundle(self.site,bundle,self.request)
+        self.assertFalse((self.site/'stable/from-4.json').exists())
     def test_wrong_fingerprint_rejected(self):
         with patch.dict(os.environ,{**self.env,'RELEASE_PUBLIC_KEY_SHA256':'0'*64}):
             with self.assertRaisesRegex(rt.Reject,'TRUSTED_PUBLIC_KEY_FINGERPRINT_MISMATCH'):

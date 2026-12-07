@@ -45,12 +45,37 @@ async function main(){
   const manifest=JSON.parse(payload.toString('utf8'));
   if(manifest.channel!==channel||manifest.fromSequence!==source||!Number.isInteger(manifest.sequence))throw Error('STAGED_MANIFEST_MISMATCH');
   const digest=createHash('sha256').update(payload).digest('hex');
-  const files=[
+  let files=[
     {path:channel+'.json',local:latestPath},
     {path:channel+'/from-'+source+'.json',local:join(site,channel,'from-'+source+'.json')},
     {path:'releases/'+channel+'-index.json',local:join(site,'releases',channel+'-index.json')},
     {path:'releases/'+channel+'/'+manifest.sequence+'/'+digest+'.json',local:join(site,'releases',channel,String(manifest.sequence),digest+'.json')}
   ];
+  if(process.env.RELEASE_OTA_BATCH==='true'){
+    const batch=JSON.parse(await readFile('ota-publish.json','utf8'));
+    if(batch.channel!==channel||batch.source!==source||batch.sequence!==manifest.sequence||batch.base!==expectedBase||
+       !Array.isArray(batch.sources)||batch.sources.length<1||batch.sources.length>16||
+       batch.sources[0]!==source||new Set(batch.sources).size!==batch.sources.length||
+       batch.sources.some(n=>!Number.isInteger(n)||n<0||n>source)||
+       !Array.isArray(batch.paths)||batch.paths.length!==2+2*batch.sources.length||
+       new Set(batch.paths).size!==batch.paths.length)throw Error('OTA_BATCH_INVALID');
+    const expected=new Set([channel+'.json','releases/'+channel+'-index.json']);
+    for(const n of batch.sources){
+      const path=channel+'/from-'+n+'.json';
+      const data=await readFile(join(site,path));
+      const signed=JSON.parse(data.toString('utf8'));
+      const raw=Buffer.from(signed.payload,'base64');
+      const route=JSON.parse(raw.toString('utf8'));
+      if(route.fromSequence!==n||route.sequence!==manifest.sequence||route.channel!==channel||
+         route.version!==manifest.version||signed.keyId!==envelope.keyId||
+         JSON.stringify({...route,fromSequence:source})!==JSON.stringify(manifest))throw Error('OTA_BATCH_ROUTE_INVALID');
+      const archive='releases/'+channel+'/'+manifest.sequence+'/'+createHash('sha256').update(raw).digest('hex')+'.json';
+      if(!data.equals(await readFile(join(site,archive))))throw Error('OTA_BATCH_ARCHIVE_MISMATCH');
+      expected.add(path);expected.add(archive);
+    }
+    if(batch.paths.some(p=>!expected.has(p)))throw Error('OTA_BATCH_PATH_INVALID');
+    files=batch.paths.map(path=>({path,local:join(site,path)}));
+  }
   const token=await appToken();
   const ref=await gh(token,'/repos/'+repository+'/git/ref/heads/main');
   if(ref.object.sha!==expectedBase)throw Error('RELEASE_BASE_MOVED');
@@ -87,7 +112,7 @@ async function main(){
   let merged=false,mergeNote='PR opened; waiting for branch protection or maintainer approval.';
   if(process.env.RELEASE_AUTO_MERGE==='true'){
     try{
-      const result=await gh(token,'/repos/'+repository+'/pulls/'+pr.number+'/merge',{method:'PUT',body:{merge_method:'squash',commit_title:'release: '+channel+' '+manifest.version}});
+      const result=await gh(token,'/repos/'+repository+'/pulls/'+pr.number+'/merge',{method:'PUT',body:{sha:nextCommit.sha,merge_method:'squash',commit_title:'release: '+channel+' '+manifest.version}});
       merged=result?.merged===true;mergeNote=merged?'Release feed PR merged. GitHub Pages publication is now queued.':'Merge not completed; PR remains open.';
     }catch(error){
       if([405,409,422].includes(error.status)){mergeNote='PR opened; automatic merge was blocked by repository branch protection. Manual review/merge is required.';}

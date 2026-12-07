@@ -195,6 +195,7 @@ jobs:
             ota-bundle/release-public.pem
             ota-bundle/policy.json
             ota-bundle/base.txt
+            ota-bundle/from-*.json
           if-no-files-found: error
           retention-days: 7
 
@@ -230,6 +231,7 @@ jobs:
           RELEASE_APP_INSTALLATION_ID: ${{ secrets.RELEASE_APP_INSTALLATION_ID }}
           RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
           RELEASE_AUTO_MERGE: 'true'
+          RELEASE_OTA_BATCH: 'true'
         run: node infra/release-toolkit/publish-release.mjs
       - name: Verify live feed including history index
         run: |
