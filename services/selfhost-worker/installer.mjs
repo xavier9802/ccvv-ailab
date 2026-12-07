@@ -3,6 +3,7 @@ import {randomUUID} from 'node:crypto';
 import {connectPostgres,postgresStore} from '../../apps/platform-web/lib/postgres-store.mjs';
 import {inspectAndExtract,activate,cleanupInstall,runtimeSpecApproved} from './installer-engine.mjs';
 import {provisionDatabase} from './database-provisioner.mjs';
+import {applyDatabaseSchema} from './app-db-migration.mjs';
 import {createStorageSnapshot,restoreStorageSnapshot} from './app-storage-snapshot.mjs';
 import {command,containerName} from './docker.mjs';
 import {assertNative} from './installer-engine.mjs';
@@ -20,7 +21,7 @@ async function tick(){
  const j=await store.transact(s=>{const j=s.installerJob;if(j?.status!=='QUEUED')return {value:null};j.status='RUNNING';j.step='VERIFY';const claimed=structuredClone(j);delete j.configEnvelope;return {value:claimed,audit:audit('installer-claim',j.id)};});if(!j)return false;
  let reserved=false,temp,oldTemp,packagePath,spec,app,createdArchive=false,sideEffects=false,finalized=false,discard=[];
  const progress=step=>{if(['PUBLISH_ARTIFACT','SWITCH_REMOVE_OLD','REMOVE_ROUTE','PROVISION_DATABASE'].includes(step))sideEffects=true;return update(j.id,(_,r)=>{r.step=step;return {value:true}});};
- const ctx={instance,origin,hostRoot,progress,provision:provisionDatabase};
+ const ctx={instance,origin,hostRoot,progress,provision:provisionDatabase,migrate:applyDatabaseSchema};
  try{
   if(['install','attach','upgrade'].includes(j.operation)){
    packagePath=`/installer-incoming/${j.id}.npkg`;const path=await archivePackage(packagePath,j.id);createdArchive=true;
