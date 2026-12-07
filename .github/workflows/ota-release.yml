@@ -16,7 +16,7 @@ env:
 
 jobs:
   preflight:
-    if: github.event.repository.private && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -35,7 +35,7 @@ jobs:
 
   tests:
     needs: preflight
-    if: github.event.repository.private && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -104,7 +104,6 @@ jobs:
         with:
           name: private-test-evidence
           path: release-output/test-evidence/
-          if-no-files-found: error
           if-no-files-found: warn
           retention-days: 14
 
@@ -192,7 +191,7 @@ jobs:
 
   repair-diagnostics:
     needs: [preflight, tests, candidate]
-    if: always() && github.event.repository.private && github.ref == 'refs/heads/main' && (needs.preflight.result != 'success' || needs.tests.result != 'success' || needs.candidate.result != 'success')
+    if: always() && github.ref == 'refs/heads/main' && (needs.preflight.result != 'success' || needs.tests.result != 'success' || needs.candidate.result != 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
