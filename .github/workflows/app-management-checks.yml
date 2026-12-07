@@ -43,3 +43,5 @@ jobs:
 
       - name: Real Next standalone compatibility smoke (no publish)
         run: node tests/runtime-compat/standalone-smoke.mjs
+      - name: Real isolated PostgreSQL migration smoke (no publish)
+        run: node tests/runtime-compat/postgres-smoke.mjs

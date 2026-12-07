@@ -43,3 +43,6 @@ The development SDK includes runtime identity/health, server-only database URL a
 
 ## Signed additive PostgreSQL migration profile
 V3 optionally declares dbSchema.migrations, with contiguous revisions, CREATE TABLE and nullable ADD COLUMN operations only; all identifiers/types are validated, no package-controlled raw SQL. The publisher requires allowDatabase and allowDbSchema. After initial isolated database provisioning, the worker connects as the app login, verifies privileges and cross-database CONNECT isolation, and applies a transaction with a migration digest ledger. Failure leaves the database for reconciliation. This supports initial schema setup and a reusable migration runner, not arbitrary Prisma migration SQL or automatic database upgrade/rollback. Actual PostgreSQL integration remains required.
+
+## Expanded real acceptance gates
+App management CI adds a disposable PostgreSQL 16 container with generated fixture credentials, actual app-role permissions, migration idempotency, rollback of failed DDL and cross-database connection rejection. The standalone test additionally exercises Next Proxy and time-based ISR with the SDK cache handler. These are test gates, not a passing result until CI completes. No production resources or paid services are used by the tests.
