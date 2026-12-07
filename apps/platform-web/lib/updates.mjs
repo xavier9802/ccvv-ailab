@@ -33,5 +33,5 @@ export async function updateHandler(req,store,env=process.env,call=agentCall){
   if(op==='apply'){if(input.confirm!==true||!/^([a-f0-9]{64})$/.test(input.digest))return reply({error:'CONFIRM_REQUIRED'},400);payload.digest=input.digest;}
   if(op==='rollback'&&input.confirm!==true)return reply({error:'CONFIRM_REQUIRED'},400);
   const r=await call(payload,env);return reply(r.data,r.status);
- }catch{return reply({error:'UPDATER_UNAVAILABLE'},503);}
+ }catch(error){return error?.message==='UPDATER_TIMEOUT'?reply({error:'UPDATER_TIMEOUT'},504):reply({error:'UPDATER_UNAVAILABLE'},503);}
 }

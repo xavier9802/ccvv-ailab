@@ -22,6 +22,7 @@ def main():
         repo=f'ghcr.io/{a.owner}/ccvv-ailab-{k}';tag=f'{repo}:candidate-{a.version}-{a.run}';metadata=dest/f'{k}.build.json'
         dockerfile={'core':'Dockerfile.selfhost','worker':'Dockerfile.worker','runtime':'Dockerfile.runtime'}[k]
         args=['docker','buildx','build','--platform','linux/amd64','--provenance=false','--sbom=false','--push','--metadata-file',str(metadata),'--tag',tag,'--label',f'org.opencontainers.image.revision={a.source_commit}','--file',dockerfile]
+        if k=='core':args+=['--build-arg','NP_BUILD_VERSION='+a.version]
         if k=='runtime':args+=['--build-arg','NODE_BASE='+a.runtime_base]
         subprocess.run(args+['.'],check=True);digest=json.loads(metadata.read_text())['containerimage.digest'];ref=repo+'@'+digest
         require(IMAGE.fullmatch(ref) and not ref.endswith('0'*64),'BUILD_DIGEST')
