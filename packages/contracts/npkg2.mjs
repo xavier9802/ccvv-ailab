@@ -5,6 +5,7 @@ import {nativeLayout} from './native-layout.mjs';
 import {configurationSchema} from './app-config.mjs';
 import {storageSchema} from './app-storage.mjs';
 import {databaseSchema} from './app-db-schema.mjs';
+import {pwaProfile} from './app-pwa.mjs';
 import {open,mkdir,stat,lstat,readdir,realpath,rm,symlink} from 'node:fs/promises';
 import {createReadStream,createWriteStream} from 'node:fs';
 import {createGzip,createGunzip} from 'node:zlib';
@@ -28,11 +29,12 @@ export function validateLink(f){
 }
 export function validateIndex(x){
  const m=x?.manifest;
- if(![2,3].includes(x?.format)||!m||typeof m.id!=='string'||typeof m.slug!=='string'||typeof m.version!=='string'||!id.test(m.id)||m.id.length>100||!slug.test(m.slug)||!version.test(m.version)||m.version.length>32||typeof m.name!=='string'||!m.name.trim()||m.name.length>80||typeof m.description!=='string'||m.description.length>500||!['static','native'].includes(m.kind)||m.basePath!==('/apps/'+m.slug)||m.platform!=='0.4.x'||!Array.isArray(x.files)||x.files.length<3||x.files.length>MAX_FILES)bad('INVALID_NPKG_INDEX');
- if(m.kind==='native'&&(Object.keys(m).some(k=>!['id','slug','version','name','description','kind','basePath','platform','runtime','runtimeDigest','arch','memoryMiB','cpu','stateless','database','entrypoint',...(x.format===3?['configuration','storage','dbSchema']:[])].includes(k))||m.runtime!=='ailab-node22-v1'||m.arch!=='linux/amd64'||typeof m.runtimeDigest!=='string'||!hex.test(m.runtimeDigest)||/^0{64}$/.test(m.runtimeDigest)||!Number.isInteger(m.memoryMiB)||m.memoryMiB<128||m.memoryMiB>320||typeof m.cpu!=='number'||!Number.isFinite(m.cpu)||m.cpu<0.1||m.cpu>0.5||!(m.stateless===true&&m.database===undefined||m.stateless===false&&m.database==='postgresql')))bad('RUNTIME_PROFILE_INVALID');
- if(m.kind==='static'&&Object.keys(m).some(k=>!['id','slug','version','name','description','kind','basePath','platform'].includes(k)))bad('STATIC_RUNTIME_INVALID');
+ if(![2,3].includes(x?.format)||!m||typeof m.id!=='string'||typeof m.slug!=='string'||typeof m.version!=='string'||!id.test(m.id)||m.id.length>100||!slug.test(m.slug)||!version.test(m.version)||m.version.length>32||typeof m.name!=='string'||!m.name.trim()||m.name.length>80||typeof m.description!=='string'||m.description.length>500||!['static','native'].includes(m.kind)||m.basePath!==('/apps/'+m.slug)||(x.format===2?m.platform!=='0.4.x':!['0.4.x','0.5.x'].includes(m.platform))||!Array.isArray(x.files)||x.files.length<3||x.files.length>MAX_FILES)bad('INVALID_NPKG_INDEX');
+ if(m.kind==='native'&&(Object.keys(m).some(k=>!['id','slug','version','name','description','kind','basePath','platform','runtime','runtimeDigest','arch','memoryMiB','cpu','stateless','database','entrypoint',...(x.format===3?['configuration','storage','dbSchema','pwa']:[])].includes(k))||m.runtime!=='ailab-node22-v1'||m.arch!=='linux/amd64'||typeof m.runtimeDigest!=='string'||!hex.test(m.runtimeDigest)||/^0{64}$/.test(m.runtimeDigest)||!Number.isInteger(m.memoryMiB)||m.memoryMiB<128||m.memoryMiB>320||typeof m.cpu!=='number'||!Number.isFinite(m.cpu)||m.cpu<0.1||m.cpu>0.5||!(m.stateless===true&&m.database===undefined||m.stateless===false&&m.database==='postgresql')))bad('RUNTIME_PROFILE_INVALID');
+ if(m.kind==='static'&&Object.keys(m).some(k=>!['id','slug','version','name','description','kind','basePath','platform',...(x.format===3?['pwa']:[])].includes(k)))bad('STATIC_RUNTIME_INVALID');
  if(x.format===3){
-  if(m.kind!=='native')bad('NPKG3_PROFILE_INVALID');
+  if(m.kind!=='native'&&m.platform!=='0.5.x')bad('NPKG3_PROFILE_INVALID');
+  if(m.platform==='0.5.x'||m.pwa!==undefined)pwaProfile(m.pwa,m.basePath);
   if(m.configuration!==undefined&&!configurationSchema(m.configuration).length)bad('NPKG3_PROFILE_INVALID');
   if(m.storage!==undefined)storageSchema(m.storage);
   if(m.dbSchema!==undefined){if(m.database!=='postgresql')bad('APP_DB_SCHEMA_INVALID');databaseSchema(m.dbSchema);}
@@ -47,6 +49,7 @@ export function validateIndex(x){
   regular.add(f.path);total+=f.size;if(total>MAX_RAW)bad('NPKG_RAW_LIMIT');
  }
  for(const n of names){let p=n;while(p.includes('/')){p=p.slice(0,p.lastIndexOf('/'));if(names.has(p))bad('NPKG_PATH_COLLISION');}}
+ if(x.format===3&&m.kind==='static'&&(!regular.has('payload/manifest.webmanifest')||!regular.has('payload/sw.js')))bad('APP_PWA_REQUIRED_FILES');
  if(!regular.has('sbom.spdx.json')||![...regular].some(n=>n.startsWith('licenses/'))||!regular.has(m.kind==='native'?'payload/'+nativeLayout(m.entrypoint).entrypoint:'payload/index.html'))bad('NPKG_REQUIRED_FILES');
  return x;
 }
