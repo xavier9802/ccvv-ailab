@@ -76,14 +76,67 @@ def vendor_notices(root,out):
     (out/'vendor-modules.txt').write_bytes(modules)
     return {'sourceCommit':CLI_COMMIT,'vendorTree':VENDOR_TREE,'modulesSha256':sha(modules),'noticeCount':len(result),'notices':result,
             'scope':'pinned upstream vendored notices; not proof all modules were linked or obligations discharged'}
+def verify_packaged_vendor(ref,root):
+    ident=cmd('docker','create','--network','none',ref).decode().strip()
+    dest=root/'packaged-vendor'
+    try:
+        cmd('docker','cp',ident+':/usr/share/doc/ccvv-ailab/dependencies/docker-cli-attribution',str(dest))
+    finally:cmd('docker','rm','-v',ident)
+    report=json.loads((dest/'vendor-evidence.json').read_text())
+    notices=sorted(report['notices'],key=lambda x:x['path'])
+    manifest=sha(json.dumps(notices,sort_keys=True,separators=(',',':')).encode())
+    need(report['sourceCommit']==CLI_COMMIT and report['vendorTree']==VENDOR_TREE and report['noticeCount']==len(notices)==128,'PACKAGED_VENDOR_IDENTITY')
+    need(manifest=='ac256a1197b47713836348752cca8745012fa779afb9aa0e36ebdd65c7dc91a5','PACKAGED_VENDOR_MANIFEST')
+    modules=sha((dest/'vendor-modules.txt').read_bytes())
+    need(modules==report['modulesSha256']=='c7297bf2534160963bfff6747ea07a1072a05fa0c772a9ef410c836ccbceb1c6','PACKAGED_VENDOR_MODULES')
+    bundle=dest/'docker-cli-vendor-notices';paths=set()
+    for item in notices:
+        p=Path(item['path'])
+        need(not p.is_absolute() and '..' not in p.parts and p.parts[0]=='vendor','PACKAGED_VENDOR_PATH')
+        target=bundle/p.relative_to('vendor')
+        need(target.is_file() and not target.is_symlink() and target.resolve().is_relative_to(bundle.resolve()),'PACKAGED_VENDOR_FILE')
+        raw=target.read_bytes()
+        need(len(raw)==item['bytes'] and sha(raw)==item['sha256'] and blob(raw)==item['gitBlob'],'PACKAGED_VENDOR_FILE_HASH')
+        paths.add(target.relative_to(bundle).as_posix())
+    need({p.relative_to(bundle).as_posix() for p in bundle.rglob('*') if p.is_file() or p.is_symlink()}==paths,'PACKAGED_VENDOR_FILESET')
+    return {'sourceCommit':CLI_COMMIT,'vendorTree':VENDOR_TREE,'noticeCount':len(notices),'noticesSha256':manifest,'modulesSha256':modules}
+
+def annotate_spdx(ref,kind,path):
+    # Keep scanner packages/NOASSERTION intact. Bind a separate SPDX annotation
+    # to actual files extracted from the immutable candidate.
+    import gates
+    sbom=json.loads(path.read_bytes())
+    need(gates.verified_container_root(sbom,ref) is not None,'SBOM_IMAGE_ROOT')
+    need(not any(x.get('annotator')==gates.BINARY_ANNOTATOR for x in sbom.get('annotations',[])),'DUPLICATE_BINARY_ANNOTATION')
+    with tempfile.TemporaryDirectory(prefix='ota-final-binary-') as tmp:
+        root=Path(tmp);result=extract(ref,kind,root,final=True)
+        records={}
+        for entry in result['binaries']:
+            key=entry['binary'].rsplit('/',1)[-1];expected=gates.BINARY_IDENTITIES[key]
+            packages=[x for x in sbom['packages'] if x.get('name')==expected['name']]
+            need(len(packages)==1,'SBOM_BINARY_IDENTITY')
+            entry.update({'spdxId':packages[0]['SPDXID'],'upstreamLicense':expected['upstreamLicense'],'upstreamCommit':expected['upstreamCommit']})
+            if key=='docker':entry['vendor']=verify_packaged_vendor(ref,root)
+            records[key]=entry
+    report={'format':1,'image':ref,'scope':'upstream-license-metadata','records':records}
+    sbom.setdefault('annotations',[]).append({'annotationDate':sbom['creationInfo']['created'],'annotationType':'OTHER','annotator':gates.BINARY_ANNOTATOR,'comment':json.dumps(report,sort_keys=True,separators=(',',':'))})
+    need(len(gates.verified_binary_metadata(sbom,ref))==len(records),'BINARY_METADATA_VERIFICATION')
+    path.write_text(json.dumps(sbom,sort_keys=True,separators=(',',':'))+'\n')
+    print('Verified immutable binary upstream metadata:',kind,len(records))
+
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--core');p.add_argument('--worker');p.add_argument('--output',required=True);p.add_argument('--prepare-vendor',action='store_true');a=p.parse_args()
-    out=Path(a.output);out.mkdir(parents=True,exist_ok=False)
+    p=argparse.ArgumentParser();p.add_argument('--core');p.add_argument('--worker');p.add_argument('--output',required=True);p.add_argument('--prepare-vendor',action='store_true');p.add_argument('--annotate-image');p.add_argument('--kind',choices=('core','worker'));a=p.parse_args()
+    out=Path(a.output)
+    if a.annotate_image:
+        need(a.kind and not a.prepare_vendor and a.core is None and a.worker is None,'ANNOTATE_MODE')
+        annotate_spdx(a.annotate_image,a.kind,out);return
+    out.mkdir(parents=True,exist_ok=False)
     if a.prepare_vendor:
         need(a.core is None and a.worker is None,'PREPARE_MODE')
         with tempfile.TemporaryDirectory(prefix='ota-vendor-') as tmp:
             vendor=vendor_notices(Path(tmp),out)
-        need(vendor['noticeCount']==128 and vendor['modulesSha256']=='c7297bf2534160963bfff6747ea07a1072a05fa0c772a9ef410c836ccbceb1c6','VENDOR_REVIEW_BASELINE')
+        manifest=sha(json.dumps(sorted(vendor['notices'],key=lambda x:x['path']),sort_keys=True,separators=(',',':')).encode())
+        need(vendor['noticeCount']==128 and vendor['modulesSha256']=='c7297bf2534160963bfff6747ea07a1072a05fa0c772a9ef410c836ccbceb1c6' and manifest=='ac256a1197b47713836348752cca8745012fa779afb9aa0e36ebdd65c7dc91a5','VENDOR_REVIEW_BASELINE')
         (out/'vendor-evidence.json').write_text(json.dumps(vendor,sort_keys=True,indent=2)+'\n')
         print('Prepared 128 pinned vendor notices for runtime packaging; not release approval.')
         return

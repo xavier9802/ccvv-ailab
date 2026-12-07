@@ -39,6 +39,8 @@ def main():
             image=json.loads(cmd('docker','image','inspect',ref))[0];require(image.get('Os')=='linux' and image.get('Architecture')=='amd64' and ref in image.get('RepoDigests',[]),'IMAGE_PLATFORM_OR_DIGEST')
             (dest/f'{k}.image.json').write_bytes(encode({'ref':ref,'platform':'linux/amd64','manifestType':mt}))
             subprocess.run([a.syft,'scan','docker:'+ref,'-o','spdx-json='+str(dest/f'{k}.spdx.json')],check=True)
+            if k in ('core','worker'):
+                subprocess.run([sys.executable,'infra/release-toolkit/audit-binary-licenses.py','--annotate-image',ref,'--kind',k,'--output',str(dest/f'{k}.spdx.json')],check=True)
             components[k]=ref;names.extend([f'{k}.image.json',f'{k}.spdx.json'])
     finally:
         packaged.unlink(missing_ok=True)
