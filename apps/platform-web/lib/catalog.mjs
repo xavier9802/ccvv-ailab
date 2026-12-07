@@ -3,7 +3,7 @@ import { inflateRawSync, crc32 } from 'node:zlib';
 import {manifest} from '../../../packages/contracts/validate.mjs';
 import {changeRoute,publicEntry} from '../../../packages/contracts/routing.mjs';
 import {queueManaged,ACTIVE} from '../../../packages/contracts/selfhost.mjs';
-export const VERSION='0.4.0-alpha.2';
+export const VERSION='0.5.0';
 export const CORE=new Set(['np_jobs','np_instances','np_locks','np_audit_logs','np_apps','np_releases','np_configs','np_grants','np_users','np_roles','np_migrations','np_catalog_v1','np_catalog_audit_v1','np_routes']);
 const own=(o,k)=>Object.hasOwn(o,k);
 export function fail(code,status=400){throw Object.assign(new Error(code),{status});}
@@ -24,7 +24,7 @@ export function bootstrap(env){return {id:'root',name:env.NP_ADMIN_NAME||'admin'
 export function actor(state,token,env){const session=parseSession(token||'',env.NP_SESSION_SECRET);if(!session)return null;const user=session.id==='root'?bootstrap(env):state.users.find(x=>x.id===session.id);return user&&user.rev===session.rev?{id:user.id,name:user.name,role:user.role}:null;}
 export function publicApps(state){return state.apps.filter(a=>a.visible&&!a.archived&&(!a.managed||a.managed.status==='RUNNING')).map(a=>({id:a.id,name:a.name,description:a.description,category:a.category,url:publicEntry(a),version:a.version}));}
 export function view(state){return {apps:state.apps,jobs:state.jobs??[],users:state.users.map(({password,rev,...u})=>u)};}
-const INSTALLER_ACTIVE=new Set(['UPLOADING','QUEUED','RUNNING','NEEDS_ATTENTION']);
+const INSTALLER_ACTIVE=new Set(['UPLOADING','AWAITING_CONFIG','QUEUED','RUNNING','NEEDS_ATTENTION']);
 export function hardDeletePlan(state,id){
  const a=state.apps.find(x=>x.id===id);if(!a)fail('APP_NOT_FOUND',404);
  const jobs=(state.jobs??[]).filter(j=>j.appId===id);

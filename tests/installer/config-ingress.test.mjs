@@ -1,0 +1,23 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {generateKeyPairSync,webcrypto} from 'node:crypto';
+import {encryptApplicationConfiguration} from '../../apps/platform-web/lib/config-envelope-browser.mjs';
+import {configPublicInfo,decryptApplicationConfiguration} from '../../services/selfhost-worker/config-ingress.mjs';
+import {publicInstallerJob,rememberJob} from '../../apps/platform-web/lib/installer.mjs';
+const id='12345678-1234-1234-1234-123456789012';
+const spec={manifestDigest:'a'.repeat(64),configuration:[{name:'OPENAI_API_KEY',secret:true,required:true}]};
+test('browser encrypted configuration is bound to job, signed digest and ingress key',async()=>{
+ const {privateKey}=generateKeyPairSync('rsa',{modulusLength:3072}),key=configPublicInfo(privateKey);
+ const values={OPENAI_API_KEY:'fixture-only-secret'};
+ const envelope=await encryptApplicationConfiguration(values,id,spec.manifestDigest,key,webcrypto);
+ assert.ok(!JSON.stringify(envelope).includes(values.OPENAI_API_KEY));
+ assert.deepEqual(decryptApplicationConfiguration(envelope,id,spec,privateKey),values);
+ assert.throws(()=>decryptApplicationConfiguration(envelope,id,{...spec,manifestDigest:'b'.repeat(64)},privateKey),/BINDING_MISMATCH/);
+ assert.throws(()=>decryptApplicationConfiguration(envelope,'22345678-1234-1234-1234-123456789012',spec,privateKey),/DECRYPT_FAILED/);
+ const corrupt=Buffer.from(envelope.ciphertext,'base64');corrupt[0]^=1;
+ assert.throws(()=>decryptApplicationConfiguration({...envelope,ciphertext:corrupt.toString('base64')},id,spec,privateKey),/DECRYPT_FAILED/);
+ const job={id,configEnvelope:envelope,status:'QUEUED'};
+ assert.equal(publicInstallerJob(job).configEnvelope,undefined);
+ const state={installerJob:job,installerHistory:[job]};rememberJob(state);
+ assert.ok(state.installerHistory.every(j=>j.configEnvelope===undefined));
+});

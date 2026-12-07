@@ -91,11 +91,14 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          git archive --format=zip --prefix=ccvv-ailab-ota-free-control-alpha5/ HEAD -o dist/ccvv-ailab-ota-free-control-alpha5-source.zip
-          sha256sum dist/ccvv-ailab-ota-free-control-alpha5-source.zip > dist/ccvv-ailab-ota-free-control-alpha5-source.zip.sha256
+          version=$(node -p 'require("./package.json").version')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]
+          name="ccvv-ailab-${version}-source"
+          git archive --format=zip --prefix="${name}/" HEAD -o "dist/${name}.zip"
+          sha256sum "dist/${name}.zip" > "dist/${name}.zip.sha256"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: ccvv-ailab-ota-free-control-alpha5-source
+          name: ccvv-ailab-source-candidate
           path: dist/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7

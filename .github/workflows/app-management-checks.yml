@@ -2,13 +2,20 @@ name: App management checks
 on:
   pull_request:
     paths:
-      - 'apps/platform-web/app/console.tsx'
+      - 'apps/platform-web/app/**'
+      - 'scripts/build-native.mjs'
+      - 'scripts/provision-app-storage.mjs'
+      - 'sdk/native/**'
+      - 'Dockerfile.runtime'
       - 'apps/platform-web/lib/**'
       - 'packages/contracts/**'
       - 'tests/unit/product.test.mjs'
       - 'tests/unit/routing.test.mjs'
       - 'tests/selfhost/**'
       - 'tests/installer/**'
+      - 'tests/runtime-compat/**'
+      - 'scripts/stage-native.mjs'
+      - 'services/selfhost-worker/**'
       - 'package.json'
       - 'pnpm-lock.yaml'
       - '.github/workflows/app-management-checks.yml'
@@ -37,3 +44,8 @@ jobs:
         run: pnpm test:selfhost
       - name: Installer regression tests
         run: pnpm test:installer
+
+      - name: Real Next standalone compatibility smoke (no publish)
+        run: node tests/runtime-compat/standalone-smoke.mjs
+      - name: Real isolated PostgreSQL migration smoke (no publish)
+        run: sudo -n "$(command -v node)" tests/runtime-compat/postgres-smoke.mjs

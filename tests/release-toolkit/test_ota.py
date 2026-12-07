@@ -79,4 +79,21 @@ class OtaTests(unittest.TestCase):
         self.request['waivers']['pwa']='EXAMPLE ONLY: replace before publishing';req.write_bytes(rt.encode(self.request))
         with self.assertRaisesRegex(rt.Reject,'OTA_EXPLICIT_WAIVERS_REQUIRED'):ota.request(req,pkg)
 
+    def test_final_release_requires_bound_review_and_disallows_waivers(self):
+        r=dict(self.request,version='0.5.0',stage='stable',waivers={},catchupCompatibility=None)
+        self.assertEqual(ota.validate_request(r,'0.5.0'),r)
+        with self.assertRaisesRegex(rt.Reject,'OTA_FINAL_NO_WAIVERS_OR_CATCHUP'):ota.validate_request(dict(r,waivers={'pwa':'fixture'}),'0.5.0')
+        candidate=rt.load(self.candidate);candidate['version']='0.5.0';self.candidate.write_bytes(rt.encode(candidate));candidate_sha=rt.sha(self.candidate.read_bytes())
+        now=int(time.time());review={'format':1,'sourceCommit':candidate['sourceCommit'],'candidateSha256':candidate_sha,'reviewer':'fixture','reviewedAt':now-1,'expiresAt':now+600,'checks':{k:{'status':'PASS','evidenceSha256':'d'*64} for k in ota.FINAL_GATES}}
+        with patch.dict(os.environ,self.env):
+            with self.assertRaisesRegex(rt.Reject,'OTA_FINAL_REVIEW_REQUIRED'):ota.sign_bundle(self.site,self.d/'unreviewed',self.candidate,r)
+            with self.assertRaisesRegex(rt.Reject,'OTA_FINAL_REVIEW_BINDING'):ota.sign_bundle(self.site,self.d/'mismatched',self.candidate,r,dict(review,candidateSha256='e'*64))
+            bundle=self.d/'final';ota.sign_bundle(self.site,bundle,self.candidate,r,review)
+            self.assertEqual(rt.load(bundle/'approval.json')['releaseStage'],'stable')
+            self.assertTrue(all(v=='PASS' for v in rt.load(bundle/'approval.json')['checks'].values()))
+            self.assertEqual(rt.load(bundle/'report.json')['finalReview'],review)
+            self.assertEqual(ota.stage_bundle(self.site,bundle,r)['sources'],[4])
+        self.assertEqual(ota.verified_history(self.site,self.policy,self.pub,'0.5.1-alpha.1'),5)
+        with self.assertRaisesRegex(rt.Reject,'OTA_VERSION_NOT_ADVANCING'):ota.verified_history(self.site,self.policy,self.pub,'0.5.0-alpha.99')
+
 if __name__=='__main__':unittest.main()

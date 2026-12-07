@@ -75,6 +75,8 @@ jobs:
             pnpm license:check
             pnpm test:release
             pnpm test:release-system
+            node tests/runtime-compat/standalone-smoke.mjs
+            sudo -n "$(command -v node)" tests/runtime-compat/postgres-smoke.mjs
             pnpm audit --prod --audit-level high
           ) 2>&1 | tee release-output/test-evidence/ci-tests.log
           cp compliance/output/{license-report.json,sbom.spdx.json,THIRD_PARTY_NOTICES.txt} release-output/test-evidence/
@@ -146,6 +148,15 @@ jobs:
             --syft "$SYFT_CMD" \
             --evidence release-output/test-evidence \
             --output release-output/candidate "${args[@]}"
+      - name: Record candidate identity for review (private job only)
+        run: |
+          python3 - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          raw=Path('release-output/candidate/candidate.json').read_bytes()
+          candidate=json.loads(raw)
+          print(json.dumps({'version':candidate['version'],'sourceCommit':candidate['sourceCommit'],'run':candidate['run'],'components':candidate['components'],'candidateSha256':hashlib.sha256(raw).hexdigest()},sort_keys=True))
+          PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: private-release-candidate

@@ -1,7 +1,7 @@
 import sys,unittest,tempfile,subprocess,time,base64,json,copy
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'infra/updater'))
-from agent import verify,Reject,Engine,dump,Host,parse
+from agent import verify,Reject,Engine,dump,Host,parse,guard_legacy_rollback
 REF='registry.example.com/ailab/core@sha256:'+'a'*64
 OLD='registry.example.com/ailab/core@sha256:'+'b'*64
 class FakeHost:
@@ -80,6 +80,17 @@ class Test(unittest.TestCase):
   c={'apps':[{'installer':{'kind':'native','image':OLD},'previousRelease':{'spec':{'kind':'native','image':OLD}}}]};v=h.runtime_plan(REF,c)
   self.assertEqual(v['runtimes']['ailab-node22-v1'],REF);self.assertEqual(v['runtimeHistory']['ailab-node22-v1'],[OLD])
   c['apps'][0]['installer']['image']='unknown';self.assertRaisesRegex(Reject,'APP_RUNTIME_NOT_APPROVED',h.runtime_plan,REF,c)
+ def test_native_v5_rollback_guard(self):
+  for spec in [{'packageFormat':3},{'pwa':{'manifest':'/apps/x/manifest.webmanifest'}},{'entrypoint':'apps/web/server.js'},{'storage':{'quotaMiB':128}}]:
+   c={'apps':[{'installer':spec}]}
+   self.assertRaisesRegex(Reject,'NATIVE_V5_ROLLBACK_REQUIRES_OPERATOR',guard_legacy_rollback,c,'0.4.0-alpha.5')
+   self.assertIsNone(guard_legacy_rollback(c,'0.5.0'))
+   self.assertRaisesRegex(Reject,'NATIVE_V5_ROLLBACK_REQUIRES_OPERATOR',guard_legacy_rollback,{'apps':[{'previousRelease':{'spec':spec}}]},'0.4.0-alpha.5')
+  self.assertIsNone(guard_legacy_rollback({'apps':[{'installer':{'kind':'native'}}]},'0.4.0-alpha.5'))
+ def test_pending_configuration_blocks_platform_ota(self):
+  h=Host({'project':str(self.root)})
+  h.catalog=lambda:{'installerJob':{'status':'AWAITING_CONFIG'}}
+  self.assertRaisesRegex(Reject,'APP_TASK_ACTIVE',h.idle)
  def test_duplicate_json(self):
   with self.assertRaisesRegex(Reject,'DUPLICATE_JSON_KEY'):parse(b'{"x":1,"x":2}')
  def engine(self,host):

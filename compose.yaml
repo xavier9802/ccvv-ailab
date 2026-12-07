@@ -146,6 +146,7 @@ services:
       NP_INSTALLER_ENABLED: ${NP_INSTALLER_ENABLED:-false}
       NP_MANAGED_ENABLED: ${NP_MANAGED_ENABLED:-false}
       NP_INSTALLER_HOST_ROOT: ${NP_INSTALLER_HOST_ROOT:-/opt/next-platform/runtime/installer}
+      NP_APP_CONFIG_UI_ENABLED: ${NP_APP_CONFIG_UI_ENABLED:-false}
       NODE_OPTIONS: --max-old-space-size=80
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
