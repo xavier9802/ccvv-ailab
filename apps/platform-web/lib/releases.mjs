@@ -40,47 +40,23 @@ async function workflowRuns(token,workflow,kind,fetcher){
 export async function releaseHandler(req,store,env=process.env,fetcher=fetch){
   try{
     const auth=await authorize(req,store,env);if(auth.response)return auth.response;
-    if(req.method==='GET'){
-      const appReady=appConfigured(env),publicKeyReady=keyConfigured(env);
-      if(!appReady||!publicKeyReady)return reply({configured:false,appConfigured:appReady,publicKeyConfigured:publicKeyReady,keyId:env.NP_RELEASE_KEY_ID||null,runs:[]});
-      await readTrustedPublicKey(env);
-      const token=await createInstallationToken(APP_REPO,{actions:'read',contents:'read'},env,fetcher);
-      const runs=await workflowRuns(token,OTA_WORKFLOW,'ota',fetcher).catch(()=>[]);
-      return reply({configured:true,appConfigured:true,publicKeyConfigured:true,keyId:env.NP_RELEASE_KEY_ID,
-        releaseMode:'AUTO',deploymentMode:'ADMIN_CLICK',repairMode:'GPT_ASSISTED',
-        buildWorkflowUrl:'https://github.com/'+APP_REPO+'/actions/workflows/'+OTA_WORKFLOW,
-        publishWorkflowUrl:'https://github.com/xavier9802/ccvv-ailab-ota-control/actions/workflows/control-release.yml',runs});
-    }
-    if(req.method!=='GET')return reply({error:'METHOD'},405);
-    return reply({error:'AUTOMATIC_RELEASE_ONLY'},410);
-    if(!appConfigured(env)||!keyConfigured(env))return reply({error:'RELEASE_CONTROL_NOT_CONFIGURED'},503);
-    const originError=checkOrigin(req,env);if(originError)return originError;
-    if(!req.headers.get('content-type')?.startsWith('application/json'))return reply({error:'CONTENT_TYPE'},415);
-    const length=Number(req.headers.get('content-length')||0);if(length>12000)return reply({error:'BODY_TOO_LARGE'},413);
-    let input;try{input=await req.json();}catch{return reply({error:'INVALID_JSON'},400);}
-    const version=input?.version,channel=input?.channel,releaseStage=input?.releaseStage,source=Number(input?.sourceSequence),notes=input?.notes;
-    if(!validVersion(version))return reply({error:'VERSION_INVALID'},400);
-    if(!['nightly','beta','stable'].includes(channel))return reply({error:'CHANNEL_INVALID'},400);
-    if(!['alpha','beta','stable'].includes(releaseStage))return reply({error:'RELEASE_STAGE_INVALID'},400);
-    if(!Number.isInteger(source)||source<0||source>2147483647)return reply({error:'SOURCE_SEQUENCE_INVALID'},400);
-    if(typeof notes!=='string'||notes.trim().length<8||notes.length>8000)return reply({error:'RELEASE_NOTES_INVALID'},400);
-    if(input.rollbackCompatible!==true)return reply({error:'ROLLBACK_ATTESTATION_REQUIRED'},400);
-    if(typeof input.worker!=='boolean')return reply({error:'WORKER_SELECTION_REQUIRED'},400);
+    if(req.method!=='GET')return reply({error:'AUTOMATIC_RELEASE_ONLY'},410);
+    const appReady=appConfigured(env),publicKeyReady=keyConfigured(env);
+    if(!appReady||!publicKeyReady)return reply({configured:false,appConfigured:appReady,publicKeyConfigured:publicKeyReady,keyId:env.NP_RELEASE_KEY_ID||null,runs:[],releaseMode:'AUTO',deploymentMode:'ADMIN_CLICK',repairMode:'GPT_ASSISTED'});
     await readTrustedPublicKey(env);
-    const token=await createInstallationToken(APP_REPO,{actions:'write',contents:'read'},env,fetcher);
-    await githubApi(token,'/repos/'+APP_REPO+'/actions/workflows/'+BUILD_WORKFLOW+'/dispatches',{
-      method:'POST',body:{ref:'main',inputs:{version,channel,release_stage:releaseStage,source_sequence:String(source),
-        worker:String(input.worker),notes:notes.trim(),rollback_compatible:'true'}}
-    },fetcher);
-    return reply({ok:true,dispatched:true,workflowUrl:'https://github.com/'+APP_REPO+'/actions/workflows/'+BUILD_WORKFLOW});
+    const token=await createInstallationToken(APP_REPO,{actions:'read',contents:'read'},env,fetcher);
+    const runs=await workflowRuns(token,OTA_WORKFLOW,'ota',fetcher).catch(()=>[]);
+    return reply({configured:true,appConfigured:true,publicKeyConfigured:true,keyId:env.NP_RELEASE_KEY_ID,
+      releaseMode:'AUTO',deploymentMode:'ADMIN_CLICK',repairMode:'GPT_ASSISTED',
+      buildWorkflowUrl:'https://github.com/'+APP_REPO+'/actions/workflows/'+OTA_WORKFLOW,
+      publishWorkflowUrl:'https://github.com/xavier9802/ccvv-ailab-ota-control/actions/workflows/control-release.yml',runs});
   }catch(error){
     const code=error.message==='GITHUB_APP_AUTH_FAILED'?'GITHUB_APP_AUTH_FAILED':
       error.message==='GITHUB_API_404'?'RELEASE_WORKFLOW_NOT_FOUND':
-      error.message==='RELEASE_PUBLIC_KEY_NOT_CONFIGURED'?'RELEASE_PUBLIC_KEY_NOT_CONFIGURED':'RELEASE_DISPATCH_FAILED';
+      error.message==='RELEASE_PUBLIC_KEY_NOT_CONFIGURED'?'RELEASE_PUBLIC_KEY_NOT_CONFIGURED':'RELEASE_CONTROL_UNAVAILABLE';
     return reply({error:code},error.status===403?403:503);
   }
 }
-
 export async function publishSignedReleaseHandler(req,store,env=process.env,fetcher=fetch){
   try{
     const auth=await authorize(req,store,env);if(auth.response)return auth.response;
