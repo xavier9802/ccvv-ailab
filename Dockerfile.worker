@@ -15,7 +15,7 @@ WORKDIR /repo
 ENV NODE_ENV=production NODE_OPTIONS=--max-old-space-size=80
 COPY --from=dockercli /usr/local/bin/docker /usr/local/bin/docker
 RUN test "$(node --version)" = v22.23.5 && echo '2f822d544601dfff107f57d945b649d15c5bf6302595735a6bd9cdc7ee9669bd  /usr/local/bin/node' | sha256sum -c -
-RUN echo '6820392e4066adec6915f5e70bba0d287242dd13cae80f401d9a9eaa6361f3c9  /usr/local/bin/docker' | sha256sum -c - && docker --version
+RUN echo '6820392e4066adec6915f5e70bba0d287242dd13cae80f401d9a9eaa6361f3c9  /usr/local/bin/docker' | sha256sum -c - && docker --version | grep -Fx 'Docker version 28.5.2, build ecc6942'
 COPY --from=deps /repo /repo
 COPY services/selfhost-worker services/selfhost-worker
 COPY apps/platform-web/lib apps/platform-web/lib
