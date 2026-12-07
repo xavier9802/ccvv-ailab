@@ -31,3 +31,34 @@ jobs:
           name: license-evidence
           path: compliance/output/
           retention-days: 14
+
+  exact-candidate-binary-evidence:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/ota-binary-license-evidence'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Inspect existing immutable images and pinned upstream notices
+        run: |
+          python3 -m py_compile infra/release-toolkit/audit-binary-licenses.py
+          python3 infra/release-toolkit/audit-binary-licenses.py \
+            --core ghcr.io/xavier9802/ccvv-ailab-core@sha256:913a3ddc0860d5509a478b27f1e02b0581112aaed73c62833a91857b33ad577e \
+            --worker ghcr.io/xavier9802/ccvv-ailab-worker@sha256:bb4e0d1a1c16ff1337cd36652d6d8c9b4957f8389280234617fe62ab1017106f \
+            --output release-output/binary-evidence
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: private-binary-license-evidence
+          path: release-output/binary-evidence/
+          if-no-files-found: warn
+          retention-days: 14
