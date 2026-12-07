@@ -28,7 +28,7 @@ try{
  const {privateKey,publicKey}=generateKeyPairSync('ed25519');
  const manifest={id:'com.xavier.notes',slug:'notes',version:'1.3.0',name:'Runtime compatibility fixture',description:'Not a production release',kind:'native',basePath:'/apps/notes',platform:'0.4.x',runtime:'ailab-node22-v1',runtimeDigest:'a'.repeat(64),arch:'linux/amd64',memoryMiB:320,cpu:.5,stateless:true,entrypoint:'apps/notes/server.js'};
  const pkg=join(work,'fixture.npkg');
- await buildPackage({root:stage,manifest,keyId:'fixture',privateKey:privateKey.export({type:'pkcs8',format:'pem'}),out:pkg});
+ await buildPackage({format:3,root:stage,manifest,keyId:'fixture',privateKey:privateKey.export({type:'pkcs8',format:'pem'}),out:pkg});
  const info=await inspectPackage(pkg,{keys:[{id:'fixture',publicKey:publicKey.export({type:'spki',format:'pem'}),appIds:[manifest.id]}]});
  const extracted=join(work,'extracted');await extractPackage(pkg,info,extracted);
  const listener=createServer();await new Promise((r,j)=>{listener.once('error',j);listener.listen(0,'127.0.0.1',r);});const port=listener.address().port;await new Promise(r=>listener.close(r));

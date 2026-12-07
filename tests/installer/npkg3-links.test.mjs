@@ -1,0 +1,26 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,mkdir,writeFile,readFile,rm,symlink,realpath,lstat} from 'node:fs/promises';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {generateKeyPairSync} from 'node:crypto';
+import {buildPackage,inspectPackage,extractPackage,validateIndex} from '../../packages/contracts/npkg2.mjs';
+test('NPKG3 preserves traced dependency links; rejects escape and signed path collisions',async t=>{
+ const d=await mkdtemp(join(tmpdir(),'npkg3-links-'));t.after(()=>rm(d,{recursive:true,force:true}));
+ const root=join(d,'stage'),payload=join(root,'payload');
+ for(const p of ['payload/node_modules/.pnpm/lib@1/node_modules/lib','payload/apps/web/node_modules','licenses'])await mkdir(join(root,p),{recursive:true});
+ await writeFile(join(payload,'apps/web/server.js'),'// fixture');await writeFile(join(payload,'node_modules/.pnpm/lib@1/node_modules/lib/index.js'),'fixture');
+ await writeFile(join(root,'licenses/NOTICE'),'fixture');await writeFile(join(root,'sbom.spdx.json'),'{}');
+ await symlink('../../../node_modules/.pnpm/lib@1/node_modules/lib',join(payload,'apps/web/node_modules/lib'));
+ const {privateKey,publicKey}=generateKeyPairSync('ed25519');
+ const manifest={id:'com.test.app',slug:'app',version:'1.0.0',name:'Fixture',description:'test',kind:'native',basePath:'/apps/app',platform:'0.4.x',runtime:'ailab-node22-v1',runtimeDigest:'a'.repeat(64),arch:'linux/amd64',memoryMiB:256,cpu:.3,stateless:true,entrypoint:'apps/web/server.js'};
+ const pkg=join(d,'app.npkg'),keyId='fixture';
+ const idx=await buildPackage({format:3,root,manifest,keyId,privateKey:privateKey.export({type:'pkcs8',format:'pem'}),out:pkg});
+ const link=idx.files.find(f=>f.target);assert.equal(link.path,'payload/apps/web/node_modules/lib');
+ const policy={keys:[{id:keyId,appIds:[manifest.id],publicKey:publicKey.export({type:'spki',format:'pem'})}]};
+ const info=await inspectPackage(pkg,policy),dest=join(d,'out');await extractPackage(pkg,info,dest);
+ const extracted=join(dest,link.path);assert.equal((await lstat(extracted)).isSymbolicLink(),true);assert.equal(await readFile(join(extracted,'index.js'),'utf8'),'fixture');assert.equal(await realpath(extracted),join(dest,'payload/node_modules/.pnpm/lib@1/node_modules/lib'));
+ assert.throws(()=>validateIndex({...idx,files:idx.files.map(f=>f===link?{...f,target:'../../../../../../etc'}:f)}),/LINK_ESCAPE/);
+ assert.throws(()=>validateIndex({...idx,files:[...idx.files,{path:link.path+'/malicious',size:0,sha256:'a'.repeat(64)}]}),/PATH_COLLISION/);
+ await symlink('/etc/passwd',join(payload,'escape'));await assert.rejects(buildPackage({format:3,root,manifest,keyId,privateKey:privateKey.export({type:'pkcs8',format:'pem'}),out:join(d,'bad.npkg')}),/SYMLINK_ESCAPE/);
+});
