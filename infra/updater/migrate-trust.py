@@ -82,10 +82,17 @@ def lock():
 def assert_config_files():
     for p in files().values():
         require(not p.is_symlink() and p.is_file(),'MIGRATION_UNSAFE_FILE')
-        owned_dir(p.parent)
+        if p==ROOT/'runtime/release-app/release-public.pem':
+            # V2 installer intentionally created release-app as uid 1000, gid 1000.
+            # Core is stopped; constrain this expected legacy directory during migration.
+            owned_dir(p.parent.parent)
+            st=p.parent.lstat()
+            require(stat.S_ISDIR(st.st_mode) and st.st_uid in (0,1000) and st.st_gid==1000 and not st.st_mode&0o022,'MIGRATION_UNSAFE_CORE_KEY_DIRECTORY')
+        else:owned_dir(p.parent)
         require(not p.stat().st_mode&0o022,'MIGRATION_WRITABLE_CONFIG')
 def guard():
     DROPIN.parent.mkdir(mode=0o755,exist_ok=True)
+    owned_dir(DROPIN.parent)
     require(not DROPIN.exists() and not MARKER.exists(),'MIGRATION_GUARD_ALREADY_EXISTS')
     atomic(MARKER,b'trust migration in progress; do not start updater or Core\n')
     atomic(DROPIN,b'[Unit]\nConditionPathExists=!/var/lib/ailab-updater/trust-migration-in-progress\n',0o644)
@@ -103,7 +110,8 @@ def restore(backup):
     require(regular(HOME/'state.json')==snapshots['state.json'],'MIGRATION_STATE_CHANGED_NO_RESTORE')
     for name,p in files().items():
         if name=='state.json':continue
-        if name=='core-public.pem':write_public_core(p,snapshots[name])
+        if name=='core-public.pem':
+            os.chown(p.parent,0,1000);os.chmod(p.parent,0o750);write_public_core(p,snapshots[name])
         else:atomic(p,snapshots[name])
 def apply(a,r,raw,new):
     require(a.confirm=='ROTATE-CCVV-RELEASE-KEY-2','EXPLICIT_CONFIRMATION_REQUIRED')
@@ -125,6 +133,8 @@ def apply(a,r,raw,new):
         atomic(backup/'trust.json',raw);atomic(backup/'new-public.pem',new)
         guard()
         try:
+            # Make the mounted public-key directory root-controlled while preserving Core group access.
+            os.chown(paths['core-public.pem'].parent,0,1000);os.chmod(paths['core-public.pem'].parent,0o750)
             atomic(paths['agent-public.pem'],new)
             write_public_core(paths['core-public.pem'],new)
             atomic(paths['project.env'],updated_env)

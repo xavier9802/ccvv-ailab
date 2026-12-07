@@ -19,7 +19,10 @@ def snapshot(site,old_pub,new_pub):
     policy=ota.make_policy('stable',OLD_ID)
     highest,current,_,_=ota.read_history(site,policy,old_pub)
     require(highest==4 and current['version']=='0.4.0-alpha.3','PRODUCTION_BASELINE_CHANGED')
-    paths=list((site/'releases/stable').glob('*/*.json'))+list((site/'stable').glob('from-*.json'))+[site/'stable.json']
+    archives=list((site/'releases/stable').glob('*/*.json'))
+    pointers=list((site/'stable').glob('from-*.json'))+[site/'stable.json']
+    paths=archives+pointers
+    require(archives and {trust.sha(p.read_bytes()) for p in pointers}<={trust.sha(p.read_bytes()) for p in archives},'HISTORY_POINTER_NOT_ARCHIVED')
     hashes=set()
     for path in paths:
         rt.historical(path,policy,old_pub);hashes.add(trust.sha(path.read_bytes()))
@@ -64,8 +67,9 @@ def configure(a):
     ref=json.loads(gh(['api','repos/'+REPO+'/git/trees/main?recursive=1'],capture_output=True,text=True).stdout)
     require(not ref.get('truncated') and not any(v.get('path')=='release/ota-request.json' for v in ref.get('tree',[])),'LIVE_OTA_REQUEST_EXISTS')
     for workflow in ('ota-release.yml','release-v2.yml','publish-signed-release.yml','ota-readiness.yml'):
-        runs=json.loads(gh(['api','repos/'+REPO+'/actions/workflows/'+workflow+'/runs?per_page=30'],capture_output=True,text=True).stdout)
-        require(all(x.get('status')=='completed' for x in runs.get('workflow_runs',[])),'RELEASE_WORKFLOW_ACTIVE')
+        for status in ('queued','in_progress','waiting','requested','pending'):
+            runs=json.loads(gh(['api','repos/'+REPO+'/actions/workflows/'+workflow+'/runs?status='+status+'&per_page=1'],capture_output=True,text=True).stdout)
+            require(runs.get('total_count')==0,'RELEASE_WORKFLOW_ACTIVE')
     with private.open('rb') as stream:
         gh(['secret','set','OTA_ED25519_PRIVATE_KEY','--env','ota-signing','--repo',REPO],stdin=stream,stdout=subprocess.DEVNULL)
     # Public registry first; inconsistent intermediate settings fail closed.

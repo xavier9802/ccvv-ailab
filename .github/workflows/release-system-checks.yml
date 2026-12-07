@@ -27,6 +27,8 @@ on:
       - 'compose.yaml'
       - 'scripts/install-release-system.sh'
       - 'docs/RELEASE-SYSTEM-V2.md'
+      - 'docs/OTA-ENGINE-V3.md'
+      - 'docs/OTA-TRUST-MIGRATION.md'
       - 'tests/release-system/**'
       - 'tests/release-toolkit/**'
       - 'package.json'
@@ -61,6 +63,7 @@ jobs:
         run: |
           ruby -e 'require "yaml"; ARGV.each { |f| YAML.load_file(f, aliases: true) }' .github/workflows/release-v2.yml .github/workflows/ota-release.yml .github/workflows/ota-readiness.yml .github/workflows/release-system-checks.yml
           bash -n scripts/install-release-system.sh
+          python3 -m py_compile infra/release-toolkit/trust.py infra/release-toolkit/trust-bootstrap.py infra/updater/migrate-trust.py
       - name: TypeScript and production build
         run: pnpm typecheck && pnpm build
       - name: Unit, worker and schema regression tests
@@ -82,11 +85,11 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          git archive --format=zip --prefix=ccvv-ailab-release-system-v2/ HEAD -o dist/ccvv-ailab-release-system-v2-source.zip
-          sha256sum dist/ccvv-ailab-release-system-v2-source.zip > dist/ccvv-ailab-release-system-v2-source.zip.sha256
+          git archive --format=zip --prefix=ccvv-ailab-ota-trust-migration-alpha5/ HEAD -o dist/ccvv-ailab-ota-trust-migration-alpha5-source.zip
+          sha256sum dist/ccvv-ailab-ota-trust-migration-alpha5-source.zip > dist/ccvv-ailab-ota-trust-migration-alpha5-source.zip.sha256
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: ccvv-ailab-release-system-v2-source
+          name: ccvv-ailab-ota-trust-migration-alpha5-source
           path: dist/
           if-no-files-found: error
           retention-days: 30
