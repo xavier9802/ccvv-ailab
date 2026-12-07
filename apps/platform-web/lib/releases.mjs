@@ -45,11 +45,12 @@ export async function releaseHandler(req,store,env=process.env,fetcher=fetch){
       if(!appReady||!publicKeyReady)return reply({configured:false,appConfigured:appReady,publicKeyConfigured:publicKeyReady,keyId:env.NP_RELEASE_KEY_ID||null,runs:[]});
       await readTrustedPublicKey(env);
       const token=await createInstallationToken(APP_REPO,{actions:'read',contents:'read'},env,fetcher);
-      const [build,publish]=await Promise.all([
+      const [build,publish,ota]=await Promise.all([
         workflowRuns(token,BUILD_WORKFLOW,'build',fetcher),
-        workflowRuns(token,PUBLISH_WORKFLOW,'publish',fetcher)
+        workflowRuns(token,PUBLISH_WORKFLOW,'publish',fetcher),
+        workflowRuns(token,'ota-release.yml','ota',fetcher).catch(()=>[])
       ]);
-      const runs=[...build,...publish].sort((a,b)=>Date.parse(b.createdAt)-Date.parse(a.createdAt)).slice(0,10);
+      const runs=[...build,...publish,...ota].sort((a,b)=>Date.parse(b.createdAt)-Date.parse(a.createdAt)).slice(0,10);
       return reply({configured:true,appConfigured:true,publicKeyConfigured:true,keyId:env.NP_RELEASE_KEY_ID,
         buildWorkflowUrl:'https://github.com/'+APP_REPO+'/actions/workflows/'+BUILD_WORKFLOW,
         publishWorkflowUrl:'https://github.com/'+APP_REPO+'/actions/workflows/'+PUBLISH_WORKFLOW,runs});

@@ -16,7 +16,7 @@ def request(path=REQUEST, package=Path('package.json')):
     rt.require(r['channel'] in rt.CHANNELS and r['stage']=='alpha','OTA_ALPHA_ONLY')
     rt.require(type(r['worker']) is bool and r['rollbackCompatible'] is True,'OTA_COMPATIBILITY_ATTESTATION_REQUIRED')
     rt.require(isinstance(r['notes'],str) and 8<=len(r['notes'].strip())<=8000,'OTA_NOTES')
-    rt.require(isinstance(r['waivers'],dict) and set(r['waivers'])==MANUAL_GATES and all(isinstance(v,str) and 20<=len(v.strip())<=1000 for v in r['waivers'].values()),'OTA_EXPLICIT_WAIVERS_REQUIRED')
+    rt.require(isinstance(r['waivers'],dict) and set(r['waivers'])==MANUAL_GATES and all(isinstance(v,str) and 20<=len(v.strip())<=1000 and not v.startswith('EXAMPLE ONLY') for v in r['waivers'].values()),'OTA_EXPLICIT_WAIVERS_REQUIRED')
     return r
 
 def make_policy(channel,key_id):
@@ -40,6 +40,12 @@ def verified_history(root,policy,pub,version):
     current,_,_=rt.historical(latest,policy,pub)
     rt.require(current['sequence']==maximum,'OTA_LATEST_NOT_HIGHEST')
     rt.require(version not in seen,'OTA_VERSION_ALREADY_EXISTS')
+    # Limit the automatic path to monotonically advancing alpha versions.
+    def alpha_version(v):
+        match=re.fullmatch(r'(\d+)\.(\d+)\.(\d+)-alpha\.(\d+)',v)
+        rt.require(match is not None,'OTA_ALPHA_VERSION_REQUIRED')
+        return tuple(map(int,match.groups()))
+    rt.require(alpha_version(version)>alpha_version(current['version']),'OTA_VERSION_NOT_ADVANCING')
     rt.require(maximum<2**31-1,'OTA_SEQUENCE_EXHAUSTED')
     return maximum
 
