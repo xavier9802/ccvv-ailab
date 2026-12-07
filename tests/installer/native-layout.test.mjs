@@ -7,7 +7,7 @@ import {generateKeyPairSync} from 'node:crypto';
 import {nativeLayout} from '../../packages/contracts/native-layout.mjs';
 import {stageNative} from '../../scripts/stage-native.mjs';
 import {buildPackage,inspectPackage,extractPackage} from '../../packages/contracts/npkg2.mjs';
-import {specFrom,nativeArgs} from '../../services/selfhost-worker/installer-engine.mjs';
+import {specFrom,nativeArgs,prepareNativeCache,requireNativeV5Policy} from '../../services/selfhost-worker/installer-engine.mjs';
 test('legacy and bounded nested layout',()=>{
   assert.deepEqual(nativeLayout(),{entrypoint:'server.js',root:'',cache:'.next/cache'});
   assert.deepEqual(nativeLayout('apps/web/server.js'),{entrypoint:'apps/web/server.js',root:'apps/web',cache:'apps/web/.next/cache'});
@@ -49,4 +49,20 @@ test('signed nested layout round trip and constrained runtime command',async t=>
   const spec=specFrom(info,policy),args=nativeArgs(spec,'instance','/opt/ailab');
   assert.equal(spec.entrypoint,f.entry);assert.equal(args[args.indexOf('--workdir')+1],'/app/apps/web');assert.equal(args.at(-1),'/app/apps/web/server.js');
   assert.ok(args.includes('/app/apps/web/.next/cache:rw,nosuid,noexec,size=32m,uid=1000,gid=1000'));assert.ok(args.includes('--read-only'));assert.ok(!args.includes('--privileged'));
+});
+
+test('native cache mount refuses package-controlled symlinks',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'native-cache-path-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ await mkdir(join(root,'payload'));await mkdir(join(root,'target'));await symlink(join(root,'target'),join(root,'payload','.next'));
+ await assert.rejects(prepareNativeCache(join(root,'payload'),'server.js'),/NATIVE_CACHE_PATH_UNSAFE/);
+ await rm(join(root,'payload','.next'));assert.equal(await prepareNativeCache(join(root,'payload'),'server.js'),join(root,'payload','.next/cache'));
+ await rm(join(root,'payload','.next/cache'),{recursive:true});await symlink(join(root,'target'),join(root,'payload','.next/cache'));
+ await assert.rejects(prepareNativeCache(join(root,'payload'),'server.js'),/NATIVE_CACHE_PATH_UNSAFE/);
+});
+test('V5 install requires reviewed host readiness without blocking legacy V2',()=>{
+ requireNativeV5Policy({index:{format:2,manifest:{}}},{});
+ for(const index of [{format:3,manifest:{}},{format:2,manifest:{entrypoint:'apps/web/server.js'}}]){
+  assert.throws(()=>requireNativeV5Policy({index},{}),/NATIVE_V5_HOST_READINESS_REQUIRED/);
+  requireNativeV5Policy({index},{enableNativeV5:true});
+ }
 });

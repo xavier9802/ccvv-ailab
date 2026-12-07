@@ -17,6 +17,15 @@ class Reject(Exception): pass
 def require(condition, code):
     if not condition: raise Reject(code)
 
+def guard_legacy_rollback(catalog, target):
+    # V5 package/state contracts are not writable by older installers. Fail closed
+    # rather than silently downgrading a live application catalog.
+    require(isinstance(target,str) and VERSION.fullmatch(target),'ROLLBACK_TARGET_INVALID')
+    if tuple(map(int,target.split('-')[0].split('.')))>=(0,5,0): return
+    for app in catalog.get('apps',[]):
+        for spec in [app.get('installer') or {},(app.get('previousRelease') or {}).get('spec') or {}]:
+            require(not (spec.get('packageFormat')==3 or spec.get('pwa') or spec.get('configuration') or spec.get('storage') or spec.get('dbSchema') or spec.get('entrypoint','server.js')!='server.js'),'NATIVE_V5_ROLLBACK_REQUIRES_OPERATOR')
+
 def atomic(path, data, mode=0o600):
     path=Path(path)
     fd,tmp=tempfile.mkstemp(dir=path.parent,prefix='.update-')
@@ -280,7 +289,7 @@ class Engine:
                 prev=self.state.get('previous'); require(prev is not None and not self.state.get('rolledBack'),'NO_ROLLBACK')
                 # No manual runtime-policy rollback: new apps may have been installed since update.
                 require(not prev.get('runtimeChanged'),'RUNTIME_ROLLBACK_REQUIRES_OPERATOR')
-                self.host.preflight({'components':{}}); require((self.home/'backups'/prev['backup']/'metadata.json').is_file(),'BACKUP_REQUIRED'); m=None; offline=True
+                self.host.preflight({'components':{}}); guard_legacy_rollback(self.host.idle(),prev['version']); require((self.home/'backups'/prev['backup']/'metadata.json').is_file(),'BACKUP_REQUIRED'); m=None; offline=True
             else:
                 require(isinstance(hash_,str) and self.plan and hash_==self.plan[1],'CHECK_REQUIRED'); envelope,_,offline=self.plan
                 m,h=verify(envelope,self.home/'release-public.pem',self.cfg,self.state); require(h==hash_,'PLAN_CHANGED'); self.host.preflight(m)
@@ -302,6 +311,7 @@ class Engine:
                 h.preflight(m)
             self.step('QUIESCE'); h.maintenance(True); gated=True; stopped=['core']; h.stop(['core']); h.idle()
             stopped=services; h.stop([s for s in services if s!='core']); c=h.idle()
+            if rollback: guard_legacy_rollback(c,self.state['previous']['version'])
             if m and 'runtime' in m['components']: h.runtime_plan(m['components']['runtime'],c)
             self.step('BACKUP'); h.backup(backup,services); complete=True
             self.step('SWITCH'); mutation=True

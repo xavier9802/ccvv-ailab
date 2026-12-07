@@ -2,7 +2,11 @@ name: App management checks
 on:
   pull_request:
     paths:
-      - 'apps/platform-web/app/console.tsx'
+      - 'apps/platform-web/app/**'
+      - 'scripts/build-native.mjs'
+      - 'scripts/provision-app-storage.mjs'
+      - 'sdk/native/**'
+      - 'Dockerfile.runtime'
       - 'apps/platform-web/lib/**'
       - 'packages/contracts/**'
       - 'tests/unit/product.test.mjs'
