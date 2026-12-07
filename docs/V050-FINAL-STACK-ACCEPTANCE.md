@@ -1,0 +1,3 @@
+# Final exact-candidate installed application and concurrent stack check
+
+Reuses candidate 47869810759-1 and exact source; no candidate rebuild or source-main change. Actual final installer image validates a fixture-signed NPKG3 native app, local HTTPS scoped PWA manifest/worker, and actual old-platform rollback rejection once installed. Exercises the full concurrent Core/DB/Traefik/installer/static/native stack with enforceable container memory caps and measured usage, CPU and disk; the aggregate cap leaves room for updater and OS. Not a real whole-host 2GB VM or production-domain test. Synthetic queue only, not browser upload. No production keys, credentials or data. Keep full acceptance requirements and no waivers.

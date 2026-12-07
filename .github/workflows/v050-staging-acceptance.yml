@@ -32,11 +32,13 @@ jobs:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           printf '%s' "$GHCR_TOKEN" | sudo -n docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Add disposable loopback alias for fixture TLS
+        run: printf '127.0.0.1 ailab-fixture.test\n' | sudo tee -a /etc/hosts >/dev/null
       - name: Exercise actual signed upgrade and rollback via isolated HTTPS and IPC
         run: |
           python3 -m py_compile infra/release-toolkit/staging-acceptance.py
           mkdir -p acceptance-output
-          sudo -n env GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" GITHUB_REPOSITORY="$GITHUB_REPOSITORY" \
+          sudo -n env PATH="$PATH" GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" GITHUB_REPOSITORY="$GITHUB_REPOSITORY" \
             python3 infra/release-toolkit/staging-acceptance.py \
             --source exact-candidate-source --candidate exact-candidate/candidate.json --output acceptance-output/report.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
