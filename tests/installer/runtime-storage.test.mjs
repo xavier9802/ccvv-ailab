@@ -33,3 +33,19 @@ test('configured upgrade preflights both release files before touching old app',
  events=[];const result=await switchRelease(s,next,{ctx:{},verifyConfiguration:async x=>events.push('config:'+x.version),execute:async(x,op)=>events.push(op+':'+x.version)});
  assert.equal(result.restored,false);assert.deepEqual(events,['config:1.0.0','config:1.1.0','uninstall:1.0.0','install:1.1.0']);
 });
+
+test('storage release switching requires exact signed compatibility and snapshots stopped data',async()=>{
+ const s={appId:m.id,slug:m.slug,basePath:m.basePath,kind:'native',version:'1.0.0',storage:{...profile,dataVersion:'v1'}},n={...s,version:'1.1.0'};
+ assert.throws(()=>compatibleReplacement(s,{...n,storage:{...n.storage,dataVersion:'v2'}},'upgrade'),/STORAGE_UPGRADE_UNSUPPORTED/);
+ assert.equal(compatibleReplacement(s,n,'upgrade'),true);
+ let events=[];
+ const ctx={root:'/installer',progress:async x=>events.push(x)};
+ const result=await switchRelease(s,n,{ctx,verifyStorage:async()=>{},snapshotStorage:async()=>{events.push('snapshot');return {id:'fixture',bytes:1}},restoreStorage:async()=>events.push('restore-data'),execute:async(x,op,c)=>{events.push(op+':'+x.version);if(x===n){await c.progress('PUBLISH_ARTIFACT');throw Error('NEW_HEALTH_FAILED');}},cleanup:async()=>events.push('cleanup')});
+ assert.equal(result.restored,true);
+ assert.ok(events.indexOf('stop:1.0.0')<events.indexOf('snapshot'));
+ assert.ok(events.indexOf('snapshot')<events.indexOf('uninstall:1.0.0'));
+ assert.ok(events.indexOf('cleanup')<events.indexOf('restore-data'));
+ assert.ok(events.indexOf('restore-data')<events.indexOf('install:1.0.0'));
+ events=[];const failed=await switchRelease(s,n,{ctx,verifyStorage:async()=>{},snapshotStorage:async()=>{throw Error('NO_SPACE')},execute:async(x,op)=>events.push(op+':'+x.version)});
+ assert.equal(failed.restored,true);assert.ok(events.includes('start:1.0.0'));assert.ok(!events.includes('uninstall:1.0.0'));
+});

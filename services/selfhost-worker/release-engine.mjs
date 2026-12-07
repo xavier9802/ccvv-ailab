@@ -5,6 +5,10 @@ import {MAX_PACKAGE} from '../../packages/contracts/npkg2.mjs';
 import {join} from 'node:path';
 import {activate,cleanupInstall} from './installer-engine.mjs';
 import {loadConfiguration} from './app-config-manager.mjs';
+import {checkStorage} from './app-storage-manager.mjs';
+import {createStorageSnapshot,restoreStorageSnapshot} from './app-storage-snapshot.mjs';
+import {storageSchema} from '../../packages/contracts/app-storage.mjs';
+import {randomUUID} from 'node:crypto';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const fail=c=>{throw Error(c)};
 export function archivePath(id,root='/installer'){if(typeof id!=='string'||!uuid.test(id))fail('ARCHIVE_ID_INVALID');return join(root,'archives',id+'.npkg');}
@@ -14,24 +18,31 @@ export async function archivePackage(source,id,root='/installer'){
  }catch(e){if(output)await unlink(target).catch(()=>{});throw e;}finally{await input.close().catch(()=>{});await output?.close().catch(()=>{});}
 }
 export async function removeArchive(id,root='/installer'){if(id)await unlink(archivePath(id,root)).catch(e=>{if(e.code!=='ENOENT')throw e});}
-export function compatibleReplacement(current,next,operation){if(!current||!next||current.appId!==next.appId||current.slug!==next.slug||current.basePath!==next.basePath||current.kind!==next.kind)fail('RELEASE_IDENTITY_MISMATCH');if(current.database||next.database)fail('DATABASE_UPGRADE_UNSUPPORTED');if(current.storage||next.storage)fail('APP_STORAGE_UPGRADE_UNSUPPORTED');const ver=s=>s.split('.').map(BigInt);const a=ver(current.version),b=ver(next.version);let order=0;for(let i=0;i<3;i++){if(b[i]!==a[i]){order=b[i]>a[i]?1:-1;break;}}if(operation==='upgrade'&&order!==1||operation==='rollback'&&order===0)fail('RELEASE_VERSION_CONFLICT');return true;}
+export function compatibleReplacement(current,next,operation){if(!current||!next||current.appId!==next.appId||current.slug!==next.slug||current.basePath!==next.basePath||current.kind!==next.kind)fail('RELEASE_IDENTITY_MISMATCH');if(current.database||next.database)fail('DATABASE_UPGRADE_UNSUPPORTED');if(current.storage||next.storage){if(!current.storage?.dataVersion||!next.storage?.dataVersion||JSON.stringify(storageSchema(current.storage))!==JSON.stringify(storageSchema(next.storage)))fail('APP_STORAGE_UPGRADE_UNSUPPORTED');}const ver=s=>s.split('.').map(BigInt);const a=ver(current.version),b=ver(next.version);let order=0;for(let i=0;i<3;i++){if(b[i]!==a[i]){order=b[i]>a[i]?1:-1;break;}}if(operation==='upgrade'&&order!==1||operation==='rollback'&&order===0)fail('RELEASE_VERSION_CONFLICT');return true;}
 export function sameRelease(a,b){return JSON.stringify(Object.entries(a).sort())===JSON.stringify(Object.entries(b).sort());}
 // Both releases must be fully extracted and checked before the existing route is touched.
 // Once an external operation is ambiguous, stop and require reconciliation.
-export async function switchRelease(current,next,{oldPrepared,newPrepared,ctx,operation='upgrade',execute=activate,cleanup=cleanupInstall,verifyConfiguration=loadConfiguration}){
+export async function switchRelease(current,next,{oldPrepared,newPrepared,ctx,operation='upgrade',execute=activate,cleanup=cleanupInstall,verifyConfiguration=loadConfiguration,verifyStorage=checkStorage,snapshotStorage=createStorageSnapshot,restoreStorage=restoreStorageSnapshot}){
  compatibleReplacement(current,next,operation);
  // Preflight both immutable release-scoped configurations before removing any route.
  for(const spec of [current,next])if(spec.configuration)await verifyConfiguration(spec,ctx.root??'/installer');
- await ctx.progress?.('SWITCH_REMOVE_OLD');
+ const root=ctx.root??'/installer';let snapshot;
+ if(current.storage){
+  await verifyStorage(current,root);await verifyStorage(next,root);
+  await ctx.progress?.('SWITCH_REMOVE_OLD');await execute(current,'stop',ctx);
+  try{await ctx.progress?.('DATA_SNAPSHOT');snapshot=await snapshotStorage(current,randomUUID(),root);}
+  catch(e){await ctx.progress?.('RESTORE_OLD');await execute(current,'start',ctx);return {status:'RUNNING',restored:true,error:'DATA_SNAPSHOT_FAILED_RESTORED'};}
+ }else await ctx.progress?.('SWITCH_REMOVE_OLD');
  await execute(current,'uninstall',ctx);
  let published=false;
  try{
   await execute(next,'install',{...ctx,prepared:newPrepared,progress:async step=>{if(step==='PUBLISH_ARTIFACT')published=true;await ctx.progress?.('NEW_'+step);}});
-  return {status:'RUNNING',restored:false};
+  return {status:'RUNNING',restored:false,...(snapshot?{snapshot}:{})};
  }catch(e){
   if(published)await cleanup(next,ctx); // ownership check; may throw, no blind recovery
   await ctx.progress?.('RESTORE_OLD');
+  if(snapshot){await ctx.progress?.('RESTORE_DATA');await restoreStorage(current,snapshot.id,root);}
   await execute(current,'install',{...ctx,prepared:oldPrepared});
-  return {status:'RUNNING',restored:true,error:'NEW_RELEASE_FAILED_RESTORED'};
+  return {status:'RUNNING',restored:true,error:'NEW_RELEASE_FAILED_RESTORED',...(snapshot?{snapshot}:{})};
  }
 }
