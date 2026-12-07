@@ -1,0 +1,60 @@
+// Run only in an isolated CI checkout. Fixture packages are never production releases.
+import assert from 'node:assert/strict';
+import {mkdtemp,mkdir,writeFile,rm,cp,lstat} from 'node:fs/promises';
+import {join,resolve,dirname} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {tmpdir} from 'node:os';
+import {spawn,spawnSync} from 'node:child_process';
+import {createServer} from 'node:net';
+import {generateKeyPairSync} from 'node:crypto';
+import {stageNative} from '../../scripts/stage-native.mjs';
+import {buildPackage,inspectPackage,extractPackage} from '../../packages/contracts/npkg2.mjs';
+const repo=resolve(dirname(fileURLToPath(import.meta.url)),'../..'),app=join(repo,'apps/notes');
+const fixture=join(repo,'tests/runtime-compat/fixtures');
+const additions=['app/runtime-check','pages/compat-legacy.tsx','public/runtime-check.json','licenses'];
+const exists=async p=>{try{await lstat(p);return true;}catch(e){if(e.code==='ENOENT')return false;throw e}};
+const pause=ms=>new Promise(r=>setTimeout(r,ms));
+const work=await mkdtemp(join(tmpdir(),'ailab-native-real-'));
+let child,output='',created=[];
+try{
+ for(const rel of additions)if(await exists(join(app,rel)))throw Error('FIXTURE_DESTINATION_EXISTS '+rel);
+ for(const rel of additions){const target=join(app,rel);await mkdir(dirname(target),{recursive:true});created.push(target);await cp(join(fixture,rel),target,{recursive:true});}
+ const build=spawnSync('pnpm',['--filter','@next-platform/notes','build'],{cwd:repo,env:{...process.env,APP_BASE_PATH:'/apps/notes',NEXT_TELEMETRY_DISABLED:'1'},stdio:'inherit',timeout:240000});
+ if(build.status!==0)throw Error('NEXT_FIXTURE_BUILD_FAILED');
+ const sbom=join(work,'fixture-sbom.json');
+ await writeFile(sbom,JSON.stringify({spdxVersion:'SPDX-2.3',packages:[],comment:'TEST FIXTURE ONLY; not distribution evidence'}));
+ const stage=join(work,'stage');
+ await stageNative(app,stage,sbom,'apps/notes/server.js');
+ const {privateKey,publicKey}=generateKeyPairSync('ed25519');
+ const manifest={id:'com.xavier.notes',slug:'notes',version:'1.3.0',name:'Runtime compatibility fixture',description:'Not a production release',kind:'native',basePath:'/apps/notes',platform:'0.4.x',runtime:'ailab-node22-v1',runtimeDigest:'a'.repeat(64),arch:'linux/amd64',memoryMiB:320,cpu:.5,stateless:true,entrypoint:'apps/notes/server.js'};
+ const pkg=join(work,'fixture.npkg');
+ await buildPackage({root:stage,manifest,keyId:'fixture',privateKey:privateKey.export({type:'pkcs8',format:'pem'}),out:pkg});
+ const info=await inspectPackage(pkg,{keys:[{id:'fixture',publicKey:publicKey.export({type:'spki',format:'pem'}),appIds:[manifest.id]}]});
+ const extracted=join(work,'extracted');await extractPackage(pkg,info,extracted);
+ const listener=createServer();await new Promise((r,j)=>{listener.once('error',j);listener.listen(0,'127.0.0.1',r);});const port=listener.address().port;await new Promise(r=>listener.close(r));
+ const dir=join(extracted,'payload/apps/notes');
+ child=spawn(process.execPath,[join(dir,'server.js')],{cwd:dir,env:{...process.env,PORT:String(port),HOSTNAME:'127.0.0.1',APP_MODE:'runtime-fixture',NODE_ENV:'production'},stdio:['ignore','pipe','pipe']});
+ for(const s of [child.stdout,child.stderr])s.on('data',c=>{output=(output+c.toString()).slice(-12000)});
+ const origin='http://127.0.0.1:'+port+'/apps/notes';
+ async function req(path,opts={}){const r=await fetch(origin+path,{...opts,signal:AbortSignal.timeout(5000)});assert.equal(r.status,200,path);return r;}
+ let health;
+ for(let i=0;i<40;i++){if(child.exitCode!==null)throw Error('FIXTURE_SERVER_EXIT');try{health=await (await req('/api/health')).json();break;}catch{await pause(250);}}
+ assert.equal(health?.appId,manifest.id);assert.equal(health?.version,manifest.version);assert.equal(health?.basePath,manifest.basePath);
+ const html=await (await req('/')).text();assert.match(html,/Notes/);
+ const asset=html.match(/(?:src|href)="(\/apps\/notes\/_next\/static\/[^"]+)"/)?.[1];assert.ok(asset,'prefixed build asset');await req(asset.slice('/apps/notes'.length));
+ assert.match(await (await req('/about')).text(),/Notes|应用/);
+ assert.match(await (await req('/runtime-check/ssr')).text(),/runtime-fixture/);
+ assert.match(await (await req('/runtime-check/static')).text(),/static-fixture/);
+ assert.match(await (await req('/compat-legacy')).text(),/pages-fixture/);
+ assert.deepEqual(await (await req('/runtime-check/api')).json(),{mode:'runtime-fixture'});
+ assert.deepEqual(await (await req('/runtime-check/api',{method:'POST',headers:{'content-type':'application/json'},body:'{"value":"posted"}'})).json(),{value:'posted'});
+ assert.equal(await (await req('/runtime-check/stream')).text(),'stream-one-stream-two');
+ assert.equal((await (await req('/runtime-check.json')).json()).scope,'/apps/notes/');
+ console.log('PASS: signed real Next standalone package, basePath, asset, deep link, SSR/RSC, static generation, Pages Router, GET/POST route handlers, runtime environment, streaming response body, public asset.');
+ console.log('NOT_RUN: browser hydration, Server Actions, Proxy/Middleware, image optimization, service worker/offline, ISR, Docker isolation, production storage/database.');
+}catch(e){console.error(output);throw e;}
+finally{
+ if(child){child.kill('SIGTERM');await Promise.race([new Promise(r=>child.once('exit',r)),pause(3000)]);if(child.exitCode===null)child.kill('SIGKILL');}
+ for(const p of created.reverse())await rm(p,{recursive:true,force:true});
+ await rm(work,{recursive:true,force:true});
+}

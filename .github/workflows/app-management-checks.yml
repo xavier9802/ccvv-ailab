@@ -9,6 +9,9 @@ on:
       - 'tests/unit/routing.test.mjs'
       - 'tests/selfhost/**'
       - 'tests/installer/**'
+      - 'tests/runtime-compat/**'
+      - 'scripts/stage-native.mjs'
+      - 'services/selfhost-worker/**'
       - 'package.json'
       - 'pnpm-lock.yaml'
       - '.github/workflows/app-management-checks.yml'
@@ -37,3 +40,6 @@ jobs:
         run: pnpm test:selfhost
       - name: Installer regression tests
         run: pnpm test:installer
+
+      - name: Real Next standalone compatibility smoke (no publish)
+        run: node tests/runtime-compat/standalone-smoke.mjs
