@@ -58,6 +58,8 @@ jobs:
           python -m pip install -r requirements-dev.txt
       - name: Build, test and license gates
         shell: bash
+        env:
+          AILAB_PERFORMANCE_REPORT: ${{ github.workspace }}/release-output/test-evidence/performance.json
         run: |
           set -euo pipefail
           mkdir -p release-output/test-evidence
@@ -148,7 +150,19 @@ jobs:
             --syft "$SYFT_CMD" \
             --evidence release-output/test-evidence \
             --output release-output/candidate "${args[@]}"
+      - name: Attach exact release request and derive machine-verified final gates
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp release/ota-request.json release-output/candidate/release-request.json
+          python3 infra/release-toolkit/gates.py \
+            --candidate release-output/candidate/candidate.json \
+            --request release-output/candidate/release-request.json \
+            --tests-log release-output/candidate/ci-tests.log \
+            --performance release-output/candidate/performance.json \
+            --output release-output/candidate/release-gates.json
       - name: Record candidate identity for review (private job only)
+        if: always()
         run: |
           python3 - <<'PY'
           import hashlib,json
@@ -158,6 +172,7 @@ jobs:
           print(json.dumps({'version':candidate['version'],'sourceCommit':candidate['sourceCommit'],'run':candidate['run'],'components':candidate['components'],'candidateSha256':hashlib.sha256(raw).hexdigest()},sort_keys=True))
           PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
         with:
           name: private-release-candidate
           path: release-output/candidate/

@@ -67,7 +67,7 @@ try{
  const image=await req('/_next/image?url=%2Fapps%2Fnotes%2Fruntime-icon-192.png&w=128&q=75');assert.match(image.headers.get('content-type')||'',/^image\//);assert.ok((await image.arrayBuffer()).byteLength>16);
  await browserSmoke(origin,work);
  console.log('PASS: V5 PWA contract, real Next image optimizer, Native Builder 2.0 detection.');
- const dockerResult=spawnSync('sudo',['-n',process.execPath,join(repo,'tests/runtime-compat/docker-native-smoke.mjs'),stage,join(work,'normalized.json')],{cwd:repo,stdio:'inherit',timeout:600000});if(dockerResult.status!==0)throw Error('DOCKER_NATIVE_FIXTURE_FAILED');
+ const dockerArgs=['-n','env'];if(process.env.AILAB_PERFORMANCE_REPORT)dockerArgs.push('AILAB_PERFORMANCE_REPORT='+process.env.AILAB_PERFORMANCE_REPORT);dockerArgs.push(process.execPath,join(repo,'tests/runtime-compat/docker-native-smoke.mjs'),stage,join(work,'normalized.json'));const dockerResult=spawnSync('sudo',dockerArgs,{cwd:repo,stdio:'inherit',timeout:600000});if(dockerResult.status!==0)throw Error('DOCKER_NATIVE_FIXTURE_FAILED');
  console.log('NOT_RUN: production Traefik/TLS, production storage/database, Cache Components, arbitrary ORM migrations.');
 }catch(e){console.error(output);throw e;}
 finally{
