@@ -31,12 +31,12 @@ def read_history(root,policy,pub):
     paths=list(archive.glob('*/*.json'))
     pointers=list((root/ch).glob('from-*.json'))
     rt.require(latest.is_file(),'OTA_CHANNEL_BOOTSTRAP_REQUIRED')
-    maximum=0; seen=set(); manifests=[]; history_hashes=set()
+    maximum=0; seen=set(); manifests=[]; archive_hashes=set()
     for p in paths+pointers+[latest]:
         rt.require(not p.is_symlink() and not p.parent.is_symlink(),'SITE_SYMLINK_REJECTED')
         m,d,raw=rt.historical(p,policy,pub)
-        history_hashes.add(trust.sha(raw))
         if p in paths:
+            archive_hashes.add(trust.sha(raw))
             rt.require(p.parent.name==str(m['sequence']) and p.name==d+'.json','ARCHIVE_IDENTITY')
         if p in pointers:
             rt.require(p.name==f"from-{m['fromSequence']}.json",'SOURCE_POINTER_IDENTITY')
@@ -44,7 +44,7 @@ def read_history(root,policy,pub):
     current,_,_=rt.historical(latest,policy,pub)
     registry=trust.registry(policy,pub)
     if registry is not None:
-        rt.require(set(registry['retired']['envelopeSha256'])<=history_hashes,'TRUST_PINNED_HISTORY_MISSING')
+        rt.require(set(registry['retired']['envelopeSha256'])<=archive_hashes,'TRUST_PINNED_ARCHIVE_MISSING')
         rt.require(maximum>=registry['baseline']['sequence'],'TRUST_HISTORY_REGRESSION')
         if maximum==registry['baseline']['sequence']:
             rt.require(trust.sha(latest.read_bytes())==registry['baseline']['envelopeSha256'],'TRUST_BASELINE_CHANGED')

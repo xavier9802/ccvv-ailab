@@ -1,4 +1,6 @@
 import base64, importlib.util, os, subprocess, sys, tempfile, time, unittest
+from contextlib import ExitStack, nullcontext
+from types import SimpleNamespace
 from pathlib import Path
 from unittest.mock import patch
 ROOT=Path(__file__).resolve().parents[2]
@@ -76,6 +78,10 @@ class TrustTests(unittest.TestCase):
         p=self.d/'reformatted.json';p.write_bytes(self.oldbytes+b'\n')
         with patch.dict(os.environ,self.env),self.assertRaisesRegex(rt.Reject,'RETIRED_KEY_HISTORY_NOT_PINNED'):
             rt.historical(p,self.policy,self.newpub)
+    def test_removed_immutable_archive_fails_even_with_pointer(self):
+        for p in (self.site/'releases/stable/4').glob('*.json'):p.unlink()
+        with patch.dict(os.environ,self.env),self.assertRaisesRegex(rt.Reject,'TRUST_PINNED_ARCHIVE_MISSING'):
+            ota.read_history(self.site,self.policy,self.newpub)
     def test_wrong_active_public_key_fails(self):
         with patch.dict(os.environ,self.env),self.assertRaisesRegex(rt.Reject,'TRUST_ACTIVE_FINGERPRINT'):
             rt.historical(self.site/'stable.json',self.policy,self.oldpub)
@@ -97,5 +103,40 @@ class TrustTests(unittest.TestCase):
         with self.assertRaisesRegex(rt.Reject,'MIGRATION_UPDATE_IN_PROGRESS'):migration.baseline(cfg,dict(state,job={'status':'RUNNING'}),r)
         original=b'NP_RELEASE_KEY_ID=ccvv-release-1\nNP_RELEASE_PUBLIC_KEY_FILE=/run/release-app/release-public.pem\nOTHER=preserved\n'
         self.assertEqual(migration.env_changed(original),original.replace(b'ccvv-release-1',b'ccvv-release-2'))
+
+    def test_transaction_success_and_failed_compose_restores_previous_trust(self):
+        for fail in (False,True):
+            with self.subTest(fail=fail):
+                work=self.d/('failed-host' if fail else 'success-host');home=work/'agent';root=work/'project';home.mkdir(parents=True);root.mkdir()
+                core_dir=root/'runtime/release-app';core_dir.mkdir(parents=True)
+                dropin=work/'systemd/50-trust-migration.conf'
+                cfg={'project':str(root),'channel':'stable','feed':migration.FEED,'feedMode':'by-source','keyId':'ccvv-release-1'}
+                state={'version':'0.4.0-alpha.3','sequence':4,'highest':4,'coreImage':self.image,'job':{'status':'SUCCEEDED'}}
+                old=self.oldpub.read_bytes();new=self.newpub.read_bytes();(home/'config.json').write_bytes(rt.encode(cfg));(home/'state.json').write_bytes(rt.encode(state));(home/'release-public.pem').write_bytes(old);(core_dir/'release-public.pem').write_bytes(old)
+                env=b'NP_RELEASE_KEY_ID=ccvv-release-1\nNP_RELEASE_PUBLIC_KEY_FILE=/run/release-app/release-public.pem\nNP_CORE_IMAGE='+self.image.encode()+b'\n'
+                (root/'.env').write_bytes(env)
+                before=(home/'state.json').read_bytes()
+                class FakeHost:
+                    def __init__(self,cfg):pass
+                    def envdata(self):return '',{'NP_CORE_IMAGE':self_image}
+                    def compose(self,*args):
+                        if fail:raise rt.Reject('FIXTURE_COMPOSE_FAILURE')
+                self_image=self.image
+                with ExitStack() as stack:
+                    for k,v in {'HOME':home,'ROOT':root,'DROPIN':dropin,'MARKER':home/'trust-migration-in-progress','OLD_SHA':trust.sha(old),'Host':FakeHost}.items():stack.enter_context(patch.object(migration,k,v))
+                    for k in ('assert_config_files','assert_stopped','check_old_feed','owned_dir','command'):stack.enter_context(patch.object(migration,k))
+                    stack.enter_context(patch.object(migration,'lock',return_value=nullcontext()))
+                    stack.enter_context(patch.object(migration.os,'chown'))
+                    args=SimpleNamespace(confirm='ROTATE-CCVV-RELEASE-KEY-2')
+                    if fail:
+                        with self.assertRaisesRegex(rt.Reject,'FIXTURE_COMPOSE_FAILURE'):migration.apply(args,self.reg,self.raw,new)
+                    else:migration.apply(args,self.reg,self.raw,new)
+                self.assertEqual((home/'state.json').read_bytes(),before)
+                self.assertEqual((home/'release-public.pem').read_bytes(),old if fail else new)
+                self.assertEqual((core_dir/'release-public.pem').read_bytes(),old if fail else new)
+                self.assertEqual((root/'.env').read_bytes(),env if fail else env.replace(b'ccvv-release-1',b'ccvv-release-2'))
+                self.assertEqual(rt.load(home/'config.json')['keyId'],'ccvv-release-1' if fail else 'ccvv-release-2')
+                self.assertFalse((home/'trust-migration-in-progress').exists())
+                self.assertTrue((home/'trust-migrations/ccvv-release-2/checksums.json').exists())
 
 if __name__=='__main__':unittest.main()

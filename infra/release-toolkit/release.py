@@ -159,9 +159,11 @@ def stage(a):
     for p in (root/'.ccvv-release-site',root/'releases',archive,route.parent,route,legacy,archive/str(m['sequence'])):
         require(not p.is_symlink(),'SITE_SYMLINK_REJECTED')
     # Validate immutable archive history; never regress a source pointer or overwrite an existing sequence with different content.
-    past=[]
+    past=[]; archive_hashes=set()
     for p in archive.glob('*/*.json'):
-        require(not p.is_symlink() and not p.parent.is_symlink(),'SITE_SYMLINK_REJECTED');old,oh,_=historical(p,c,pub);require(p.parent.name==str(old['sequence']) and p.name==oh+'.json','ARCHIVE_IDENTITY');past.append(old)
+        require(not p.is_symlink() and not p.parent.is_symlink(),'SITE_SYMLINK_REJECTED');old,oh,old_bytes=historical(p,c,pub);require(p.parent.name==str(old['sequence']) and p.name==oh+'.json','ARCHIVE_IDENTITY');past.append(old);archive_hashes.add(trust.sha(old_bytes))
+    registry=trust.registry(c,pub)
+    if registry is not None:require(set(registry['retired']['envelopeSha256'])<=archive_hashes,'TRUST_PINNED_ARCHIVE_MISSING')
     maximum=max((x['sequence'] for x in past),default=0);same=[x for x in past if x['sequence']==m['sequence']]
     def same_release(x):
         if identity(x)==identity(m):return True
