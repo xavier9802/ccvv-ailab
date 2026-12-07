@@ -20,4 +20,8 @@ COPY apps/platform-web/lib apps/platform-web/lib
 COPY packages/contracts packages/contracts
 # postgres-store.mjs dynamically imports from its own path. Resolve the worker's pinned dependency there.
 RUN mkdir -p apps/platform-web/node_modules && ln -sfn ../../../services/selfhost-worker/node_modules/postgres apps/platform-web/node_modules/postgres
+# Keep project licensing status, upstream attributions and generated dependency notices with each runtime image.
+COPY LICENSE NOTICE THIRD_PARTY_LICENSES.md /usr/share/doc/ccvv-ailab/
+COPY licenses/ /usr/share/doc/ccvv-ailab/upstream/
+COPY compliance/packaged/ /usr/share/doc/ccvv-ailab/dependencies/
 CMD ["node","services/selfhost-worker/index.mjs","loop"]

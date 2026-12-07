@@ -14,5 +14,6 @@
   },
   "devDependencies": {
     "@cloudbase/node-sdk": "4.2.1"
-  }
+  },
+  "license": "UNLICENSED"
 }
