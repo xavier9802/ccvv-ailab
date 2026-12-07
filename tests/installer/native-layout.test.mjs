@@ -7,7 +7,7 @@ import {generateKeyPairSync} from 'node:crypto';
 import {nativeLayout} from '../../packages/contracts/native-layout.mjs';
 import {stageNative} from '../../scripts/stage-native.mjs';
 import {buildPackage,inspectPackage,extractPackage} from '../../packages/contracts/npkg2.mjs';
-import {specFrom,nativeArgs,prepareNativeCache,requireNativeV5Policy} from '../../services/selfhost-worker/installer-engine.mjs';
+import {specFrom,nativeArgs,prepareNativeCache,requireNativeV5Policy,databaseBootstrap,nativeCommand} from '../../services/selfhost-worker/installer-engine.mjs';
 test('legacy and bounded nested layout',()=>{
   assert.deepEqual(nativeLayout(),{entrypoint:'server.js',root:'',cache:'.next/cache'});
   assert.deepEqual(nativeLayout('apps/web/server.js'),{entrypoint:'apps/web/server.js',root:'apps/web',cache:'apps/web/.next/cache'});
@@ -65,4 +65,12 @@ test('V5 install requires reviewed host readiness without blocking legacy V2',()
   assert.throws(()=>requireNativeV5Policy({index},{}),/NATIVE_V5_HOST_READINESS_REQUIRED/);
   requireNativeV5Policy({index},{enableNativeV5:true});
  }
+});
+
+test('V3 database bootstrap does not expose credential values in Docker metadata',()=>{
+ const spec={packageFormat:3,appId:'com.example.notes',database:'postgresql',entrypoint:'apps/web/server.js'};
+ const script=Buffer.from(databaseBootstrap(spec).split(',')[1],'base64').toString();
+ assert.ok(script.includes("readFileSync('/run/ailab-db-url'"));assert.ok(script.includes('process.env.DATABASE_URL=url'));assert.ok(script.includes('AILAB_DATABASE_URL_INVALID'));
+ assert.deepEqual(nativeCommand(spec),['--import',databaseBootstrap(spec),'/app/apps/web/server.js']);
+ assert.deepEqual(nativeCommand({...spec,packageFormat:undefined}),['/app/apps/web/server.js']);
 });
