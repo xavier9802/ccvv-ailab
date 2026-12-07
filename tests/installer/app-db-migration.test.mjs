@@ -2,6 +2,7 @@ import {test} from 'node:test';import assert from 'node:assert/strict';
 import {databaseSchema,migrationStatements} from '../../packages/contracts/app-db-schema.mjs';
 import {planMigrations,migrationDigest,applyDatabaseSchema} from '../../services/selfhost-worker/app-db-migration.mjs';
 import {databaseIdentity} from '../../services/selfhost-worker/database-provisioner.mjs';
+import {compatibleReplacement,switchRelease} from '../../services/selfhost-worker/release-engine.mjs';
 const first={revision:1,operations:[{kind:'createTable',table:'notes',columns:[{name:'id',type:'uuid',nullable:false},{name:'body',type:'text',nullable:true}],primaryKey:'id'}]};
 const second={revision:2,operations:[{kind:'addColumn',table:'notes',column:{name:'label',type:'text',nullable:true}}]};
 const profile=databaseSchema({migrations:[first,second]});
@@ -19,4 +20,20 @@ test('schema migration uses scoped role and transactional executor',async()=>{
  const result=await applyDatabaseSchema({appId,database:'postgresql',dbSchema:profile},{env:{NP_DATABASE_PROVISIONING:'true'},credential:async()=> 'fixture',connect:()=>sql});
  assert.deepEqual(result,{revision:2,applied:2});assert.equal(events.filter(x=>x.startsWith('INSERT INTO')).length,2);assert.equal(events.at(-1),'commit');
  await assert.rejects(applyDatabaseSchema({appId,database:'postgresql',dbSchema:profile},{env:{}}),/SCHEMA_DISABLED/);
+});
+
+test('database replacement accepts only signed append-only revisions and same-state rollback',()=>{
+ const a={appId:'com.test.notes',slug:'notes',basePath:'/apps/notes',kind:'native',version:'1.0.0',database:'postgresql',dbSchema:{dataVersion:'v1',migrations:[first]}};
+ const b={...a,version:'1.1.0',dbSchema:{dataVersion:'v1',migrations:[first,second]}};
+ assert.equal(compatibleReplacement(a,b,'upgrade'),true);
+ assert.throws(()=>compatibleReplacement(b,a,'rollback'),/SCHEMA_REPLACEMENT_UNSUPPORTED/);
+ assert.throws(()=>compatibleReplacement(a,{...b,dbSchema:{...b.dbSchema,dataVersion:'v2'}},'upgrade'),/DATABASE_UPGRADE_UNSUPPORTED/);
+ assert.equal(compatibleReplacement(b,{...b,version:'1.0.1'},'rollback'),true);
+});
+test('failed database replacement restores snapshot before starting old release',async()=>{
+ const a={appId:'com.test.notes',slug:'notes',basePath:'/apps/notes',kind:'native',version:'1.0.0',database:'postgresql',dbSchema:{dataVersion:'v1',migrations:[first]}};
+ const b={...a,version:'1.1.0',dbSchema:{dataVersion:'v1',migrations:[first,second]}};
+ const events=[];
+ const r=await switchRelease(a,b,{ctx:{},snapshotDatabase:async()=>{events.push('db-snapshot');return {id:'fixture',bytes:1};},restoreDatabase:async()=>events.push('db-restore'),execute:async(s,op,c)=>{events.push(op+':'+s.version);if(op==='uninstall'||op==='install')assert.equal(c.preserveDatabase,true);if(s===b)throw Error('MIGRATION_FAILED');}});
+ assert.equal(r.restored,true);assert.deepEqual(events,['stop:1.0.0','db-snapshot','uninstall:1.0.0','install:1.1.0','db-restore','install:1.0.0']);
 });

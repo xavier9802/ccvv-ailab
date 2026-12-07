@@ -6,10 +6,10 @@ function name(x){if(typeof x!=='string'||!ident.test(x)||x.startsWith('ailab_')|
 function exact(x,keys){if(!x||typeof x!=='object'||Array.isArray(x)||Object.keys(x).sort().join(',')!==keys)fail();}
 function column(x){exact(x,'name,nullable,type');if(!types.has(x.type)||typeof x.nullable!=='boolean')fail();return {name:name(x.name),type:x.type,nullable:x.nullable};}
 export function databaseSchema(input){
- exact(input,'migrations');
+ if(!input||typeof input!=='object'||Array.isArray(input)||!['migrations','dataVersion,migrations'].includes(Object.keys(input).sort().join(','))||(Object.hasOwn(input,'dataVersion')&&(typeof input.dataVersion!=='string'||!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,47}$/.test(input.dataVersion))))fail();
  if(!Array.isArray(input.migrations)||!input.migrations.length||input.migrations.length>64)fail();
  let operations=0;
- return {migrations:input.migrations.map((m,i)=>{
+ return {...(input.dataVersion===undefined?{}:{dataVersion:input.dataVersion}),migrations:input.migrations.map((m,i)=>{
   exact(m,'operations,revision');if(m.revision!==i+1||!Array.isArray(m.operations)||!m.operations.length||m.operations.length>32)fail();
   operations+=m.operations.length;if(operations>256)fail();
   return {revision:m.revision,operations:m.operations.map(o=>{
