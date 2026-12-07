@@ -85,3 +85,6 @@ Use `infra/selfhost/scripts/native-v5-readiness.py` as root on the production ho
 
 ## Final stable release gate
 The old automated controller accepted alpha releases only and converted six manual gates into waivers. The V5 final path supports a plain semantic version, no waivers and no catch-up, with an explicit expiring finalReview bound to the source commit and candidate digest. All seven release gates require PASS plus evidence digests; the reviewed private reports remain private. The protected public controller must receive the same reviewed code changes before it can sign a final release. No owner attestation, production evidence, signing or publication is fabricated by this development change.
+
+## Final version candidate
+Platform source and Core/Worker metadata now target 0.5.0. The private candidate request includes both Core and Worker, reuses the previously approved immutable runtime, requires no platform catalog migration, and has no waivers or historical catch-up. A source archive or passing development CI is not a signed OTA publication. Production host readiness and reviewed candidate-specific release evidence remain required. Keep legacy NPKG V2 reader semantics; this version number change does not automatically migrate applications.
