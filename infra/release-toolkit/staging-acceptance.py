@@ -43,7 +43,7 @@ def main():
     need(os.geteuid()==0 and os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('RUNNER_ENVIRONMENT')=='github-hosted' and os.environ.get('GITHUB_REPOSITORY')=='xavier9802/ccvv-ailab','DISPOSABLE_RUNNER_ONLY')
     source=Path(a.source).resolve();raw=Path(a.candidate).read_bytes();c=json.loads(raw)
     need(sha(raw)==CANDIDATE_SHA and c['sourceCommit']==SOURCE and c['version']=='0.5.0' and c['run']=='47869810759-1','CANDIDATE_IDENTITY')
-    need(run('git','-C',str(source),'rev-parse','HEAD').decode().strip()==SOURCE,'SOURCE_IDENTITY')
+    need(run('git','-c','safe.directory='+str(source),'-C',str(source),'rev-parse','HEAD').decode().strip()==SOURCE,'SOURCE_IDENTITY')
     need(not HOME.exists() and not run('docker','ps','-aq','--filter','label=com.docker.compose.project=next-platform').strip() and not run('docker','volume','ls','-q','--filter','label=com.docker.compose.project=next-platform').strip() and 'next-platform-ingress' not in run('docker','network','ls','--format','{{.Name}}').decode().splitlines(),'EXISTING_HOST_STATE')
     out=Path(a.output);out.parent.mkdir(parents=True,exist_ok=True)
     report={'format':1,'candidateSha256':CANDIDATE_SHA,'sourceCommit':SOURCE,'candidateRun':c['run'],'components':c['components'],'baseline':{'core':BASE_CORE,'worker':BASE_WORKER},'status':'BLOCKED','checks':{},'scope':'real isolated signed online OTA via Unix IPC and local TLS Traefik; not production TLS, 2GB whole host, real V5 app install or legal review'}
@@ -72,7 +72,7 @@ def main():
         run('openssl','req','-x509','-newkey','rsa:2048','-nodes','-keyout',str(key),'-out',str(cert),'-days','1','-subj','/CN=localhost','-addext','subjectAltName=DNS:localhost','-addext','basicConstraints=critical,CA:TRUE')
         os.environ['SSL_CERT_FILE']=str(cert)
         route={'http':{'routers':{'fixture':{'rule':'Host(\u0060localhost\u0060)','entryPoints':['websecure'],'service':'core','tls':{}}},'services':{'core':{'loadBalancer':{'servers':[{'url':'http://core:3000'}]}}}},'tls':{'certificates':[{'certFile':'/fixture-tls/cert.pem','keyFile':'/fixture-tls/key.pem'}]}}
-        (root/'runtime/routes/core.json').write_text(json.dumps(route))
+        (root/'runtime/routes/core.yml').write_text(json.dumps(route))
         (root/'runtime/policy/approved.json').write_text('[]')
         password=secrets.token_hex(24);salt=secrets.token_hex(16)
         pw=salt+':'+hashlib.scrypt(password.encode(),salt=salt.encode(),n=16384,r=8,p=1,dklen=64,maxmem=64*1024**2).hex()
