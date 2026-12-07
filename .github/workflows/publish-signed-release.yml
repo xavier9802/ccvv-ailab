@@ -28,7 +28,7 @@ concurrency:
 
 jobs:
   publish:
-    if: github.event.repository.private && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    if: github.event.repository.private && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && vars.OTA_LEGACY_OFFLINE_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: release-publishing
