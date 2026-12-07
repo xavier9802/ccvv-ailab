@@ -21,7 +21,8 @@ def main():
         raise ValueError('CANDIDATE_REQUEST_MISMATCH')
     root=Path(a.candidate).parent
     files={'ci-tests.log':digest(a.tests_log),'performance.json':digest(a.performance),
-           'license-report.json':digest(root/'license-report.json')}
+           'license-report.json':digest(root/'license-report.json'),
+           'security-evidence.json':digest(root/'security-evidence.json')}
     for kind in candidate.get('components',{}):
         name=kind+'.spdx.json';files[name]=digest(root/name)
     performance=load(a.performance);license_report=load(root/'license-report.json')
@@ -48,11 +49,14 @@ def main():
         'Chrome hydration, Server Action, scoped PWA registration and offline resource' in log
         and 'V5 PWA contract' in log,
         ['ci-tests.log'],'BROWSER_PWA_EVIDENCE_MISSING')
+    security=load(root/'security-evidence.json')
     add('security',
-        'pnpm audit --prod --audit-level high' in log
+        security.get('format')==1 and security.get('sourceCommit')==candidate['sourceCommit']
+        and security.get('dependencyAudit')=='PASS' and security.get('unitIntegrationTests')=='PASS'
+        and security.get('containerIsolation')=='PASS'
         and 'real non-root read-only Docker' in log
         and 'scoped role, cross-database isolation' in log,
-        ['ci-tests.log'],'SECURITY_EVIDENCE_MISSING')
+        ['ci-tests.log','security-evidence.json'],'SECURITY_EVIDENCE_MISSING')
     image_files=[k for k in files if k.endswith('.spdx.json')]
     image_files=[k for k in image_files if k!='sbom.spdx.json']
     image_ok=bool(image_files) and license_report.get('status')=='PASS' and license_report.get('blockedCount')==0
