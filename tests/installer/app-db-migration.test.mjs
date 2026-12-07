@@ -37,3 +37,14 @@ test('failed database replacement restores snapshot before starting old release'
  const r=await switchRelease(a,b,{ctx:{},snapshotDatabase:async()=>{events.push('db-snapshot');return {id:'fixture',bytes:1};},restoreDatabase:async()=>events.push('db-restore'),execute:async(s,op,c)=>{events.push(op+':'+s.version);if(op==='uninstall'||op==='install')assert.equal(c.preserveDatabase,true);if(s===b)throw Error('MIGRATION_FAILED');}});
  assert.equal(r.restored,true);assert.deepEqual(events,['stop:1.0.0','db-snapshot','uninstall:1.0.0','install:1.1.0','db-restore','install:1.0.0']);
 });
+
+test('explicit state rollback verifies target snapshot before stopping and restores target schema',async()=>{
+ const a={appId:'com.test.notes',slug:'notes',basePath:'/apps/notes',kind:'native',version:'1.0.0',database:'postgresql',dbSchema:{dataVersion:'v1',migrations:[first]}};
+ const b={...a,version:'1.1.0',dbSchema:{dataVersion:'v1',migrations:[first,second]}};
+ assert.equal(compatibleReplacement(b,a,'rollback-data'),true);
+ const events=[],ctx={};
+ await assert.rejects(switchRelease(b,a,{ctx,operation:'rollback-data',execute:async()=>events.push('execute')}),/PREVIOUS_DATABASE_SNAPSHOT_REQUIRED/);
+ assert.deepEqual(events,[]);
+ const result=await switchRelease(b,a,{ctx,operation:'rollback-data',rollbackState:{dbSnapshot:{id:'target'}},verifyDbSnapshot:async(s,id)=>events.push('verify:'+s.version+':'+id),snapshotDatabase:async()=>({id:'current',bytes:2}),restoreDatabase:async(s,id)=>events.push('restore:'+s.version+':'+id),execute:async(s,op)=>events.push(op+':'+s.version)});
+ assert.equal(result.restored,false);assert.deepEqual(events,['verify:1.0.0:target','stop:1.1.0','uninstall:1.1.0','restore:1.0.0:target','install:1.0.0']);
+});

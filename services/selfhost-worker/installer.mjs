@@ -39,12 +39,20 @@ async function tick(){
    }
   }else{
    app=(await store.read()).apps.find(a=>a.id===j.appId&&a.installer);if(!app)throw Error('APP_NOT_FOUND');spec=app.installer;
-   if(j.operation==='rollback'){
+   if(['rollback','rollback-data'].includes(j.operation)){
     if(!app.previousRelease||!app.releaseArchive||app.managed.status!=='RUNNING')throw Error('INSTALLER_STATE_CONFLICT');
     const p=await inspectAndExtract(archivePath(app.previousRelease.archive),await policy(),j.id);temp=p.temp;spec=p.s;if(!sameRelease(spec,app.previousRelease.spec))throw Error('ARCHIVE_SPEC_MISMATCH');
    }else{
-    reserved=!['backup-data','restore-data','backup-db','restore-db'].includes(j.operation);if(j.operation==='start'&&spec.kind==='native'&&!runtimeSpecApproved(await policy(),spec))throw Error('RUNTIME_NOT_APPROVED');
+    reserved=!['backup-data','restore-data','backup-db','restore-db','backup-state','restore-state'].includes(j.operation);if(j.operation==='start'&&spec.kind==='native'&&!runtimeSpecApproved(await policy(),spec))throw Error('RUNTIME_NOT_APPROVED');
    }
+  }
+  if(['backup-state','restore-state'].includes(j.operation)){
+   if(!app||!spec.database||!spec.storage||app.managed.status!=='STOPPED'||j.operation==='restore-state'&&!app.stateSnapshot)throw Error('APP_STATE_SNAPSHOT_CONFLICT');
+   const c=JSON.parse(await command(['inspect','--type','container',containerName(spec)])||'[]')[0];assertNative(c,spec,instance,hostRoot);if(c.State.Running)throw Error('APP_STATE_SNAPSHOT_CONFLICT');
+   let result;
+   if(j.operation==='backup-state'){await progress('DATA_SNAPSHOT');const files=await createStorageSnapshot(spec,j.id);await progress('DATABASE_SNAPSHOT');const db=await createDatabaseSnapshot(spec,j.id);result={id:j.id,bytes:files.bytes+db.bytes,createdAt:new Date().toISOString()};}
+   else{sideEffects=true;await progress('RESTORE_DATABASE');await restoreDatabaseSnapshot(spec,app.stateSnapshot.id,{restoreId:j.id});await progress('RESTORE_DATA');await restoreStorageSnapshot(spec,app.stateSnapshot.id,'/installer',j.id);}
+   await update(j.id,(s,r)=>{const a=s.apps.find(a=>a.id===app.id);if(!a||!sameRelease(a.installer,spec)||a.managed.status!=='STOPPED')throw Error('APP_STATE_CHANGED');if(result)a.stateSnapshot=result;r.status='SUCCEEDED';r.step='DONE';r.finishedAt=new Date().toISOString();return {value:true,audit:audit('installer-'+j.operation,a.id)};});return true;
   }
   if(['backup-db','restore-db'].includes(j.operation)){
    if(!app||!spec.database||spec.storage||app.managed.status!=='STOPPED'||j.operation==='restore-db'&&!app.databaseSnapshot)throw Error('APP_DB_SNAPSHOT_STATE_CONFLICT');
@@ -60,14 +68,14 @@ async function tick(){
    const result=j.operation==='backup-data'?await createStorageSnapshot(spec,j.id):await restoreStorageSnapshot(spec,app.storageSnapshot.id);
    await update(j.id,(s,r)=>{const a=s.apps.find(a=>a.id===app.id);if(!a||!sameRelease(a.installer,spec)||a.managed.status!=='STOPPED')throw Error('APP_STATE_CHANGED');if(j.operation==='backup-data')a.storageSnapshot={...result,createdAt:new Date().toISOString()};r.status='SUCCEEDED';r.step='DONE';r.finishedAt=new Date().toISOString();return {value:true,audit:audit('installer-'+j.operation,a.id)};});return true;
   }
-  if(['upgrade','rollback'].includes(j.operation)){
+  if(['upgrade','rollback','rollback-data'].includes(j.operation)){
    compatibleReplacement(app.installer,spec,j.operation);
    if(!app.releaseArchive)throw Error('BASELINE_ARCHIVE_REQUIRED');
    const old=await inspectAndExtract(archivePath(app.releaseArchive),await policy(),j.id+'-old');oldTemp=old.temp;
    if(!sameRelease(app.installer,old.s))throw Error('ARCHIVE_SPEC_MISMATCH');
    // Preserve both signed archives until the catalog transaction confirms a result.
-   const result=await switchRelease(app.installer,spec,{oldPrepared:oldTemp,newPrepared:temp,ctx,operation:j.operation});
-   await update(j.id,(s,r)=>{const a=s.apps.find(a=>a.id===app.id);if(!a||!sameRelease(a.installer,app.installer))throw Error('APP_STATE_CHANGED');r.status=result.restored?'FAILED':'SUCCEEDED';r.step=result.restored?'RESTORED':'DONE';r.finishedAt=new Date().toISOString();if(result.restored){r.error=result.error;if(result.snapshot)a.storageSnapshot={...result.snapshot,createdAt:new Date().toISOString()};if(result.dbSnapshot)a.databaseSnapshot={...result.dbSnapshot,createdAt:new Date().toISOString()};}else{a.previousRelease={archive:a.releaseArchive,spec:a.installer,...(result.snapshot?{snapshot:result.snapshot}:{}),...(result.dbSnapshot?{dbSnapshot:result.dbSnapshot}:{})};delete a.storageSnapshot;delete a.databaseSnapshot;a.releaseArchive=j.operation==='rollback'?app.previousRelease.archive:j.id;a.installer=spec;a.managed={...spec,status:'RUNNING'};a.version=spec.version;}return {value:true,audit:audit(result.restored?'installer-release-restored':'installer-release-switched',a.id)};});finalized=true;
+   const result=await switchRelease(app.installer,spec,{oldPrepared:oldTemp,newPrepared:temp,ctx,operation:j.operation,rollbackState:j.operation==='rollback-data'?app.previousRelease:null});
+   await update(j.id,(s,r)=>{const a=s.apps.find(a=>a.id===app.id);if(!a||!sameRelease(a.installer,app.installer))throw Error('APP_STATE_CHANGED');r.status=result.restored?'FAILED':'SUCCEEDED';r.step=result.restored?'RESTORED':'DONE';r.finishedAt=new Date().toISOString();if(result.restored){r.error=result.error;if(result.snapshot)a.storageSnapshot={...result.snapshot,createdAt:new Date().toISOString()};if(result.dbSnapshot)a.databaseSnapshot={...result.dbSnapshot,createdAt:new Date().toISOString()};if(result.snapshot&&result.dbSnapshot&&result.snapshot.id===result.dbSnapshot.id)a.stateSnapshot={id:result.snapshot.id,bytes:result.snapshot.bytes+result.dbSnapshot.bytes,createdAt:new Date().toISOString()};}else{a.previousRelease={archive:a.releaseArchive,spec:a.installer,...(result.snapshot?{snapshot:result.snapshot}:{}),...(result.dbSnapshot?{dbSnapshot:result.dbSnapshot}:{})};delete a.storageSnapshot;delete a.databaseSnapshot;delete a.stateSnapshot;a.releaseArchive=j.operation==='upgrade'?j.id:app.previousRelease.archive;a.installer=spec;a.managed={...spec,status:'RUNNING'};a.version=spec.version;}return {value:true,audit:audit(result.restored?'installer-release-restored':'installer-release-switched',a.id)};});finalized=true;
    if(result.restored&&createdArchive)discard.push(j.id);if(!result.restored&&j.operation==='upgrade'&&app.previousRelease?.archive)discard.push(app.previousRelease.archive);
   }else{
    const result=await activate(spec,j.operation,{...ctx,prepared:temp});

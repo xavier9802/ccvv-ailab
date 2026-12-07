@@ -1,5 +1,5 @@
 // Offline app-data snapshot. Caller must stop the app and hold the worker lock.
-import {createHash} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {constants} from 'node:fs';
 import {lstat,realpath,readdir,mkdir,open,rm,rename,statfs,readFile,writeFile,chown,chmod} from 'node:fs/promises';
 import {join,dirname} from 'node:path';
@@ -67,9 +67,10 @@ export async function verifyStorageSnapshot(s,id,root='/installer'){
  const check=await copyTree(join(path,'data'),null,{maxBytes:s.storage.quotaMiB*1024**2,expected:index.records});if(check.bytes!==index.bytes)fail('APP_SNAPSHOT_DIGEST_MISMATCH');
  return {path,index};
 }
-export async function restoreStorageSnapshot(s,id,root='/installer'){
+export async function restoreStorageSnapshot(s,id,root='/installer',restoreId=randomUUID()){
+ if(!uuid.test(restoreId||''))fail('APP_SNAPSHOT_ID_INVALID');
  await checkStorage(s,root);const {path,index}=await verifyStorageSnapshot(s,id,root);
- const {volume,data}=storagePaths(s,root),next=join(volume,'restore-'+id),prior=join(volume,'prior-'+id);
+ const {volume,data}=storagePaths(s,root),next=join(volume,'restore-'+restoreId),prior=join(volume,'prior-'+restoreId);
  // Never delete current data to make room. Require enough free space for the staged restore.
  const fs=await statfs(volume);if(fs.bavail*fs.bsize<index.bytes+4*1024**2)fail('APP_SNAPSHOT_RESTORE_SPACE_LOW');
  await mkdir(next,{mode:0o700});
