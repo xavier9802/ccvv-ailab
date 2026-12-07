@@ -76,6 +76,8 @@ def main():
         cert=root/'tls/cert.pem';key=root/'tls/key.pem'
         run('openssl','req','-x509','-newkey','rsa:2048','-nodes','-keyout',str(key),'-out',str(cert),'-days','1','-subj','/CN=localhost','-addext','subjectAltName=DNS:localhost,DNS:ailab-fixture.test','-addext','basicConstraints=critical,CA:TRUE')
         os.environ['SSL_CERT_FILE']=str(cert)
+        os.environ['NO_PROXY']='localhost,127.0.0.1,ailab-fixture.test'
+        os.environ['no_proxy']=os.environ['NO_PROXY']
         route={'http':{'routers':{'fixture':{'rule':'Host(\u0060ailab-fixture.test\u0060)','entryPoints':['websecure'],'service':'core','tls':{}}},'services':{'core':{'loadBalancer':{'servers':[{'url':'http://core:3000'}]}}}},'tls':{'certificates':[{'certFile':'/fixture-tls/cert.pem','keyFile':'/fixture-tls/key.pem'}]}}
         (root/'runtime/routes/core.yml').write_text(json.dumps(route))
         (root/'runtime/policy/approved.json').write_text('[]')
@@ -170,9 +172,23 @@ def main():
         (root/'runtime/installer/incoming').chmod(0o750)
         run('docker','pull','--platform','linux/amd64','nginx:alpine',timeout=300)
         # Native runtime is a pinned existing base; build the package outside the worker.
-        runtime='node@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb'
-        run('docker','pull','--platform','linux/amd64',runtime,timeout=300)
-        need(runtime in json.loads(run('docker','image','inspect',runtime))[0]['RepoDigests'],'RUNTIME_DIGEST')
+        base='node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb'
+        registry='ailab-accept-registry-'+secrets.token_hex(5)
+        run('docker','run','-d','--rm','--name',registry,'-p','127.0.0.1::5000','registry:2',timeout=300)
+        try:
+            port=run('docker','port',registry,'5000/tcp').decode().strip().rsplit(':',1)[1]
+            def registry_ready():
+                with urllib.request.urlopen('http://127.0.0.1:'+port+'/v2/',timeout=2) as r:return r.status==200
+            wait(registry_ready,'FIXTURE_REGISTRY_READY',60)
+            context=root/'runtime-build';context.mkdir();shutil.copy2(source/'Dockerfile.runtime',context/'Dockerfile')
+            tag='localhost:'+port+'/ailab/runtime:acceptance'
+            run('docker','build','--build-arg','NODE_BASE='+base,'-t',tag,str(context),timeout=300)
+            run('docker','push',tag,timeout=300)
+            runtime=next(x for x in json.loads(run('docker','image','inspect',tag))[0]['RepoDigests'] if x.startswith('localhost:'+port+'/ailab/runtime@sha256:'))
+            run('docker','pull',runtime,timeout=300)
+            need(runtime in json.loads(run('docker','image','inspect',runtime))[0]['RepoDigests'],'RUNTIME_DIGEST')
+        finally:run('docker','rm','-f',registry)
+        report['fixtureRuntime']=runtime
         shutil.copy2(source/'infra/selfhost/installer-static-nginx.conf',root/'infra/selfhost/installer-static-nginx.conf')
         appkey=root/'app-private.pem';apppub=root/'app-public.pem'
         run('openssl','genpkey','-algorithm','ED25519','-out',str(appkey))
