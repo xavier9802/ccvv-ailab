@@ -10,10 +10,12 @@ REQUEST = Path('release/ota-request.json')
 KEYS = {'version','channel','stage','worker','notes','rollbackCompatible','waivers','catchupCompatibility'}
 MANUAL_GATES = {'stagingUpgrade','performance','pwa','security','imageLicenses','backupRestore'}
 def request(path=REQUEST, package=Path('package.json')):
-    r=rt.load(path)
+    return validate_request(rt.load(path),rt.load(package)['version'])
+
+def validate_request(r,version):
     rt.require(isinstance(r,dict) and set(r)==KEYS,'OTA_REQUEST_FIELDS')
     rt.require(isinstance(r['version'],str) and len(r['version'])<=64 and rt.VERSION.fullmatch(r['version']),'OTA_VERSION')
-    rt.require(r['version']==rt.load(package)['version'],'OTA_PACKAGE_VERSION_MISMATCH')
+    rt.require(r['version']==version,'OTA_PACKAGE_VERSION_MISMATCH')
     rt.require(r['channel'] in rt.CHANNELS and r['stage']=='alpha','OTA_ALPHA_ONLY')
     rt.require(type(r['worker']) is bool and r['rollbackCompatible'] is True,'OTA_COMPATIBILITY_ATTESTATION_REQUIRED')
     rt.require(isinstance(r['notes'],str) and 8<=len(r['notes'].strip())<=8000,'OTA_NOTES')
@@ -113,7 +115,7 @@ def sign_bundle(root,out,candidate_path,r):
         report.write_bytes(rt.encode({'commit':c['sourceCommit'],'run':c['run'],'request':r,'automatedEvidence':c['evidence'],'rollbackCompatibility':'publisher attestation; not a real rollback drill'}))
         approval=out/'approval.json'
         rt.review_template(SimpleNamespace(**args,manifest=manifest,report=report,output=approval))
-        a=rt.load(approval);a.update(reviewer='Reviewed OTA request on protected main',approvalSource='https://github.com/xavier9802/ccvv-ailab/actions/runs/'+os.environ['GITHUB_RUN_ID'],releaseStage='alpha',waivers=r['waivers'])
+        a=rt.load(approval);a.update(reviewer=os.environ.get('OTA_APPROVAL_REVIEWER','Reviewed OTA request on protected main'),approvalSource=os.environ.get('OTA_APPROVAL_SOURCE','https://github.com/xavier9802/ccvv-ailab/actions/runs/'+os.environ['GITHUB_RUN_ID']),releaseStage='alpha',waivers=r['waivers'])
         a['checks']={k:'PASS' if k=='rollbackCompatibility' else 'WAIVED' for k in a['checks']}
         approval.write_bytes(rt.encode(a))
         rt.sign(SimpleNamespace(**args,manifest=manifest,report=report,approval=approval,private_key=key,public_key=pub,output=out/'signed.json'))

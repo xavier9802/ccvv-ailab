@@ -1,50 +1,11 @@
-name: CCVV OTA signing readiness
+name: OTA readiness (moved to isolated controller)
 on:
   workflow_dispatch:
-permissions:
-  contents: read
+permissions: {}
 jobs:
-  readiness:
-    if: github.event.repository.private && github.ref == 'refs/heads/main'
+  moved:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
-    environment: ota-signing
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          persist-credentials: false
-      - name: Clone public release metadata
-        run: git clone --depth 1 https://github.com/xavier9802/ccvv-ailab-releases.git release-site
-      - name: Check signing trust without signing or publishing
-        env:
-          OTA_ED25519_PRIVATE_KEY: ${{ secrets.OTA_ED25519_PRIVATE_KEY }}
-          RELEASE_KEY_ID: ${{ vars.RELEASE_KEY_ID }}
-          RELEASE_PUBLIC_KEY_SHA256: ${{ vars.RELEASE_PUBLIC_KEY_SHA256 }}
-          OTA_TRUST_REGISTRY: ${{ vars.OTA_TRUST_REGISTRY }}
-        run: |
-          python3 - <<'PY'
-          import os,sys,tempfile,subprocess,re
-          from pathlib import Path
-          sys.path.insert(0,'infra/release-toolkit')
-          import ota
-          import release as rt
-          try:
-              pem=os.environ.pop('OTA_ED25519_PRIVATE_KEY','')
-              rt.require(bool(pem) and len(pem)<8192,'OTA_SIGNING_KEY_NOT_CONFIGURED')
-              kid=os.environ.get('RELEASE_KEY_ID','')
-              rt.require(re.fullmatch(r'[A-Za-z0-9_-]{1,64}',kid),'OTA_KEY_ID')
-              with tempfile.TemporaryDirectory(prefix='ota-readiness-') as tmp:
-                  key=Path(tmp)/'private.pem';pub=Path(tmp)/'public.pem'
-                  fd=os.open(key,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
-                  with os.fdopen(fd,'w') as f:f.write(pem.rstrip()+'\n')
-                  del pem
-                  subprocess.run(['openssl','pkey','-in',str(key),'-pubout','-out',str(pub)],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-                  ota.trusted_public(pub)
-                  highest,current,_,_=ota.read_history(Path('release-site'),ota.make_policy('stable',kid),pub)
-                  print('Trusted key and Stable signed history verified.')
-                  with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:
-                      f.write(f'## OTA signing readiness PASS\n- Key ID: {kid}\n- Current version: {current["version"]}\n- Current sequence: {highest}\n- No signature or release was created.\n')
-          except Exception as exc:
-              print('OTA readiness failed: '+(str(exc) if isinstance(exc,rt.Reject) else type(exc).__name__),file=sys.stderr)
-              sys.exit(1)
-          PY
+      - run: |
+          echo 'Signing readiness moved to the isolated public controller. See docs/OTA-FREE-CONTROL.md.'
+          exit 1

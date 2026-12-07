@@ -1,5 +1,7 @@
 # OTA Trust Migration — production alpha.5
 
+**GitHub Free:** follow [OTA-FREE-CONTROL.md](OTA-FREE-CONTROL.md) for sections 1–2 (reuse the already-generated rotation key); section 3 host migration remains valid. First release authorization now occurs in the independent public control repo after the private candidate build.
+
 This is an owner-authorized, out-of-band recovery, not an OTA update signed by the lost key. The existing trust root cannot authorize its successor because the original private key is unavailable. An authenticated repository administrator and a root administrator on the existing host must independently authorize the same new public key. Never use an unverified key obtained from an online feed as a new trust root.
 
 ## Fixed production baseline

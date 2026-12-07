@@ -56,8 +56,8 @@ export default function ReleaseCenterPanel(){
  const validVersion=/^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]{1,40})?$/.test(version);
  return <section style={{display:'grid',gap:18}}>
   <div className="panel section">
-   <div className="sectionhead"><div><span className="eyebrow">OTA ENGINE / V3.0</span><h2>平台发行中心</h2></div><span className="pill">{state?.configured?'发行记录可读取':'待配置'}</span></div>
-   <p>常规发行由主分支中受审查的 OTA 发版请求触发，自动构建、签名、发布及验证在线更新源。生产平台无需管理签名文件。</p><p>自动发行需要一次性配置受保护的签名环境；这里展示真实任务记录，不代表密钥已配置。</p><div className="row-actions"><a className="button secondary" href="https://github.com/xavier9802/ccvv-ailab/actions/workflows/ota-release.yml" target="_blank" rel="noopener noreferrer">OTA 发行记录</a><button className="secondary" type="button" onClick={()=>void load()}>刷新记录</button></div>
+   <div className="sectionhead"><div><span className="eyebrow">OTA ENGINE / V3.0 FREE</span><h2>平台发行中心</h2></div><span className="pill">{state?.configured?'发行记录可读取':'待配置'}</span></div>
+   <p>常规发行在私有源码仓构建，由独立受保护的公开发行控制仓核对确切产物后自动签名和发布。生产平台无需管理签名文件。</p><p>GitHub Free 兼容架构：仅发行控制工具及公开发行授权信息对外可见，产品源码及构建证据保持私有。这里展示私有构建记录，不代表独立签名环境已就绪。</p><div className="row-actions"><a className="button secondary" href="https://github.com/xavier9802/ccvv-ailab/actions/workflows/ota-release.yml" target="_blank" rel="noopener noreferrer">私有构建记录</a><a className="button secondary" href="https://github.com/xavier9802/ccvv-ailab-ota-control/actions" target="_blank" rel="noopener noreferrer">独立发行控制仓（初始化后可用）</a><button className="secondary" type="button" onClick={()=>void load()}>刷新记录</button></div>
    {error&&<div className="alert error" role="alert">{error}</div>}
    {notice&&<div className="alert success" role="status">{notice}</div>}
    {state&&!state.configured&&<div className="alert warning">{!state.appConfigured?'尚未配置 GitHub App 授权。':!state.publicKeyConfigured?'尚未配置与 Update Agent 信任链一致的 Ed25519 公钥。':'发行配置未就绪，请检查 GitHub App 安装范围、Actions 权限和公钥文件。'}</div>}
@@ -86,11 +86,11 @@ export default function ReleaseCenterPanel(){
   </div>
   <div className="panel section">
    <div className="sectionhead"><h2>发行安全边界</h2><span className="muted">V3.0</span></div>
-   <p>自动签名使用单独受保护的 GitHub 环境，私钥不进入构建、发布任务、生产平台或公开发行仓库。发布工作流重新验签并核对序号和历史归档。旧版离线签名仅用于恢复。</p>
+   <p>签名私钥只存放在独立控制仓受保护的 Environment Secret，不进入私有构建仓、发布任务、生产平台或公开文件。控制仓绑定准确构建产物、镜像摘要及前序发行指纹。旧版离线签名不是日常发行入口。</p>
   </div>
   <div className="panel section">
    <div className="sectionhead"><h2>最近发行任务</h2><span className="muted">最近 10 次</span></div>
-   {state?.runs?.length?<div className="table-scroll"><table><thead><tr><th>类型</th><th>运行</th><th>状态</th><th>发起人</th><th>时间</th><th>记录</th></tr></thead><tbody>{state.runs.map(run=><tr key={run.id}><td>{run.workflow==='ota'?'OTA 自动发行':run.workflow==='publish'?'签名发布':'构建签名包'}</td><td>#{run.runNumber}<small>{run.headSha.slice(0,10)}</small></td><td><b>{statusLabel[run.status]||run.status}</b>{run.conclusion&&<small>{statusLabel[run.conclusion]||run.conclusion}</small>}</td><td>{run.actor||'—'}</td><td>{date(run.createdAt)}</td><td><a href={run.url} target="_blank" rel="noopener noreferrer">查看详情</a></td></tr>)}</tbody></table></div>:<div className="empty"><h3>暂无发行任务</h3><p>发起首次构建后，这里会显示构建、签名与发布状态。</p></div>}
+   {state?.runs?.length?<div className="table-scroll"><table><thead><tr><th>类型</th><th>运行</th><th>状态</th><th>发起人</th><th>时间</th><th>记录</th></tr></thead><tbody>{state.runs.map(run=><tr key={run.id}><td>{run.workflow==='ota'?'OTA 候选构建':run.workflow==='publish'?'签名发布':'构建签名包'}</td><td>#{run.runNumber}<small>{run.headSha.slice(0,10)}</small></td><td><b>{statusLabel[run.status]||run.status}</b>{run.conclusion&&<small>{statusLabel[run.conclusion]||run.conclusion}</small>}</td><td>{run.actor||'—'}</td><td>{date(run.createdAt)}</td><td><a href={run.url} target="_blank" rel="noopener noreferrer">查看详情</a></td></tr>)}</tbody></table></div>:<div className="empty"><h3>暂无发行任务</h3><p>发起首次构建后，这里会显示构建、签名与发布状态。</p></div>}
   </div>
  </section>;
 }

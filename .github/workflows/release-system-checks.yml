@@ -23,6 +23,8 @@ on:
       - 'apps/platform-web/lib/github-app.mjs'
       - 'infra/release-signer/**'
       - 'infra/release-toolkit/**'
+      - 'infra/ota-control/**'
+      - 'docs/OTA-FREE-CONTROL.md'
       - 'infra/updater/**'
       - 'compose.yaml'
       - 'scripts/install-release-system.sh'
@@ -64,6 +66,10 @@ jobs:
           ruby -e 'require "yaml"; ARGV.each { |f| YAML.load_file(f, aliases: true) }' .github/workflows/release-v2.yml .github/workflows/ota-release.yml .github/workflows/ota-readiness.yml .github/workflows/release-system-checks.yml
           bash -n scripts/install-release-system.sh
           python3 -m py_compile infra/release-toolkit/trust.py infra/release-toolkit/trust-bootstrap.py infra/updater/migrate-trust.py
+          ruby -e 'require "yaml"; ARGV.each { |f| YAML.load_file(f, aliases: true) }' infra/ota-control/templates/*.yml
+          python3 infra/ota-control/export.py --out "$RUNNER_TEMP/ota-public-control"
+          python3 -m unittest discover -s "$RUNNER_TEMP/ota-public-control/tests" -v
+          node --check "$RUNNER_TEMP/ota-public-control/infra/release-toolkit/publish-release.mjs"
       - name: TypeScript and production build
         run: pnpm typecheck && pnpm build
       - name: Unit, worker and schema regression tests
@@ -85,11 +91,11 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          git archive --format=zip --prefix=ccvv-ailab-ota-trust-migration-alpha5/ HEAD -o dist/ccvv-ailab-ota-trust-migration-alpha5-source.zip
-          sha256sum dist/ccvv-ailab-ota-trust-migration-alpha5-source.zip > dist/ccvv-ailab-ota-trust-migration-alpha5-source.zip.sha256
+          git archive --format=zip --prefix=ccvv-ailab-ota-free-control-alpha5/ HEAD -o dist/ccvv-ailab-ota-free-control-alpha5-source.zip
+          sha256sum dist/ccvv-ailab-ota-free-control-alpha5-source.zip > dist/ccvv-ailab-ota-free-control-alpha5-source.zip.sha256
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: ccvv-ailab-ota-trust-migration-alpha5-source
+          name: ccvv-ailab-ota-free-control-alpha5-source
           path: dist/
           if-no-files-found: error
           retention-days: 30

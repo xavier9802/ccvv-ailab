@@ -1,5 +1,7 @@
 # OTA Engine 3.0 (alpha integration)
 
+**GitHub Free production path:** [OTA-FREE-CONTROL.md](OTA-FREE-CONTROL.md) supersedes the private-repository signer setup below. Never configure the new signing private key in the unprotected private source repository.
+
 The routine path is a reviewed change to `release/ota-request.json` on protected main. The version must match package.json. The sample is deliberately not accepted as a live request until the owner replaces all example waiver reasons with real decisions. No request file is shipped by default; merging the implementation does not publish an update.
 
 ## One-time trust configuration
