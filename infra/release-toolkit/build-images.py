@@ -17,21 +17,27 @@ def main():
     names=['ci-tests.log','license-report.json','sbom.spdx.json','THIRD_PARTY_NOTICES.txt']
     for n in names:shutil.copyfile(evidence/n,dest/n)
     require(json.loads((dest/'license-report.json').read_bytes()).get('status')=='PASS','LICENSE_GATE')
+    packaged=Path('compliance/packaged/THIRD_PARTY_NOTICES.txt')
+    require(not packaged.exists() and not packaged.is_symlink(),'PACKAGED_NOTICES_ALREADY_EXISTS')
+    with packaged.open('xb') as f:f.write((dest/'THIRD_PARTY_NOTICES.txt').read_bytes())
     components={};kinds=['core']+(['worker'] if a.worker else [])+(['runtime'] if a.runtime_base else [])
-    for k in kinds:
-        repo=f'ghcr.io/{a.owner}/ccvv-ailab-{k}';tag=f'{repo}:candidate-{a.version}-{a.run}';metadata=dest/f'{k}.build.json'
-        dockerfile={'core':'Dockerfile.selfhost','worker':'Dockerfile.worker','runtime':'Dockerfile.runtime'}[k]
-        args=['docker','buildx','build','--platform','linux/amd64','--provenance=false','--sbom=false','--push','--metadata-file',str(metadata),'--tag',tag,'--label',f'org.opencontainers.image.revision={a.source_commit}','--file',dockerfile]
-        if k=='core':args+=['--build-arg','NP_BUILD_VERSION='+a.version]
-        if k=='runtime':args+=['--build-arg','NODE_BASE='+a.runtime_base]
-        subprocess.run(args+['.'],check=True);digest=json.loads(metadata.read_text())['containerimage.digest'];ref=repo+'@'+digest
-        require(IMAGE.fullmatch(ref) and not ref.endswith('0'*64),'BUILD_DIGEST')
-        manifest=json.loads(cmd('docker','buildx','imagetools','inspect','--raw',ref));mt=manifest.get('mediaType');require(mt in ['application/vnd.oci.image.manifest.v1+json','application/vnd.docker.distribution.manifest.v2+json'] and 'manifests' not in manifest,'NOT_SINGLE_IMAGE_MANIFEST')
-        subprocess.run(['docker','pull','--platform','linux/amd64',ref],check=True)
-        image=json.loads(cmd('docker','image','inspect',ref))[0];require(image.get('Os')=='linux' and image.get('Architecture')=='amd64' and ref in image.get('RepoDigests',[]),'IMAGE_PLATFORM_OR_DIGEST')
-        (dest/f'{k}.image.json').write_bytes(encode({'ref':ref,'platform':'linux/amd64','manifestType':mt}))
-        subprocess.run([a.syft,'scan','docker:'+ref,'-o','spdx-json='+str(dest/f'{k}.spdx.json')],check=True)
-        components[k]=ref;names.extend([f'{k}.image.json',f'{k}.spdx.json'])
+    try:
+        for k in kinds:
+            repo=f'ghcr.io/{a.owner}/ccvv-ailab-{k}';tag=f'{repo}:candidate-{a.version}-{a.run}';metadata=dest/f'{k}.build.json'
+            dockerfile={'core':'Dockerfile.selfhost','worker':'Dockerfile.worker','runtime':'Dockerfile.runtime'}[k]
+            args=['docker','buildx','build','--platform','linux/amd64','--provenance=false','--sbom=false','--push','--metadata-file',str(metadata),'--tag',tag,'--label',f'org.opencontainers.image.revision={a.source_commit}','--file',dockerfile]
+            if k=='core':args+=['--build-arg','NP_BUILD_VERSION='+a.version]
+            if k=='runtime':args+=['--build-arg','NODE_BASE='+a.runtime_base]
+            subprocess.run(args+['.'],check=True);digest=json.loads(metadata.read_text())['containerimage.digest'];ref=repo+'@'+digest
+            require(IMAGE.fullmatch(ref) and not ref.endswith('0'*64),'BUILD_DIGEST')
+            manifest=json.loads(cmd('docker','buildx','imagetools','inspect','--raw',ref));mt=manifest.get('mediaType');require(mt in ['application/vnd.oci.image.manifest.v1+json','application/vnd.docker.distribution.manifest.v2+json'] and 'manifests' not in manifest,'NOT_SINGLE_IMAGE_MANIFEST')
+            subprocess.run(['docker','pull','--platform','linux/amd64',ref],check=True)
+            image=json.loads(cmd('docker','image','inspect',ref))[0];require(image.get('Os')=='linux' and image.get('Architecture')=='amd64' and ref in image.get('RepoDigests',[]),'IMAGE_PLATFORM_OR_DIGEST')
+            (dest/f'{k}.image.json').write_bytes(encode({'ref':ref,'platform':'linux/amd64','manifestType':mt}))
+            subprocess.run([a.syft,'scan','docker:'+ref,'-o','spdx-json='+str(dest/f'{k}.spdx.json')],check=True)
+            components[k]=ref;names.extend([f'{k}.image.json',f'{k}.spdx.json'])
+    finally:
+        packaged.unlink(missing_ok=True)
     result={'format':1,'version':a.version,'sourceCommit':a.source_commit,'run':a.run,'components':components,'evidence':{n:sha(read(dest/n,64*1024*1024)) for n in names}}
     (dest/'candidate.json').write_bytes(encode(result));candidate(dest/'candidate.json');print('Private candidate artifact ready; NOT signed or published to update feed.')
 if __name__=='__main__':

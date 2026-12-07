@@ -17,3 +17,5 @@ compliance/output/
 
 __pycache__/
 *.pyc
+
+/compliance/packaged/THIRD_PARTY_NOTICES.txt

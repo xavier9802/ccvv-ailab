@@ -10,6 +10,25 @@ def digest(path):
     return hashlib.sha256(p.read_bytes()).hexdigest()
 def load(path):
     return json.loads(Path(path).read_text(encoding='utf-8'))
+UNKNOWN_LICENSES={'','NOASSERTION','NONE','UNKNOWN','UNLICENSED'}
+def license_gaps(sbom):
+    packages=sbom.get('packages')
+    if not isinstance(packages,list) or not packages:
+        return [{'reason':'SBOM_EMPTY'}]
+    gaps=[]
+    for package in packages:
+        declared=str(package.get('licenseDeclared') or '').strip()
+        concluded=str(package.get('licenseConcluded') or '').strip()
+        raw_info=package.get('licenseInfoInFiles') or []
+        info=[v for v in raw_info if isinstance(v,str) and v.strip().upper() not in UNKNOWN_LICENSES] if isinstance(raw_info,list) else []
+        if declared.upper() in UNKNOWN_LICENSES and concluded.upper() in UNKNOWN_LICENSES and not info:
+            gaps.append({'name':package.get('name'),'version':package.get('versionInfo'),
+                'spdxId':package.get('SPDXID'),'purpose':package.get('primaryPackagePurpose'),
+                'source':package.get('sourceInfo'),'declared':declared,'concluded':concluded,
+                'purl':next((v.get('referenceLocator') for v in package.get('externalRefs',[]) if v.get('referenceType')=='purl'),None),
+                'reason':'NO_VERIFIED_LICENSE_METADATA'})
+    return gaps
+
 def main():
     p=argparse.ArgumentParser()
     p.add_argument('--candidate',required=True);p.add_argument('--request',required=True)
@@ -60,15 +79,13 @@ def main():
     image_files=[k for k in files if k.endswith('.spdx.json')]
     image_files=[k for k in image_files if k!='sbom.spdx.json']
     image_ok=bool(image_files) and license_report.get('status')=='PASS' and license_report.get('blockedCount')==0
+    image_findings={}
     for name in image_files:
-        sbom=load(root/name);packages=sbom.get('packages')
-        if not isinstance(packages,list) or not packages: image_ok=False;continue
-        for package in packages:
-            declared=str(package.get('licenseDeclared') or '').strip()
-            concluded=str(package.get('licenseConcluded') or '').strip()
-            info=package.get('licenseInfoInFiles') or []
-            if declared in ('','NOASSERTION','NONE') and concluded in ('','NOASSERTION','NONE') and not info:
-                image_ok=False
+        gaps=license_gaps(load(root/name));image_findings[name]=gaps
+        if gaps:image_ok=False
+        for gap in gaps:
+            # Private candidate job only; never print private source evidence in the public controller.
+            print(json.dumps({'imageLicenseGap':name,**gap},sort_keys=True))
     add('imageLicenses',image_ok,['license-report.json']+image_files,'IMAGE_LICENSE_METADATA_INCOMPLETE_OR_UNREVIEWED')
     add('backupRestore',
         'verified backup/restore' in log and 'real app-role custom archive restore' in log
@@ -76,7 +93,7 @@ def main():
         ['ci-tests.log'],'DATABASE_OR_STORAGE_RESTORE_EVIDENCE_MISSING')
     out={'format':1,'sourceCommit':candidate['sourceCommit'],'run':candidate['run'],
          'candidateSha256':digest(a.candidate),'checks':checks,'evidence':files,
-         'status':'PASS' if not errors else 'BLOCKED','errors':errors,
+         'status':'PASS' if not errors else 'BLOCKED','errors':errors,'imageLicenseFindings':image_findings,
          'scope':{'performance':'per-app cgroup sample, not whole-host capacity certification',
                   'pwa':'real Chrome and local app-origin smoke, not production-domain certification'}}
     Path(a.output).write_text(json.dumps(out,sort_keys=True,indent=2)+'\n',encoding='utf-8')

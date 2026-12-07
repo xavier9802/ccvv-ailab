@@ -32,3 +32,6 @@ Transient workflow failures can be retried without rebuilding successful jobs. D
 - No private signing key in source repository, public control repository files, artifacts, logs, GPT context or production host.
 - The public control repository never executes private artifact content; it parses a strict allowlisted archive and signs only digest-pinned images.
 - Five-minute polling is read-only until a complete valid candidate is discovered; concurrency and feed sequence pins prevent duplicate/replayed publication.
+
+## Free authority correction
+The private main branch is not protected on GitHub Free. Instead of requiring paid branch protection or trusting an arbitrary source write, the public protected controller uses a short-lived exact-commit release intent submitted by GPT through its protected PR process. The intent pins the canonical request hash, version, source commit and preceding signed feed digest/sequence. The user does not manually authorize each package. This is a single-owner protected-control model, not independent two-person approval. Without exact intent and passing evidence, no publication is allowed. A candidate's per-app tests do not replace the platform-level acceptance requirements in docs/V0.5.0-ACCEPTANCE.md.

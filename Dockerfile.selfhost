@@ -20,6 +20,10 @@ ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0 NP_
 COPY --from=builder --chown=node:node /repo/apps/platform-web/.next/standalone ./
 COPY --from=builder --chown=node:node /repo/apps/platform-web/.next/static ./apps/platform-web/.next/static
 COPY --from=builder --chown=node:node /repo/apps/platform-web/public ./apps/platform-web/public
+# Keep project licensing status, upstream attributions and generated dependency notices with each runtime image.
+COPY LICENSE NOTICE THIRD_PARTY_LICENSES.md /usr/share/doc/ccvv-ailab/
+COPY licenses/ /usr/share/doc/ccvv-ailab/upstream/
+COPY compliance/packaged/ /usr/share/doc/ccvv-ailab/dependencies/
 USER node
 EXPOSE 3000
 CMD ["node", "apps/platform-web/server.js"]
