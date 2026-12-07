@@ -3,7 +3,7 @@
   "channel": "stable",
   "stage": "stable",
   "worker": true,
-  "notes": "CCVV AILAB V0.5.0 · Next.js Native Runtime 2.0：NPKG 3.0、原生应用构建、应用配置与密钥轮换、独立 PostgreSQL、持久化存储与缓存、应用生命周期及数据恢复、PWA 兼容性。兼容既有 NPKG V2；新能力须通过主机就绪门禁后启用。",
+  "notes": "CCVV AILAB V0.5.0 · Next.js Native Runtime 2.0 + OTA Engine 3.0：GPT 开发提交后自动构建 Core / Worker、运行测试与七项证据门禁、独立可信签名并发布 OTA 更新源；AILAB 后台自动发现正式更新，管理员点击一次即可执行备份、预检、部署、健康检查及失败恢复。兼容既有 NPKG V2；未知镜像许可证、证据缺失或安全门禁失败时自动阻断发行。",
   "rollbackCompatible": true,
   "waivers": {},
   "catchupCompatibility": null
