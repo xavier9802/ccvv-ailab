@@ -36,7 +36,7 @@ test('NPKG3 signed configuration, explicit publisher approval and legacy reader'
  const s=specFrom(info,policy),args=nativeArgs(s,'instance','/opt/ailab');
  assert.ok(args.includes('type=bind,src='+configPath(s,'/opt/ailab')+',dst=/run/ailab-app-config.json,readonly'));
  assert.ok(args.includes(configBootstrap(configuration)));assert.ok(!args.includes('fixture-secret'));
- assert.throws(()=>compatibleReplacement(s,{...s,version:'1.0.1'},'upgrade'),/CONFIG_UPGRADE_UNSUPPORTED/);
+ assert.equal(compatibleReplacement(s,{...s,version:'1.0.1'},'upgrade'),true);
  assert.notEqual(configPath(s),configPath({...s,manifestDigest:'b'.repeat(64)}));
  const corrupted=await readFile(path);corrupted[4]=50;await writeFile(join(d,'wrong.npkg'),corrupted);
  await assert.rejects(inspectPackage(join(d,'wrong.npkg'),policy),/FORMAT_MISMATCH/);

@@ -4,6 +4,7 @@ import {constants} from 'node:fs';
 import {MAX_PACKAGE} from '../../packages/contracts/npkg2.mjs';
 import {join} from 'node:path';
 import {activate,cleanupInstall} from './installer-engine.mjs';
+import {loadConfiguration} from './app-config-manager.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const fail=c=>{throw Error(c)};
 export function archivePath(id,root='/installer'){if(typeof id!=='string'||!uuid.test(id))fail('ARCHIVE_ID_INVALID');return join(root,'archives',id+'.npkg');}
@@ -13,12 +14,14 @@ export async function archivePackage(source,id,root='/installer'){
  }catch(e){if(output)await unlink(target).catch(()=>{});throw e;}finally{await input.close().catch(()=>{});await output?.close().catch(()=>{});}
 }
 export async function removeArchive(id,root='/installer'){if(id)await unlink(archivePath(id,root)).catch(e=>{if(e.code!=='ENOENT')throw e});}
-export function compatibleReplacement(current,next,operation){if(!current||!next||current.appId!==next.appId||current.slug!==next.slug||current.basePath!==next.basePath||current.kind!==next.kind)fail('RELEASE_IDENTITY_MISMATCH');if(current.configuration||next.configuration)fail('APP_CONFIG_UPGRADE_UNSUPPORTED');const ver=s=>s.split('.').map(BigInt);const a=ver(current.version),b=ver(next.version);let order=0;for(let i=0;i<3;i++){if(b[i]!==a[i]){order=b[i]>a[i]?1:-1;break;}}if(operation==='upgrade'&&order!==1||operation==='rollback'&&order===0)fail('RELEASE_VERSION_CONFLICT');return true;}
+export function compatibleReplacement(current,next,operation){if(!current||!next||current.appId!==next.appId||current.slug!==next.slug||current.basePath!==next.basePath||current.kind!==next.kind)fail('RELEASE_IDENTITY_MISMATCH');if(current.database||next.database)fail('DATABASE_UPGRADE_UNSUPPORTED');if(current.storage||next.storage)fail('APP_STORAGE_UPGRADE_UNSUPPORTED');const ver=s=>s.split('.').map(BigInt);const a=ver(current.version),b=ver(next.version);let order=0;for(let i=0;i<3;i++){if(b[i]!==a[i]){order=b[i]>a[i]?1:-1;break;}}if(operation==='upgrade'&&order!==1||operation==='rollback'&&order===0)fail('RELEASE_VERSION_CONFLICT');return true;}
 export function sameRelease(a,b){return JSON.stringify(Object.entries(a).sort())===JSON.stringify(Object.entries(b).sort());}
 // Both releases must be fully extracted and checked before the existing route is touched.
 // Once an external operation is ambiguous, stop and require reconciliation.
-export async function switchRelease(current,next,{oldPrepared,newPrepared,ctx,operation='upgrade',execute=activate,cleanup=cleanupInstall}){
+export async function switchRelease(current,next,{oldPrepared,newPrepared,ctx,operation='upgrade',execute=activate,cleanup=cleanupInstall,verifyConfiguration=loadConfiguration}){
  compatibleReplacement(current,next,operation);
+ // Preflight both immutable release-scoped configurations before removing any route.
+ for(const spec of [current,next])if(spec.configuration)await verifyConfiguration(spec,ctx.root??'/installer');
  await ctx.progress?.('SWITCH_REMOVE_OLD');
  await execute(current,'uninstall',ctx);
  let published=false;

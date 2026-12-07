@@ -1,6 +1,6 @@
 // No secret values in the signed manifest. Names are deliberately restricted.
 const names=/^(?:APP_[A-Z][A-Z0-9_]{0,63}|OPENAI_API_KEY|ANTHROPIC_API_KEY|GEMINI_API_KEY|DEEPSEEK_API_KEY|DASHSCOPE_API_KEY)$/;
-const reserved=new Set(['APP_DATABASE_MODE','APP_BASE_PATH','APP_CONFIG_FILE']);
+const reserved=new Set(['APP_DATABASE_MODE','APP_BASE_PATH','APP_CONFIG_FILE','APP_DATA_DIR']);
 const fail=c=>{throw Error(c)};
 export function configurationSchema(input){
  if(!Array.isArray(input)||input.length>32)fail('APP_CONFIG_SCHEMA_INVALID');
