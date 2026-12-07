@@ -22,7 +22,7 @@ class OtaTests(unittest.TestCase):
         m={'format':1,'product':'ccvv-ailab','version':'0.4.0-alpha.3','sequence':4,'fromSequence':3,'channel':'stable','issuedAt':now-5,'expiresAt':now+600,'components':{'core':self.image},'migrations':[],'notes':'Fixture baseline','rollbackCompatible':True}
         raw=self.d/'baseline.json';raw.write_bytes(rt.encode(m))
         subprocess.run([sys.executable,str(ROOT/'infra/updater/release-sign.py'),str(raw),str(self.key),str(self.site/'stable.json'),'--key-id','fixture'],check=True)
-        self.request={'version':'0.4.0-alpha.5','channel':'stable','stage':'alpha','worker':False,'notes':'Fixture OTA release notes','rollbackCompatible':True,'waivers':{k:'Synthetic test only: manual validation was not performed.' for k in ota.MANUAL_GATES}}
+        self.request={'version':'0.4.0-alpha.5','channel':'stable','stage':'alpha','worker':False,'notes':'Fixture OTA release notes','rollbackCompatible':True,'catchupCompatibility':'Synthetic fixture attestation of direct Core-only compatibility.','waivers':{k:'Synthetic test only: manual validation was not performed.' for k in ota.MANUAL_GATES}}
         evidence={'ci-tests.log':b'fixture','license-report.json':rt.encode({'status':'PASS','blockedCount':0}),'sbom.spdx.json':b'{}','THIRD_PARTY_NOTICES.txt':b'fixture','core.spdx.json':rt.encode({'spdxVersion':'SPDX-2.3','packages':[{'name':'fixture'}]}),'core.image.json':rt.encode({'ref':self.image,'platform':'linux/amd64','manifestType':'application/vnd.oci.image.manifest.v1+json'})}
         for name,content in evidence.items():(self.d/name).write_bytes(content)
         self.candidate=self.d/'candidate.json';self.candidate.write_bytes(rt.encode({'format':1,'version':self.request['version'],'sourceCommit':'a'*40,'run':'123-1','components':{'core':self.image},'evidence':{k:rt.sha(v) for k,v in evidence.items()}}))
@@ -57,6 +57,13 @@ class OtaTests(unittest.TestCase):
             with self.assertRaisesRegex(rt.Reject,'OTA_ROUTE_SET_MISMATCH'):
                 ota.stage_bundle(self.site,bundle,self.request)
         self.assertFalse((self.site/'stable/from-4.json').exists())
+    def test_no_attestation_limits_release_to_immediate_source(self):
+        bundle=self.d/'bundle';self.request['catchupCompatibility']=None
+        with patch.dict(os.environ,self.env):
+            ota.sign_bundle(self.site,bundle,self.candidate,self.request)
+            result=ota.stage_bundle(self.site,bundle,self.request)
+        self.assertEqual(result['sources'],[4])
+        self.assertFalse((self.site/'stable/from-3.json').exists())
     def test_wrong_fingerprint_rejected(self):
         with patch.dict(os.environ,{**self.env,'RELEASE_PUBLIC_KEY_SHA256':'0'*64}):
             with self.assertRaisesRegex(rt.Reject,'TRUSTED_PUBLIC_KEY_FINGERPRINT_MISMATCH'):

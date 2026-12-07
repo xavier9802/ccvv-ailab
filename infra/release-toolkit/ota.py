@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import release as rt
 
 REQUEST = Path('release/ota-request.json')
-KEYS = {'version','channel','stage','worker','notes','rollbackCompatible','waivers'}
+KEYS = {'version','channel','stage','worker','notes','rollbackCompatible','waivers','catchupCompatibility'}
 MANUAL_GATES = {'stagingUpgrade','performance','pwa','security','imageLicenses','backupRestore'}
 def request(path=REQUEST, package=Path('package.json')):
     r=rt.load(path)
@@ -17,6 +17,8 @@ def request(path=REQUEST, package=Path('package.json')):
     rt.require(type(r['worker']) is bool and r['rollbackCompatible'] is True,'OTA_COMPATIBILITY_ATTESTATION_REQUIRED')
     rt.require(isinstance(r['notes'],str) and 8<=len(r['notes'].strip())<=8000,'OTA_NOTES')
     rt.require(isinstance(r['waivers'],dict) and set(r['waivers'])==MANUAL_GATES and all(isinstance(v,str) and 20<=len(v.strip())<=1000 and not v.startswith('EXAMPLE ONLY') for v in r['waivers'].values()),'OTA_EXPLICIT_WAIVERS_REQUIRED')
+    reason=r['catchupCompatibility']
+    rt.require(reason is None or (isinstance(reason,str) and 20<=len(reason.strip())<=1000 and not reason.startswith('EXAMPLE ONLY')),'OTA_CATCHUP_ATTESTATION_INVALID')
     return r
 
 def make_policy(channel,key_id):
@@ -91,7 +93,7 @@ def sign_bundle(root,out,candidate_path,r):
         trusted_public(pub)
         sources=compatible_sources(root,policy,pub,r['version'])
         source=sources[0]
-        if r['worker']:sources=sources[:1]
+        if r['worker'] or not r['catchupCompatibility']:sources=sources[:1]
         args=dict(policy=out/'policy.json',candidate=candidate_path,source=source,highest=source)
         args['policy'].write_bytes(rt.encode(policy))
         notes=out/'notes.md';notes.write_text(r['notes'],encoding='utf-8')
@@ -127,7 +129,7 @@ def stage_bundle(root,bundle,r):
     actual=subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True).strip()
     rt.require(re.fullmatch(r'[a-f0-9]{40}',expected) and expected==actual,'RELEASE_BASE_MOVED')
     sources=compatible_sources(root,policy,pub,r['version'])
-    if r['worker']:sources=sources[:1]
+    if r['worker'] or not r['catchupCompatibility']:sources=sources[:1]
     source=sources[0]
     rt.require({p.name for p in bundle.glob('from-*.json')}=={f'from-{n}.json' for n in sources[1:]},'OTA_ROUTE_SET_MISMATCH')
     envelope=bundle/'signed.json'
