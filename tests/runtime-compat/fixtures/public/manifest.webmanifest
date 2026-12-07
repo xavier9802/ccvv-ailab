@@ -1,0 +1,1 @@
+{"name":"Runtime compatibility fixture","short_name":"Fixture","id":"/apps/notes/","scope":"/apps/notes/","start_url":"/apps/notes/runtime-check/action","display":"standalone","icons":[{"src":"/apps/notes/runtime-icon-192.png","sizes":"192x192","type":"image/png"},{"src":"/apps/notes/runtime-icon-512.png","sizes":"512x512","type":"image/png"}]}

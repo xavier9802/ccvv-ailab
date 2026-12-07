@@ -7,11 +7,14 @@ import {tmpdir} from 'node:os';
 import {spawn,spawnSync} from 'node:child_process';
 import {createServer} from 'node:net';
 import {generateKeyPairSync} from 'node:crypto';
-import {stageNative} from '../../scripts/stage-native.mjs';
+import {prepareNative} from '../../scripts/build-native.mjs';
+import {verifyPwa} from '../../services/selfhost-worker/app-pwa-check.mjs';
+import {browserSmoke} from './browser-smoke.mjs';
+import {fixturePng} from './png-fixture.mjs';
 import {buildPackage,inspectPackage,extractPackage} from '../../packages/contracts/npkg2.mjs';
 const repo=resolve(dirname(fileURLToPath(import.meta.url)),'../..'),app=join(repo,'apps/notes');
 const fixture=join(repo,'tests/runtime-compat/fixtures');
-const additions=['app/runtime-check','pages/compat-legacy.tsx','public/runtime-check.json','licenses','proxy.ts'];
+const additions=['app/runtime-check','pages/compat-legacy.tsx','public/runtime-check.json','public/manifest.webmanifest','public/sw.js','public/runtime-offline.html','licenses','proxy.ts'];
 const exists=async p=>{try{await lstat(p);return true;}catch(e){if(e.code==='ENOENT')return false;throw e}};
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 const work=await mkdtemp(join(tmpdir(),'ailab-native-real-'));
@@ -19,15 +22,16 @@ let child,output='',created=[],oldConfig;const configPath=join(app,'next.config.
 try{
  for(const rel of additions)if(await exists(join(app,rel)))throw Error('FIXTURE_DESTINATION_EXISTS '+rel);
  for(const rel of additions){const target=join(app,rel);await mkdir(dirname(target),{recursive:true});created.push(target);await cp(join(fixture,rel),target,{recursive:true});}
+ for(const size of [192,512]){const p=join(app,'public','runtime-icon-'+size+'.png');if(await exists(p))throw Error('FIXTURE_DESTINATION_EXISTS');created.push(p);await writeFile(p,fixturePng(size),{flag:'wx'});}
  oldConfig=await readFile(configPath,'utf8');const handler=join(app,'runtime-cache-handler.cjs');if(await exists(handler))throw Error('FIXTURE_DESTINATION_EXISTS');created.push(handler);await cp(join(repo,'sdk/native/cache-handler.cjs'),handler);await writeFile(configPath,oldConfig.replace("  poweredByHeader: false","  cacheHandler: fileURLToPath(new URL('./runtime-cache-handler.cjs',import.meta.url)),\n  cacheMaxMemorySize: 0,\n  poweredByHeader: false"));
  const build=spawnSync('pnpm',['--filter','@next-platform/notes','build'],{cwd:repo,env:{...process.env,APP_BASE_PATH:'/apps/notes',NEXT_TELEMETRY_DISABLED:'1',AILAB_INCREMENTAL_CACHE_DIR:join(work,'build-cache'),AILAB_CACHE_NAMESPACE:'fixture-build'},stdio:'inherit',timeout:240000});
  if(build.status!==0)throw Error('NEXT_FIXTURE_BUILD_FAILED');
  const sbom=join(work,'fixture-sbom.json');
  await writeFile(sbom,JSON.stringify({spdxVersion:'SPDX-2.3',packages:[],comment:'TEST FIXTURE ONLY; not distribution evidence'}));
  const stage=join(work,'stage');
- await stageNative(app,stage,sbom,'apps/notes/server.js');
  const {privateKey,publicKey}=generateKeyPairSync('ed25519');
- const manifest={id:'com.xavier.notes',slug:'notes',version:'1.3.0',name:'Runtime compatibility fixture',description:'Not a production release',kind:'native',basePath:'/apps/notes',platform:'0.4.x',runtime:'ailab-node22-v1',runtimeDigest:'a'.repeat(64),arch:'linux/amd64',memoryMiB:320,cpu:.5,stateless:true,entrypoint:'apps/notes/server.js'};
+ const draft={id:'com.xavier.notes',slug:'notes',version:'1.3.0',name:'Runtime compatibility fixture',description:'Not a production release',kind:'native',basePath:'/apps/notes',platform:'0.5.x',pwa:{manifest:'/apps/notes/manifest.webmanifest',serviceWorker:'/apps/notes/sw.js'},runtime:'ailab-node22-v1',runtimeDigest:'a'.repeat(64),arch:'linux/amd64',memoryMiB:320,cpu:.5,stateless:true,entrypoint:'apps/notes/server.js'};
+ const {manifest}=await prepareNative({project:app,manifest:draft,stage,sbom,outputManifest:join(work,'normalized.json')});
  const pkg=join(work,'fixture.npkg');
  await buildPackage({format:3,root:stage,manifest,keyId:'fixture',privateKey:privateKey.export({type:'pkcs8',format:'pem'}),out:pkg});
  const info=await inspectPackage(pkg,{keys:[{id:'fixture',publicKey:publicKey.export({type:'spki',format:'pem'}),appIds:[manifest.id]}]});
@@ -55,7 +59,11 @@ try{
  const before=await isr();assert.equal(await isr(),before,'cached ISR');await pause(2400);let after=before;for(let i=0;i<15&&after===before;i++){after=await isr();if(after===before)await pause(400);}assert.notEqual(after,before,'ISR revalidation');
  console.log('PASS: real Next proxy and time-based ISR with local cache adapter.');
  console.log('PASS: signed real Next standalone package, basePath, asset, deep link, SSR/RSC, static generation, Pages Router, GET/POST route handlers, runtime environment, streaming response body, public asset.');
- console.log('NOT_RUN: browser hydration, Server Actions, image optimization, service worker/offline, Docker isolation, production storage/database.');
+ await verifyPwa({basePath:manifest.basePath,pwa:manifest.pwa},origin.slice(0,-manifest.basePath.length));
+ const image=await req('/_next/image?url=%2Fapps%2Fnotes%2Fruntime-icon-192.png&w=128&q=75');assert.match(image.headers.get('content-type')||'',/^image\//);assert.ok((await image.arrayBuffer()).byteLength>16);
+ await browserSmoke(origin,work);
+ console.log('PASS: V5 PWA contract, real Next image optimizer, Native Builder 2.0 detection.');
+ console.log('NOT_RUN: Docker isolation, production storage/database, Cache Components, arbitrary ORM migrations.');
 }catch(e){console.error(output);throw e;}
 finally{
  if(child){child.kill('SIGTERM');await Promise.race([new Promise(r=>child.once('exit',r)),pause(3000)]);if(child.exitCode===null)child.kill('SIGKILL');}
