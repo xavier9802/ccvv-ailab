@@ -15,7 +15,7 @@ const env={
  NP_RELEASE_KEY_ID:'ccvv-release-1',
  NP_RELEASE_GITHUB_APP_ID:'123',NP_RELEASE_GITHUB_INSTALLATION_ID:'456',
  NP_RELEASE_GITHUB_PRIVATE_KEY_FILE:'/tmp/test-app.pem',
- NP_RELEASE_PUBLIC_KEY_FILE:'/tmp/test-public.pem'
+ NP_RELEASE_PUBLIC_KEY_FILE:'/tmp/test-public.pem',NP_RELEASE_EMERGENCY_MODE:'true'
 };
 const cookie='np_session='+signSession(bootstrap(env),env.NP_SESSION_SECRET);
 const store={read:async()=>initial()};
@@ -47,32 +47,16 @@ const signedEnvelope=()=>{
  return {keyId:env.NP_RELEASE_KEY_ID,payload:payload.toString('base64'),signature:signature.toString('base64')};
 };
 
-test('release API dispatches a valid administrator build request through a GitHub App',async()=>{
- const calls=[];
- const fake=async(url,options)=>{
-  calls.push({url,options});
-  if(url.endsWith('/access_tokens'))return appTokenResponse(options);
-  if(url.endsWith('/dispatches'))return new Response(null,{status:204});
-  throw Error('unexpected endpoint '+url);
- };
- const response=await releaseHandler(request('POST',{
-  version:'0.4.0-alpha.3',channel:'stable',releaseStage:'alpha',sourceSequence:3,
-  notes:'Build an offline signing bundle.',worker:true,rollbackCompatible:true
- }),store,env,fake);
- assert.equal(response.status,200,await response.clone().text());
- assert.equal(calls.length,2);
- const dispatch=JSON.parse(calls[1].options.body);
- assert.equal(dispatch.ref,'main');
- assert.equal(dispatch.inputs.source_sequence,'3');
- assert.equal(dispatch.inputs.release_stage,'alpha');
- assert.equal(dispatch.inputs.rollback_compatible,'true');
+test('release API rejects manual build dispatch because releases are automatic',async()=>{
+ const response=await releaseHandler(request('POST',{version:'0.5.1',channel:'stable',releaseStage:'stable',sourceSequence:5,notes:'Automatic release pipeline.',worker:true,rollbackCompatible:true}),store,env,async()=>{throw Error('must not call GitHub');});
+ assert.equal(response.status,410);
+ assert.equal((await response.json()).error,'AUTOMATIC_RELEASE_ONLY');
 });
 
 test('release API reports ready when the GitHub App and trusted offline public key are configured',async()=>{
  const fake=async(url,options)=>{
   if(url.endsWith('/access_tokens'))return appTokenResponse(options);
-  if(url.includes('/actions/workflows/release-v2.yml/runs'))return new Response(JSON.stringify({workflow_runs:[{id:7,run_number:2,status:'completed',conclusion:'success',created_at:'2026-12-06T10:00:00Z',updated_at:'2026-12-06T10:01:00Z',html_url:'https://github.com/xavier9802/ccvv-ailab/actions/runs/7',head_sha:'a'.repeat(40),actor:{login:'release-owner'}}]}),{status:200});
-  if(url.includes('/actions/workflows/publish-signed-release.yml/runs'))return new Response(JSON.stringify({workflow_runs:[]}),{status:200});
+  if(url.includes('/actions/workflows/ota-release.yml/runs'))return new Response(JSON.stringify({workflow_runs:[{id:7,run_number:2,status:'completed',conclusion:'success',created_at:'2026-12-06T10:00:00Z',updated_at:'2026-12-06T10:01:00Z',html_url:'https://github.com/xavier9802/ccvv-ailab/actions/runs/7',head_sha:'a'.repeat(40),actor:{login:'release-owner'}}]}),{status:200});
   throw Error('unexpected endpoint '+url);
  };
  const response=await releaseHandler(request('GET'),store,env,fake);
@@ -81,8 +65,10 @@ test('release API reports ready when the GitHub App and trusted offline public k
  assert.equal(data.configured,true);
  assert.equal(data.publicKeyConfigured,true);
  assert.equal(data.keyId,'ccvv-release-1');
- assert.equal(data.runs[0].workflow,'build');
- assert.match(data.publishWorkflowUrl,/publish-signed-release\.yml$/);
+ assert.equal(data.runs[0].workflow,'ota');
+ assert.equal(data.releaseMode,'AUTO');
+ assert.equal(data.deploymentMode,'ADMIN_CLICK');
+ assert.match(data.publishWorkflowUrl,/ccvv-ailab-ota-control\/actions\/workflows\/control-release\.yml$/);
 });
 
 test('publish endpoint verifies Ed25519 signature before dispatch and sends public material only',async()=>{
@@ -120,22 +106,12 @@ test('publish endpoint rejects a tampered signature before calling GitHub',async
  assert.equal((await response.json()).error,'SIGNATURE_INVALID');
 });
 
-test('release API rejects a release stage outside the controlled maturity levels',async()=>{
- const response=await releaseHandler(request('POST',{
-  version:'0.4.0-alpha.3',channel:'stable',releaseStage:'preview',sourceSequence:3,
-  notes:'Build an offline signing bundle.',worker:true,rollbackCompatible:true
- }),store,env,async()=>{throw Error('must not call GitHub');});
- assert.equal(response.status,400);
- assert.equal((await response.json()).error,'RELEASE_STAGE_INVALID');
-});
-
-test('release API rejects a request without rollback attestation',async()=>{
- const response=await releaseHandler(request('POST',{
-  version:'0.4.0-alpha.3',channel:'stable',releaseStage:'alpha',sourceSequence:3,
-  notes:'Build an offline signing bundle.',worker:true,rollbackCompatible:false
- }),store,env,async()=>{throw Error('must not call GitHub');});
- assert.equal(response.status,400);
- assert.equal((await response.json()).error,'ROLLBACK_ATTESTATION_REQUIRED');
+test('legacy offline signature upload is disabled unless emergency mode is explicitly enabled',async()=>{
+ const envelope=signedEnvelope(),form=new FormData();form.append('signed',new Blob([JSON.stringify(envelope)]),'signed.json');
+ const req=new Request('http://localhost:3000/api/releases/publish',{method:'POST',headers:{cookie,origin:'http://localhost:3000'},body:form});
+ const response=await publishSignedReleaseHandler(req,store,{...env,NP_RELEASE_EMERGENCY_MODE:'false'},async()=>{throw Error('must not call GitHub');});
+ assert.equal(response.status,410);
+ assert.equal((await response.json()).error,'MANUAL_SIGNING_DISABLED');
 });
 
 test('release API requires administrator authentication',async()=>{

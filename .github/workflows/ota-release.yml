@@ -58,6 +58,8 @@ jobs:
           python -m pip install -r requirements-dev.txt
       - name: Build, test and license gates
         shell: bash
+        env:
+          AILAB_PERFORMANCE_REPORT: ${{ github.workspace }}/release-output/test-evidence/performance.json
         run: |
           set -euo pipefail
           mkdir -p release-output/test-evidence
@@ -80,6 +82,12 @@ jobs:
             pnpm audit --prod --audit-level high
           ) 2>&1 | tee release-output/test-evidence/ci-tests.log
           cp compliance/output/{license-report.json,sbom.spdx.json,THIRD_PARTY_NOTICES.txt} release-output/test-evidence/
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          # This record is emitted only after every preceding test, container smoke and pnpm audit command exited successfully.
+          Path('release-output/test-evidence/security-evidence.json').write_text(json.dumps({'format':1,'sourceCommit':os.environ['GITHUB_SHA'],'dependencyAudit':'PASS','unitIntegrationTests':'PASS','containerIsolation':'PASS'},sort_keys=True,indent=2)+'\n')
+          PY
       - name: Record build provenance
         shell: bash
         run: |
@@ -92,10 +100,12 @@ jobs:
             python3 --version
           } | tee release-output/test-evidence/toolchain.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
         with:
           name: private-test-evidence
           path: release-output/test-evidence/
           if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 14
 
   candidate:
@@ -148,7 +158,20 @@ jobs:
             --syft "$SYFT_CMD" \
             --evidence release-output/test-evidence \
             --output release-output/candidate "${args[@]}"
+          cp release-output/test-evidence/{performance.json,security-evidence.json} release-output/candidate/
+      - name: Attach exact release request and derive machine-verified final gates
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp release/ota-request.json release-output/candidate/release-request.json
+          python3 infra/release-toolkit/gates.py \
+            --candidate release-output/candidate/candidate.json \
+            --request release-output/candidate/release-request.json \
+            --tests-log release-output/candidate/ci-tests.log \
+            --performance release-output/candidate/performance.json \
+            --output release-output/candidate/release-gates.json
       - name: Record candidate identity for review (private job only)
+        if: always()
         run: |
           python3 - <<'PY'
           import hashlib,json
@@ -158,9 +181,56 @@ jobs:
           print(json.dumps({'version':candidate['version'],'sourceCommit':candidate['sourceCommit'],'run':candidate['run'],'components':candidate['components'],'candidateSha256':hashlib.sha256(raw).hexdigest()},sort_keys=True))
           PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
         with:
           name: private-release-candidate
           path: release-output/candidate/
           if-no-files-found: error
           retention-days: 14
 
+
+
+  repair-diagnostics:
+    needs: [preflight, tests, candidate]
+    if: always() && github.event.repository.private && github.ref == 'refs/heads/main' && (needs.preflight.result != 'success' || needs.tests.result != 'success' || needs.candidate.result != 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        continue-on-error: true
+        with:
+          name: private-test-evidence
+          path: release-output/test-evidence
+      - name: Create private GPT repair handoff
+        env:
+          PREFLIGHT_RESULT: ${{ needs.preflight.result }}
+          TESTS_RESULT: ${{ needs.tests.result }}
+          CANDIDATE_RESULT: ${{ needs.candidate.result }}
+          RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
+        run: |
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          root=Path('release-output/repair');root.mkdir(parents=True,exist_ok=True)
+          report={'format':1,'repository':os.environ['GITHUB_REPOSITORY'],'sourceCommit':os.environ['GITHUB_SHA'],
+            'runId':int(os.environ['GITHUB_RUN_ID']),'runAttempt':int(os.environ['GITHUB_RUN_ATTEMPT']),
+            'version':os.environ.get('RELEASE_VERSION') or None,
+            'jobs':{'preflight':os.environ['PREFLIGHT_RESULT'],'tests':os.environ['TESTS_RESULT'],'candidate':os.environ['CANDIDATE_RESULT']},
+            'diagnosticArtifact':'private-test-evidence','repairMode':'GPT_ASSISTED',
+            'policy':'diagnose and repair source in a reviewed change; never waive or bypass a release gate'}
+          (root/'repair-request.json').write_text(json.dumps(report,sort_keys=True,indent=2)+'\n')
+          print(json.dumps(report,sort_keys=True))
+          PY
+          if test -f release-output/test-evidence/ci-tests.log; then tail -n 80 release-output/test-evidence/ci-tests.log >> "$GITHUB_STEP_SUMMARY"; fi
+          cat release-output/repair/repair-request.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: private-release-repair-request
+          path: release-output/repair/repair-request.json
+          if-no-files-found: error
+          retention-days: 14

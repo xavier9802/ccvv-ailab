@@ -1,0 +1,88 @@
+#!/usr/bin/env python3
+"""Derive release approval only from exact, machine-verifiable private CI evidence."""
+import argparse, hashlib, json, re, sys
+from pathlib import Path
+
+GATES=('stagingUpgrade','rollbackCompatibility','performance','pwa','security','imageLicenses','backupRestore')
+def digest(path):
+    p=Path(path)
+    if not p.is_file() or p.is_symlink(): raise ValueError('EVIDENCE_FILE_MISSING')
+    return hashlib.sha256(p.read_bytes()).hexdigest()
+def load(path):
+    return json.loads(Path(path).read_text(encoding='utf-8'))
+def main():
+    p=argparse.ArgumentParser()
+    p.add_argument('--candidate',required=True);p.add_argument('--request',required=True)
+    p.add_argument('--tests-log',required=True);p.add_argument('--performance',required=True)
+    p.add_argument('--output',required=True)
+    a=p.parse_args()
+    candidate=load(a.candidate);request=load(a.request);log=Path(a.tests_log).read_text(encoding='utf-8',errors='replace')
+    if candidate.get('sourceCommit') is None or candidate.get('run') is None or candidate.get('version')!=request.get('version'):
+        raise ValueError('CANDIDATE_REQUEST_MISMATCH')
+    root=Path(a.candidate).parent
+    files={'ci-tests.log':digest(a.tests_log),'performance.json':digest(a.performance),
+           'license-report.json':digest(root/'license-report.json'),
+           'security-evidence.json':digest(root/'security-evidence.json')}
+    for kind in candidate.get('components',{}):
+        name=kind+'.spdx.json';files[name]=digest(root/name)
+    performance=load(a.performance);license_report=load(root/'license-report.json')
+    checks={};errors=[]
+    def add(name,ok,evidence_names,reason):
+        if not ok: errors.append(name+':'+reason)
+        material=''.join(k+':'+files[k]+'\n' for k in sorted(evidence_names))
+        checks[name]={'status':'PASS' if ok else 'BLOCKED','evidenceSha256':hashlib.sha256(material.encode()).hexdigest()}
+    add('stagingUpgrade',
+        'PASS: real combined PostgreSQL + filesystem upgrade' in log and 'PASS: actual shared runtime build' in log,
+        ['ci-tests.log'],'REAL_STAGING_UPGRADE_EVIDENCE_MISSING')
+    add('rollbackCompatibility',
+        'failed-health rollback' in log and 'explicit version-and-state rollback' in log,
+        ['ci-tests.log'],'REAL_ROLLBACK_EVIDENCE_MISSING')
+    add('performance',
+        performance.get('format')==1 and performance.get('container',{}).get('memoryLimitBytes',0)>0
+        and performance.get('container',{}).get('memoryLimitBytes',2**63)<=2*1024**3
+        and performance.get('container',{}).get('nanoCpus',0)>0
+        and performance.get('container',{}).get('oomKilled') is False
+        and performance.get('container',{}).get('restartCount')==0
+        and bool(performance.get('stats',{}).get('MemUsage')),
+        ['performance.json'],'BOUNDED_RESOURCE_BUDGET_NOT_PASSED')
+    add('pwa',
+        'Chrome hydration, Server Action, scoped PWA registration and offline resource' in log
+        and 'V5 PWA contract' in log,
+        ['ci-tests.log'],'BROWSER_PWA_EVIDENCE_MISSING')
+    security=load(root/'security-evidence.json')
+    add('security',
+        security.get('format')==1 and security.get('sourceCommit')==candidate['sourceCommit']
+        and security.get('dependencyAudit')=='PASS' and security.get('unitIntegrationTests')=='PASS'
+        and security.get('containerIsolation')=='PASS'
+        and 'real non-root read-only Docker' in log
+        and 'scoped role, cross-database isolation' in log,
+        ['ci-tests.log','security-evidence.json'],'SECURITY_EVIDENCE_MISSING')
+    image_files=[k for k in files if k.endswith('.spdx.json')]
+    image_files=[k for k in image_files if k!='sbom.spdx.json']
+    image_ok=bool(image_files) and license_report.get('status')=='PASS' and license_report.get('blockedCount')==0
+    for name in image_files:
+        sbom=load(root/name);packages=sbom.get('packages')
+        if not isinstance(packages,list) or not packages: image_ok=False;continue
+        for package in packages:
+            declared=str(package.get('licenseDeclared') or '').strip()
+            concluded=str(package.get('licenseConcluded') or '').strip()
+            info=package.get('licenseInfoInFiles') or []
+            if declared in ('','NOASSERTION','NONE') and concluded in ('','NOASSERTION','NONE') and not info:
+                image_ok=False
+    add('imageLicenses',image_ok,['license-report.json']+image_files,'IMAGE_LICENSE_METADATA_INCOMPLETE_OR_UNREVIEWED')
+    add('backupRestore',
+        'verified backup/restore' in log and 'real app-role custom archive restore' in log
+        and 'retained disabled original database' in log,
+        ['ci-tests.log'],'DATABASE_OR_STORAGE_RESTORE_EVIDENCE_MISSING')
+    out={'format':1,'sourceCommit':candidate['sourceCommit'],'run':candidate['run'],
+         'candidateSha256':digest(a.candidate),'checks':checks,'evidence':files,
+         'status':'PASS' if not errors else 'BLOCKED','errors':errors,
+         'scope':{'performance':'per-app cgroup sample, not whole-host capacity certification',
+                  'pwa':'real Chrome and local app-origin smoke, not production-domain certification'}}
+    Path(a.output).write_text(json.dumps(out,sort_keys=True,indent=2)+'\n',encoding='utf-8')
+    print(json.dumps({'status':out['status'],'checks':{k:v['status'] for k,v in checks.items()},'errors':errors},sort_keys=True))
+    return 0 if not errors else 1
+if __name__=='__main__':
+    try:sys.exit(main())
+    except (OSError,ValueError,KeyError,TypeError,json.JSONDecodeError) as e:
+        print('RELEASE_GATES_BLOCKED: '+(str(e) if str(e).isupper() else type(e).__name__),file=sys.stderr);sys.exit(1)
