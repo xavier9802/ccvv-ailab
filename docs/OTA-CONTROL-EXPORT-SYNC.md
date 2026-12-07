@@ -1,0 +1,3 @@
+# OTA controller export baseline
+
+The private bootstrap exporter previously contained an older controller snapshot that lacked the autonomous intent path and the independently checked final gates. Synchronize its explicitly public controller, tests and workflow/README templates from the reviewed control repository commit a83772a5e7e8d49104f0245e9513eaa4975a920b. The shared OTA, release, trust and publishing toolkit files were already byte-identical. No intent, authorization, credentials or environment configuration is copied. This change prevents a future export from silently downgrading the controller. It does not authorize release.

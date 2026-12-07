@@ -98,4 +98,65 @@ class ControllerTests(unittest.TestCase):
         path.write_bytes(rt.encode(dict(auth,finalReview=dict(review,expiresAt=now-1))))
         with self.assertRaisesRegex(rt.Reject,'OTA_FINAL_REVIEW_EXPIRED'):c.read_auth(path)
 
+
+    def test_auto_release_rechecks_every_gate_and_evidence_hash(self):
+        dest=self.d/'auto-candidate';dest.mkdir()
+        request={'version':'0.5.0','channel':'stable','stage':'stable','worker':False,'notes':'Automated evidence fixture','rollbackCompatible':True,'waivers':{},'catchupCompatibility':None}
+        candidate={'format':1,'version':'0.5.0','sourceCommit':'b'*40,'run':'123-1','components':{'core':self.image},'evidence':{}}
+        candidate_raw=rt.encode(candidate);candidate_sha=rt.sha(candidate_raw);(dest/'candidate.json').write_bytes(candidate_raw)
+        log='\\n'.join(['PASS: real combined PostgreSQL + filesystem upgrade','PASS: actual shared runtime build','failed-health rollback','explicit version-and-state rollback','Chrome hydration, Server Action, scoped PWA registration and offline resource','V5 PWA contract','verified backup/restore','real app-role custom archive restore','retained disabled original database','real non-root read-only Docker','scoped role, cross-database isolation'])
+        files={'ci-tests.log':log.encode(),'performance.json':rt.encode({'format':1,'container':{'memoryLimitBytes':268435456,'nanoCpus':350000000,'oomKilled':False,'restartCount':0},'stats':{'MemUsage':'12MiB / 256MiB'}}),'security-evidence.json':rt.encode({'format':1,'sourceCommit':'b'*40,'dependencyAudit':'PASS','unitIntegrationTests':'PASS','containerIsolation':'PASS'}),'license-report.json':rt.encode({'status':'PASS','blockedCount':0}),'core.spdx.json':rt.encode({'packages':[{'licenseDeclared':'MIT'}]})}
+        for name,data in files.items():(dest/name).write_bytes(data)
+        evidence={name:rt.sha(data) for name,data in files.items()}
+        mapping={'stagingUpgrade':['ci-tests.log'],'rollbackCompatibility':['ci-tests.log'],'performance':['performance.json'],'pwa':['ci-tests.log'],'security':['ci-tests.log','security-evidence.json'],'imageLicenses':['license-report.json','core.spdx.json'],'backupRestore':['ci-tests.log']}
+        checks={}
+        for name,items in mapping.items():
+            material=''.join(k+':'+evidence[k]+'\n' for k in sorted(items))
+            checks[name]={'status':'PASS','evidenceSha256':rt.sha(material.encode())}
+        gates={'format':1,'sourceCommit':'b'*40,'run':'123-1','candidateSha256':candidate_sha,'checks':checks,'evidence':evidence,'status':'PASS','errors':[],'scope':{}}
+        (dest/'release-request.json').write_bytes(rt.encode(request));(dest/'release-gates.json').write_bytes(rt.encode(gates))
+        auth={'sourceCommit':'b'*40,'runId':123,'runAttempt':1,'candidateSha256':candidate_sha,'components':{'core':self.image},'request':request,'finalReview':{'reviewer':'automated-release-gates','checks':checks}}
+        self.assertEqual(c.check_auto_evidence(dest,auth)['status'],'PASS')
+        (dest/'performance.json').write_text('{}')
+        with self.assertRaisesRegex(rt.Reject,'CONTROL_GATE_EVIDENCE_HASH'):c.check_auto_evidence(dest,auth)
+
+    def test_free_authority_intent_binds_exact_commit_request_and_feed(self):
+        now=int(time.time())
+        request=dict(self.auth['request'],version='0.5.0',stage='stable',waivers={},catchupCompatibility=None)
+        auth=dict(self.auth,request=request,autoRelease=True)
+        intent={'format':1,'sourceCommit':auth['sourceCommit'],'version':'0.5.0','requestSha256':trust.sha(rt.encode(request)),'expectedFeedSequence':auth['expectedFeedSequence'],'expectedFeedSha256':auth['expectedFeedSha256'],'issuedAt':now-1,'expiresAt':now+600}
+        c.check_intent(auth,intent)
+        with self.assertRaisesRegex(rt.Reject,'CONTROL_INTENT_CANDIDATE_MISMATCH'):
+            c.check_intent(dict(auth,sourceCommit='f'*40),intent)
+        with self.assertRaisesRegex(rt.Reject,'CONTROL_INTENT_CANDIDATE_MISMATCH'):
+            c.check_intent(dict(auth,request=dict(request,notes='Changed release request')),intent)
+        with self.assertRaisesRegex(rt.Reject,'CONTROL_INTENT_FEED_MISMATCH'):
+            c.check_intent(dict(auth,expectedFeedSequence=auth['expectedFeedSequence']+1),intent)
+        with self.assertRaisesRegex(rt.Reject,'CONTROL_INTENT_EXPIRED'):
+            c.validate_intent(dict(intent,expiresAt=now-1))
+        self.assertEqual(c.validate_intent(intent,now=now+900,check_expiry=False),intent)
+        with patch.object(c,'INTENT',self.d/'missing-intent.json'):
+            with self.assertRaisesRegex(rt.Reject,'CONTROL_INTENT_REQUIRED'):
+                c.check_auto_intent(auth)
+
+    def test_discovery_public_key_does_not_need_signing_secret(self):
+        # Exported key bytes must still match the pinned fingerprint.
+        with patch.dict(os.environ,{'RELEASE_PUBLIC_KEY_SHA256':trust.sha(self.newpub.read_bytes())},clear=True):
+            ota.trusted_public(self.newpub)
+            self.assertNotIn('OTA_ED25519_PRIVATE_KEY',os.environ)
+            with self.assertRaisesRegex(rt.Reject,'TRUSTED_PUBLIC_KEY_FINGERPRINT_MISMATCH'):
+                ota.trusted_public(self.oldpub)
+
+    def test_structural_root_is_bound_to_exact_image_and_children(self):
+        image='ghcr.io/xavier9802/ccvv-ailab-core@sha256:'+'a'*64
+        name,version=image.rsplit('@',1)
+        rid='SPDXRef-DocumentRoot-Image-fixture'
+        child='SPDXRef-Package-fixture'
+        sbom={'SPDXID':'SPDXRef-DOCUMENT','packages':[{'SPDXID':rid,'name':name,'versionInfo':version,'primaryPackagePurpose':'CONTAINER','filesAnalyzed':True,'packageVerificationCode':{'packageVerificationCodeValue':'a'*40}},{'SPDXID':child,'name':'fixture','licenseDeclared':'NOASSERTION'}],'relationships':[{'spdxElementId':'SPDXRef-DOCUMENT','relatedSpdxElement':rid,'relationshipType':'DESCRIBES'},{'spdxElementId':rid,'relatedSpdxElement':child,'relationshipType':'CONTAINS'}]}
+        self.assertEqual(c.verified_container_root(sbom,image),rid)
+        self.assertIsNone(c.verified_container_root(sbom,image.replace('a'*64,'b'*64)))
+        self.assertIsNone(c.verified_container_root(dict(sbom,relationships=sbom['relationships'][:1]),image))
+        self.assertIsNone(c.verified_container_root(dict(sbom,packages=sbom['packages']+[dict(sbom['packages'][0])]),image))
+        self.assertIsNone(c.verified_container_root(dict(sbom,packages=[dict(sbom['packages'][0],name='other'),sbom['packages'][1]]),image))
+
 if __name__=='__main__':unittest.main()
