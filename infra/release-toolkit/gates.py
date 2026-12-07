@@ -11,12 +11,41 @@ def digest(path):
 def load(path):
     return json.loads(Path(path).read_text(encoding='utf-8'))
 UNKNOWN_LICENSES={'','NOASSERTION','NONE','UNKNOWN','UNLICENSED'}
-def license_gaps(sbom):
+def verified_container_root(sbom,image_ref):
+    """Return the sole structural SPDX image root, never a software-package exemption."""
+    if not isinstance(image_ref,str) or not re.fullmatch(r'ghcr\.io/[a-z0-9][a-z0-9-]*/ccvv-ailab-(?:core|worker|runtime)@sha256:[a-f0-9]{64}',image_ref):
+        return None
+    name,version=image_ref.rsplit('@',1)
+    packages=sbom.get('packages')
+    relationships=sbom.get('relationships')
+    if not isinstance(packages,list) or len(packages)<2 or not isinstance(relationships,list):
+        return None
+    if not all(isinstance(p,dict) and isinstance(p.get('SPDXID'),str) and p['SPDXID'] for p in packages):
+        return None
+    ids={p['SPDXID'] for p in packages}
+    if len(ids)!=len(packages):return None
+    roots=[p for p in packages if p.get('primaryPackagePurpose')=='CONTAINER' or p['SPDXID'].startswith('SPDXRef-DocumentRoot-Image-')]
+    if len(roots)!=1:return None
+    root=roots[0];rid=root['SPDXID']
+    if (root.get('primaryPackagePurpose')!='CONTAINER' or root.get('name')!=name
+        or root.get('versionInfo')!=version or not rid.startswith('SPDXRef-DocumentRoot-Image-')
+        or root.get('filesAnalyzed') is not True or not isinstance(root.get('packageVerificationCode'),dict)):
+        return None
+    if not all(isinstance(r,dict) for r in relationships):return None
+    described=[r.get('relatedSpdxElement') for r in relationships if r.get('spdxElementId')=='SPDXRef-DOCUMENT' and r.get('relationshipType')=='DESCRIBES']
+    if sbom.get('SPDXID')!='SPDXRef-DOCUMENT' or described!=[rid]:return None
+    contained={r.get('relatedSpdxElement') for r in relationships if r.get('spdxElementId')==rid and r.get('relationshipType')=='CONTAINS'}
+    if not ids-{rid}<=contained or rid in contained:return None
+    return rid
+
+def license_gaps(sbom,image_ref=None):
     packages=sbom.get('packages')
     if not isinstance(packages,list) or not packages:
         return [{'reason':'SBOM_EMPTY'}]
     gaps=[]
+    root_id=verified_container_root(sbom,image_ref)
     for package in packages:
+        if root_id is not None and package.get('SPDXID')==root_id:continue
         declared=str(package.get('licenseDeclared') or '').strip()
         concluded=str(package.get('licenseConcluded') or '').strip()
         raw_info=package.get('licenseInfoInFiles') or []
@@ -81,7 +110,7 @@ def main():
     image_ok=bool(image_files) and license_report.get('status')=='PASS' and license_report.get('blockedCount')==0
     image_findings={}
     for name in image_files:
-        gaps=license_gaps(load(root/name));image_findings[name]=gaps
+        gaps=license_gaps(load(root/name),candidate['components'][name.removesuffix('.spdx.json')]);image_findings[name]=gaps
         if gaps:image_ok=False
         for gap in gaps:
             # Private candidate job only; never print private source evidence in the public controller.
