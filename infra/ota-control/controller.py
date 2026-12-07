@@ -74,7 +74,7 @@ def download(a,token,out):
             n+=len(b);require(n<=LIMIT,'CONTROL_ARTIFACT_TOO_LARGE');h.update(b);f.write(b)
     require(h.hexdigest()==a['artifactSha256'],'CONTROL_DOWNLOADED_DIGEST')
 def safe_extract(archive,dest,a):
-    require(trust.sha(archive.read_bytes())==a['artifactSha256'],'CONTROL_DOWNLOADED_DIGEST')
+    require(archive.stat().st_size<=LIMIT and trust.sha(archive.read_bytes())==a['artifactSha256'],'CONTROL_DOWNLOADED_DIGEST')
     kinds=set(a['components'])
     expected={'candidate.json','ci-tests.log','license-report.json','sbom.spdx.json','THIRD_PARTY_NOTICES.txt'}|{k+'.spdx.json' for k in kinds}|{k+'.image.json' for k in kinds}
     optional={k+'.build.json' for k in kinds}
