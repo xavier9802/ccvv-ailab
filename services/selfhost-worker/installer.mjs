@@ -4,6 +4,7 @@ import {connectPostgres,postgresStore} from '../../apps/platform-web/lib/postgre
 import {inspectAndExtract,activate,cleanupInstall,runtimeSpecApproved} from './installer-engine.mjs';
 import {provisionDatabase} from './database-provisioner.mjs';
 import {applyDatabaseSchema} from './app-db-migration.mjs';
+import {createDatabaseSnapshot,restoreDatabaseSnapshot} from './app-db-snapshot.mjs';
 import {createStorageSnapshot,restoreStorageSnapshot} from './app-storage-snapshot.mjs';
 import {command,containerName} from './docker.mjs';
 import {assertNative} from './installer-engine.mjs';
@@ -42,8 +43,15 @@ async function tick(){
     if(!app.previousRelease||!app.releaseArchive||app.managed.status!=='RUNNING')throw Error('INSTALLER_STATE_CONFLICT');
     const p=await inspectAndExtract(archivePath(app.previousRelease.archive),await policy(),j.id);temp=p.temp;spec=p.s;if(!sameRelease(spec,app.previousRelease.spec))throw Error('ARCHIVE_SPEC_MISMATCH');
    }else{
-    reserved=!['backup-data','restore-data'].includes(j.operation);if(j.operation==='start'&&spec.kind==='native'&&!runtimeSpecApproved(await policy(),spec))throw Error('RUNTIME_NOT_APPROVED');
+    reserved=!['backup-data','restore-data','backup-db','restore-db'].includes(j.operation);if(j.operation==='start'&&spec.kind==='native'&&!runtimeSpecApproved(await policy(),spec))throw Error('RUNTIME_NOT_APPROVED');
    }
+  }
+  if(['backup-db','restore-db'].includes(j.operation)){
+   if(!app||!spec.database||spec.storage||app.managed.status!=='STOPPED'||j.operation==='restore-db'&&!app.databaseSnapshot)throw Error('APP_DB_SNAPSHOT_STATE_CONFLICT');
+   const c=JSON.parse(await command(['inspect','--type','container',containerName(spec)])||'[]')[0];assertNative(c,spec,instance,hostRoot);if(c.State.Running)throw Error('APP_DB_SNAPSHOT_STATE_CONFLICT');
+   if(j.operation==='restore-db')sideEffects=true;await progress('DATABASE_SNAPSHOT');
+   const result=j.operation==='backup-db'?await createDatabaseSnapshot(spec,j.id):await restoreDatabaseSnapshot(spec,app.databaseSnapshot.id,{restoreId:j.id});
+   await update(j.id,(s,r)=>{const a=s.apps.find(a=>a.id===app.id);if(!a||!sameRelease(a.installer,spec)||a.managed.status!=='STOPPED')throw Error('APP_STATE_CHANGED');if(j.operation==='backup-db')a.databaseSnapshot={...result,createdAt:new Date().toISOString()};else r.retainedDatabase=result.retainedDatabase;r.status='SUCCEEDED';r.step='DONE';r.finishedAt=new Date().toISOString();return {value:true,audit:audit('installer-'+j.operation,a.id)};});return true;
   }
   if(['backup-data','restore-data'].includes(j.operation)){
    if(!app||!spec.storage||spec.database||app.managed.status!=='STOPPED')throw Error('APP_SNAPSHOT_STATE_CONFLICT');

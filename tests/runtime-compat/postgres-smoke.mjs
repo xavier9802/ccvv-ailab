@@ -1,16 +1,20 @@
 // Ephemeral GitHub runner only. No production connection, no stored credentials.
 import assert from 'node:assert/strict';
-import {randomBytes} from 'node:crypto';
+import {randomBytes,randomUUID} from 'node:crypto';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
 import {spawnSync} from 'node:child_process';
 import {createRequire} from 'node:module';
 import {databaseCommands,databaseIdentity} from '../../services/selfhost-worker/database-provisioner.mjs';
 import {applyDatabaseSchema} from '../../services/selfhost-worker/app-db-migration.mjs';
+import {createDatabaseSnapshot,restoreDatabaseSnapshot} from '../../services/selfhost-worker/app-db-snapshot.mjs';
 const require=createRequire(new URL('../../services/selfhost-worker/package.json',import.meta.url));
 const postgres=require('postgres');
 const name='ailab-db-ci-'+randomBytes(6).toString('hex'),password=randomBytes(32).toString('hex');
 const docker=(args,env={})=>{const p=spawnSync('docker',args,{env:{...process.env,...env},encoding:'utf8',timeout:180000});if(p.status!==0)throw Error('FIXTURE_DOCKER_FAILED: '+args[0]);return p.stdout.trim();};
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
-let admin,app;
+let admin,app,root;
 try{
  docker(['run','-d','--rm','--name',name,'-e','POSTGRES_PASSWORD','-p','127.0.0.1::5432','postgres:16-bookworm'],{POSTGRES_PASSWORD:password});
  const endpoint=docker(['port',name,'5432/tcp']),port=Number(endpoint.split(':').at(-1));assert.ok(port>0);
@@ -41,5 +45,14 @@ try{
  assert.ok(!cols.some(x=>x.column_name==='temporary'));
  const hist=await app.unsafe('SELECT revision FROM public.ailab_schema_history ORDER BY revision');assert.deepEqual(hist.map(x=>x.revision),[1,2]);
  const cross=postgres(url(role,pw,other.database),opts);try{await assert.rejects(cross.unsafe('SELECT 1'));}finally{await cross.end({timeout:2});}
+ await app.end({timeout:2});app=undefined;
+ root=await mkdtemp(join(tmpdir(),'ailab-pg-snapshot-'));const spec={...base,manifestDigest:'a'.repeat(64),dbSchema:{migrations:[first,second]}};
+ const containerId=docker(['inspect','--format','{{.Id}}',name]),backupOptions={...options,root,container:async()=>containerId,adminUrl:async()=>url('postgres',password,'postgres')};
+ const snap=await createDatabaseSnapshot(spec,randomUUID(),backupOptions);assert.ok(snap.bytes>16);
+ app=postgres(target,opts);await app.unsafe("UPDATE public.notes SET body='changed' WHERE id=1");await app.end({timeout:2});app=undefined;
+ const restored=await restoreDatabaseSnapshot(spec,snap.id,backupOptions);assert.match(restored.retainedDatabase,/^ailab_p_[a-f0-9]{32}$/);
+ app=postgres(target,opts);const [original]=await app.unsafe('SELECT body FROM public.notes WHERE id=1');assert.equal(original.body,'fixture');
+ const [prior]=await admin.unsafe('SELECT datallowconn FROM pg_database WHERE datname=$1',[restored.retainedDatabase]);assert.equal(prior.datallowconn,false);
+ console.log('PASS: real app-role custom archive restore and retained disabled original database.');
  console.log('PASS: real PostgreSQL 16 scoped role, cross-database isolation, additive migration, preserved row, idempotent ledger and transaction rollback.');
-}finally{await app?.end({timeout:2});await admin?.end({timeout:2});try{docker(['rm','-f',name]);}catch{}}
+}finally{if(root)await rm(root,{recursive:true,force:true});await app?.end({timeout:2});await admin?.end({timeout:2});try{docker(['rm','-f',name]);}catch{}}
