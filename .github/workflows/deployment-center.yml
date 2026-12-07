@@ -1,0 +1,33 @@
+name: Deployment Center checks
+on:
+  pull_request:
+    branches: [main]
+    paths: ['infra/deployment-center/**','infra/updater/agent.py','tests/updater/test_agent.py','.github/workflows/deployment-center.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Go tests and static binary
+        working-directory: infra/deployment-center
+        run: |
+          go version
+          go test -race ./...
+          go vet ./...
+          CGO_ENABLED=0 go build -trimpath -o ailab-deployment-center .
+          sha256sum ailab-deployment-center > ailab-deployment-center.sha256
+      - name: Verify updater regression
+        run: python3 -m unittest discover -s tests/updater -p 'test_agent.py'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: deployment-center-linux-amd64-candidate
+          path: |
+            infra/deployment-center/ailab-deployment-center
+            infra/deployment-center/ailab-deployment-center.sha256
+          if-no-files-found: error
+          retention-days: 14

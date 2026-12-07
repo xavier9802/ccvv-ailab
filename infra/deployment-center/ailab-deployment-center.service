@@ -1,0 +1,30 @@
+[Unit]
+Description=AILAB independent deployment center
+After=ailab-updater.service network-online.target
+Wants=ailab-updater.service network-online.target
+
+[Service]
+Type=simple
+User=ailab-deploy
+# Set the actual socket parent GID in reviewed host-specific override.
+SupplementaryGroups=1000
+EnvironmentFile=/etc/ailab-deployment-center/service.env
+LoadCredential=admin-token:/etc/ailab-deployment-center/admin-token
+ExecStart=/usr/local/bin/ailab-deployment-center
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+UMask=0077
+MemoryMax=64M
+CPUQuota=25%
+
+[Install]
+WantedBy=multi-user.target

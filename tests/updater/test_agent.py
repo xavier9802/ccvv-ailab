@@ -112,4 +112,13 @@ class Test(unittest.TestCase):
  def test_check_required(self):self.assertRaises(Reject,self.engine(FakeHost()).queue,'a'*64,'admin')
  def test_preload_missing(self):
   h=FakeHost();h.image=lambda r: (_ for _ in ()).throw(Reject('IMAGE_IDENTITY'));e=self.engine(h);self.assertRaises(Reject,e.check,self.signed(self.manifest()))
+ def test_signed_package_permits_registry_pull_but_still_verifies(self):
+  h=FakeHost();h.image=lambda r: (_ for _ in ()).throw(Reject('IMAGE_IDENTITY'));e=self.engine(h)
+  env=self.signed(self.manifest())
+  self.assertRaisesRegex(Reject,'IMAGE_IDENTITY',e.check,env)
+  plan=e.check(env,online_package=True);self.assertFalse(plan['offline'])
+  self.assertRaisesRegex(Reject,'SIGNED_PACKAGE_REQUIRED',e.check,None,online_package=True)
+  bad=copy.deepcopy(env);bad['signature']=base64.b64encode(bytes(64)).decode()
+  self.assertRaisesRegex(Reject,'SIGNATURE_INVALID',e.check,bad,online_package=True)
+  self.assertRaisesRegex(Reject,'RELEASE_SEQUENCE',e.check,self.signed(dict(self.manifest(),sequence=1)),online_package=True)
 if __name__=='__main__':unittest.main()

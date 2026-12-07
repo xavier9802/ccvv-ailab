@@ -274,10 +274,12 @@ class Engine:
         if self.state.get('coreImage'):
             _,values=self.host.envdata(); require(values.get('NP_CORE_IMAGE')==self.state['coreImage'],'BASELINE_STATE_MISMATCH')
     def available(self): require(self.state.get('job',{}).get('status') not in ['RUNNING','NEEDS_ATTENTION'],'UPDATE_BUSY_OR_REPAIR_REQUIRED')
-    def check(self,envelope=None):
+    def check(self,envelope=None,*,online_package=False):
         with self.lock:
-            self.available(); self.baseline(); offline=envelope is not None
-            if not offline: envelope=fetch_release(self.cfg,self.state)
+            self.available(); self.baseline()
+            require(not online_package or envelope is not None,'SIGNED_PACKAGE_REQUIRED')
+            offline=envelope is not None and not online_package
+            if envelope is None: envelope=fetch_release(self.cfg,self.state)
             m,h=verify(envelope,self.home/'release-public.pem',self.cfg,self.state); self.host.preflight(m)
             if offline:
                 for v in m['components'].values(): self.host.image(v)
@@ -365,6 +367,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             req=parse(raw); op=req.get('op'); actor=req.get('actor'); require(isinstance(actor,str) and actor,'ACTOR_REQUIRED'); e=self.server.engine
             if op=='status': data=e.status()
             elif op=='check': data=e.check(req.get('envelope'))
+            elif op=='check-package': data=e.check(req.get('envelope'),online_package=True)
             elif op=='apply': data=e.queue(req.get('digest'),actor)
             elif op=='rollback': data=e.queue(None,actor,True)
             else: raise Reject('OPERATION_UNSUPPORTED')
