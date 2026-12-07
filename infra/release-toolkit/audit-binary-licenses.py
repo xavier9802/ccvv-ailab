@@ -19,7 +19,7 @@ def cmd(*args):
     return subprocess.run(args,check=True,capture_output=True,timeout=180).stdout
 def sha(data): return hashlib.sha256(data).hexdigest()
 def blob(data): return hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest()
-def extract(ref,kind,root):
+def extract(ref,kind,root,final=False):
     need(re.fullmatch(r'ghcr\.io/xavier9802/ccvv-ailab-'+kind+r'@sha256:[0-9a-f]{64}',ref),'IMAGE_REF')
     cmd('docker','pull','--platform','linux/amd64',ref)
     img=json.loads(cmd('docker','image','inspect',ref))[0]
@@ -43,6 +43,11 @@ def extract(ref,kind,root):
                 raw=target.read_bytes();need(blob(raw)==NOTICES[filename],'NOTICE_BLOB_MISMATCH')
                 entry['notices'][filename]={'path':loc,'sha256':sha(raw),'upstreamGitBlob':NOTICES[filename]}
             if name=='docker':
+                for filename,expected_blob in ({'Go-v1.25.3-LICENSE.txt':'2a7cf70da6e498df9c11ab6a5eaa2ddd7af34da4','Go-v1.25.3-PATENTS.txt':'733099041f84fa1e58611ab2e11af51c1f26d1d2'} if final else {}).items():
+                    loc='/usr/share/doc/ccvv-ailab/upstream/'+filename;target=root/(kind+'-'+filename)
+                    cmd('docker','cp',ident+':'+loc,str(target))
+                    need(target.is_file() and not target.is_symlink() and blob(target.read_bytes())==expected_blob,'GO_NOTICE_MISMATCH')
+                    entry['notices'][filename]={'path':loc,'sha256':sha(target.read_bytes()),'upstreamGitBlob':expected_blob}
                 entry['goBuildInfo']=cmd('go','version','-m',str(path)).decode('utf-8',errors='replace')
             results.append(entry)
     finally: cmd('docker','rm','-v',ident)
@@ -72,8 +77,17 @@ def vendor_notices(root,out):
     return {'sourceCommit':CLI_COMMIT,'vendorTree':VENDOR_TREE,'modulesSha256':sha(modules),'noticeCount':len(result),'notices':result,
             'scope':'pinned upstream vendored notices; not proof all modules were linked or obligations discharged'}
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--core',required=True);p.add_argument('--worker',required=True);p.add_argument('--output',required=True);a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--core');p.add_argument('--worker');p.add_argument('--output',required=True);p.add_argument('--prepare-vendor',action='store_true');a=p.parse_args()
     out=Path(a.output);out.mkdir(parents=True,exist_ok=False)
+    if a.prepare_vendor:
+        need(a.core is None and a.worker is None,'PREPARE_MODE')
+        with tempfile.TemporaryDirectory(prefix='ota-vendor-') as tmp:
+            vendor=vendor_notices(Path(tmp),out)
+        need(vendor['noticeCount']==128 and vendor['modulesSha256']=='c7297bf2534160963bfff6747ea07a1072a05fa0c772a9ef410c836ccbceb1c6','VENDOR_REVIEW_BASELINE')
+        (out/'vendor-evidence.json').write_text(json.dumps(vendor,sort_keys=True,indent=2)+'\n')
+        print('Prepared 128 pinned vendor notices for runtime packaging; not release approval.')
+        return
+    need(a.core and a.worker,'AUDIT_IMAGES_REQUIRED')
     with tempfile.TemporaryDirectory(prefix='ota-binary-audit-') as tmp:
         root=Path(tmp);images={k:extract(getattr(a,k),k,root) for k in ('core','worker')}
         vendor=vendor_notices(root,out)

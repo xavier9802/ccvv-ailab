@@ -20,8 +20,12 @@ def main():
     packaged=Path('compliance/packaged/THIRD_PARTY_NOTICES.txt')
     require(not packaged.exists() and not packaged.is_symlink(),'PACKAGED_NOTICES_ALREADY_EXISTS')
     with packaged.open('xb') as f:f.write((dest/'THIRD_PARTY_NOTICES.txt').read_bytes())
+    vendor=packaged.parent/'docker-cli-attribution'
+    require(not vendor.exists() and not vendor.is_symlink(),'VENDOR_OUTPUT_EXISTS')
     components={};kinds=['core']+(['worker'] if a.worker else [])+(['runtime'] if a.runtime_base else [])
     try:
+        if a.worker:
+            subprocess.run([sys.executable,'infra/release-toolkit/audit-binary-licenses.py','--prepare-vendor','--output',str(vendor)],check=True)
         for k in kinds:
             repo=f'ghcr.io/{a.owner}/ccvv-ailab-{k}';tag=f'{repo}:candidate-{a.version}-{a.run}';metadata=dest/f'{k}.build.json'
             dockerfile={'core':'Dockerfile.selfhost','worker':'Dockerfile.worker','runtime':'Dockerfile.runtime'}[k]
@@ -38,6 +42,7 @@ def main():
             components[k]=ref;names.extend([f'{k}.image.json',f'{k}.spdx.json'])
     finally:
         packaged.unlink(missing_ok=True)
+        if vendor.is_dir() and not vendor.is_symlink():shutil.rmtree(vendor)
     result={'format':1,'version':a.version,'sourceCommit':a.source_commit,'run':a.run,'components':components,'evidence':{n:sha(read(dest/n,64*1024*1024)) for n in names}}
     (dest/'candidate.json').write_bytes(encode(result));candidate(dest/'candidate.json');print('Private candidate artifact ready; NOT signed or published to update feed.')
 if __name__=='__main__':

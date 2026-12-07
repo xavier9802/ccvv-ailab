@@ -1,0 +1,3 @@
+# Docker CLI runtime attribution
+
+The previous diagnostic run 47866758020 checked all three immutable binary records and retrieved 128 notice files from the exact Docker CLI vendor tree. This change preserves those notices in new candidate runtime images rather than leaving them only in a temporary CI artifact, and includes Go 1.25.3 LICENSE and PATENTS from commit 28622c19591d95c9a83f706f2ed1b303d58da85f. Packaging checks the exact pinned vendor tree, notice count and modules SHA256. Existing candidate audit remains compatible with the pre-change images. No license assertion is injected into Syft output and no unknown software license is exempted. Final binary-to-SBOM evidence checks and review of linked third-party obligations remain required.
