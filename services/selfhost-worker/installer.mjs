@@ -3,16 +3,18 @@ import {randomUUID} from 'node:crypto';
 import {connectPostgres,postgresStore} from '../../apps/platform-web/lib/postgres-store.mjs';
 import {inspectAndExtract,activate,cleanupInstall,runtimeSpecApproved} from './installer-engine.mjs';
 import {provisionDatabase} from './database-provisioner.mjs';
+import {provisionConfiguration} from './app-config-manager.mjs';
+import {ensureConfigIngressKey,configPublicInfo,decryptApplicationConfiguration} from './config-ingress.mjs';
 import {archivePath,archivePackage,removeArchive,compatibleReplacement,sameRelease,switchRelease} from './release-engine.mjs';
 const env=process.env,instance=env.NP_INSTANCE_ID,origin=env.NP_PUBLIC_ORIGIN,hostRoot=env.NP_INSTALLER_HOST_ROOT;if(env.NP_INSTALLER_ENABLED!=='true'||env.NP_MANAGED_ENABLED==='true'||env.NP_STORAGE!=='postgres'||!/^[a-f0-9]{32}$/.test(instance||'')||!/^\/[a-zA-Z0-9_/-]+$/.test(hostRoot||''))throw Error('INSTALLER_DISABLED');
-const sql=await connectPostgres(env),store=postgresStore(sql),lock=await sql.reserve();let stop=false;process.on('SIGTERM',()=>stop=true);process.on('SIGINT',()=>stop=true);const audit=(action,target)=>({id:randomUUID(),action,actor:'installer-worker',target,createdAt:new Date().toISOString()});let pid;
+const sql=await connectPostgres(env),store=postgresStore(sql),lock=await sql.reserve();let stop=false;process.on('SIGTERM',()=>stop=true);process.on('SIGINT',()=>stop=true);const audit=(action,target)=>({id:randomUUID(),action,actor:'installer-worker',target,createdAt:new Date().toISOString()});let pid,configIngress;
 async function fence(){const [x]=await lock`SELECT pg_backend_pid() AS pid, EXISTS(SELECT 1 FROM pg_locks WHERE locktype='advisory' AND pid=pg_backend_pid() AND classid=0 AND objid=712031003 AND objsubid=1 AND granted) AS held`;if(x.pid!==pid||!x.held)throw Error('WORKER_LOCK_LOST');}
 async function update(id,fn){await fence();return store.transact(s=>{const j=s.installerJob;if(j?.id!==id||j.status!=='RUNNING')throw Error('JOB_STATE_CHANGED');return fn(s,j);});}
 const policy=()=>readFile('/policy/installer-trust.json','utf8').then(JSON.parse);
 const cleanTemp=p=>p?rm(p,{recursive:true,force:true}):Promise.resolve();
 async function tick(){
  await fence();if((await store.read()).installerJob?.status!=='QUEUED')return false;
- const j=await store.transact(s=>{const j=s.installerJob;if(j?.status!=='QUEUED')return {value:null};j.status='RUNNING';j.step='VERIFY';return {value:structuredClone(j),audit:audit('installer-claim',j.id)};});if(!j)return false;
+ const j=await store.transact(s=>{const j=s.installerJob;if(j?.status!=='QUEUED')return {value:null};j.status='RUNNING';j.step='VERIFY';const claimed=structuredClone(j);delete j.configEnvelope;return {value:claimed,audit:audit('installer-claim',j.id)};});if(!j)return false;
  let reserved=false,temp,oldTemp,packagePath,spec,app,createdArchive=false,sideEffects=false,finalized=false,discard=[];
  const progress=step=>{if(['PUBLISH_ARTIFACT','SWITCH_REMOVE_OLD','REMOVE_ROUTE','PROVISION_DATABASE'].includes(step))sideEffects=true;return update(j.id,(_,r)=>{r.step=step;return {value:true}});};
  const ctx={instance,origin,hostRoot,progress,provision:provisionDatabase};
@@ -20,6 +22,7 @@ async function tick(){
   if(['install','attach','upgrade'].includes(j.operation)){
    packagePath=`/installer-incoming/${j.id}.npkg`;const path=await archivePackage(packagePath,j.id);createdArchive=true;
    const p=await inspectAndExtract(path,await policy(),j.id);temp=p.temp;spec=p.s;
+   if(j.configEnvelope){if(!configIngress||j.operation==='attach'||!spec.configuration)throw Error('APP_CONFIG_INGRESS_DISABLED');const values=decryptApplicationConfiguration(j.configEnvelope,j.id,spec,configIngress);await provisionConfiguration(spec,values);delete j.configEnvelope;}
    if(j.operation==='install'){
     await update(j.id,(state,r)=>{const m=p.info.index.manifest;if(state.apps.length>=100||state.apps.filter(a=>a.installer?.kind==='static').length>=20&&m.kind==='static'||state.apps.some(a=>a.id===m.id||a.route?.basePath===spec.basePath||a.managed?.basePath===spec.basePath))throw Error('APP_OR_ROUTE_CONFLICT');state.apps.push({id:m.id,name:m.name,description:m.description,category:'其他',url:origin+spec.basePath+'/',version:m.version,visible:false,archived:false,managementMode:'managed',releases:[],config:{},createdAt:new Date().toISOString(),installer:spec,managed:{...spec,status:'INSTALLING'}});r.appId=m.id;return {value:true,audit:audit('installer-reserve',m.id)};});reserved=true;
    }else{
@@ -61,4 +64,4 @@ async function tick(){
   await update(j.id,(s,r)=>{r.status=clean?'FAILED':'NEEDS_ATTENTION';r.error=code;r.finishedAt=new Date().toISOString();const a=s.apps.find(a=>a.id===r.appId&&a.installer);if(a){if(clean&&reserved&&j.operation==='install')s.apps=s.apps.filter(x=>x.id!==a.id);else if(!clean){a.visible=false;a.managed.status='NEEDS_ATTENTION';}}return {value:true,audit:audit('installer-'+r.status.toLowerCase(),r.appId||r.id)};});if(clean&&packagePath)await unlink(packagePath).catch(()=>{});console.error(j.id,code);
  }return true;
 }
-let held=false;try{const [x]=await lock`SELECT pg_try_advisory_lock(712031003::bigint) AS locked`;held=x.locked;if(!held)throw Error('WORKER_ALREADY_ACTIVE');const [p]=await lock`SELECT pg_backend_pid() AS pid`;pid=p.pid;await fence();await store.transact(s=>{const j=s.installerJob;if(j?.status==='RUNNING'){j.status='NEEDS_ATTENTION';j.error='INTERRUPTED_RECONCILIATION_REQUIRED';const a=s.apps.find(a=>a.id===j.appId&&a.installer);if(a){a.visible=false;a.managed.status='NEEDS_ATTENTION';}}return {value:true};});while(!stop){if(!await tick())await new Promise(r=>setTimeout(r,2500));}}finally{if(held)await lock`SELECT pg_advisory_unlock(712031003::bigint)`.catch(()=>{});lock.release();await sql.end({timeout:5});}
+let held=false;try{const [x]=await lock`SELECT pg_try_advisory_lock(712031003::bigint) AS locked`;held=x.locked;if(!held)throw Error('WORKER_ALREADY_ACTIVE');const [p]=await lock`SELECT pg_backend_pid() AS pid`;pid=p.pid;await fence();if(env.NP_APP_CONFIG_UI_ENABLED==='true'){configIngress=await ensureConfigIngressKey();}await store.transact(s=>{if(configIngress)s.installerConfigKey=configPublicInfo(configIngress);else delete s.installerConfigKey;const j=s.installerJob;if(j?.status==='RUNNING'){j.status='NEEDS_ATTENTION';j.error='INTERRUPTED_RECONCILIATION_REQUIRED';const a=s.apps.find(a=>a.id===j.appId&&a.installer);if(a){a.visible=false;a.managed.status='NEEDS_ATTENTION';}}return {value:true};});while(!stop){if(!await tick())await new Promise(r=>setTimeout(r,2500));}}finally{if(held)await lock`SELECT pg_advisory_unlock(712031003::bigint)`.catch(()=>{});lock.release();await sql.end({timeout:5});}
