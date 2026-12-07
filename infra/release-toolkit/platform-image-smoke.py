@@ -1,0 +1,161 @@
+#!/usr/bin/env python3
+"""Real immutable image smoke on a disposable GitHub-hosted runner, never production.
+
+This is incremental evidence: direct container replacement/rollback, API session
+and catalog continuity, worker once, and a separate synthetic database restore.
+It is NOT an updater-agent, production HTTPS, V5 activation or whole-host test.
+"""
+import argparse, hashlib, json, os, re, secrets, subprocess, sys, time
+import urllib.request, urllib.error
+from pathlib import Path
+
+BASE='ghcr.io/xavier9802/ccvv-ailab-core@sha256:026116806495589735d7d7ccee0509296680208b51cdd17dabfdb8e5c7c50b2a'
+BASE_VERSION='0.4.0-alpha.5'
+ORIGIN='https://ota-fixture.invalid'
+REF=re.compile(r'ghcr\.io/xavier9802/ccvv-ailab-(core|worker)@sha256:[a-f0-9]{64}\Z')
+class Blocked(Exception): pass
+def require(ok,code):
+    if not ok: raise Blocked(code)
+def docker(*args,env=None,data=None,timeout=180):
+    r=subprocess.run(['docker',*args],env=env,input=data,capture_output=True,timeout=timeout)
+    if r.returncode: raise Blocked('DOCKER_'+args[0].upper().replace('-','_')+'_FAILED')
+    return r.stdout
+def info(container):
+    return json.loads(docker('inspect','--type','container',container))[0]
+def sample(container,ref):
+    d=info(container); img=json.loads(docker('image','inspect',d['Image']))[0]
+    require(ref in img.get('RepoDigests',[]) and img.get('Architecture')=='amd64','IMAGE_IDENTITY')
+    require(d['State']['Running'] and not d['State']['OOMKilled'] and d['RestartCount']==0,'CONTAINER_HEALTH')
+    stats=json.loads(docker('stats','--no-stream','--format','{{json .}}',container))
+    return {'image':ref,'imageId':d['Image'],'memoryLimitBytes':d['HostConfig']['Memory'],
+        'nanoCpus':d['HostConfig']['NanoCpus'],'oomKilled':d['State']['OOMKilled'],
+        'restartCount':d['RestartCount'],'memoryUsage':stats.get('MemUsage'),'cpuPercent':stats.get('CPUPerc')}
+def wait_db(db):
+    for _ in range(60):
+        try:
+            # A TCP connection excludes the temporary Unix-socket-only init server.
+            docker('exec',db,'pg_isready','-h','127.0.0.1','-U','postgres','-d','next_platform',timeout=10)
+            return
+        except Blocked:time.sleep(1)
+    raise Blocked('DB_NOT_READY')
+def psql(db,query):
+    return docker('exec',db,'psql','-X','-U','postgres','-d','next_platform','-At','-v','ON_ERROR_STOP=1','-c',query).decode().strip()
+def request(port,path,body=None,cookie=None,origin=ORIGIN):
+    headers={'Accept':'application/json','Origin':origin}
+    if body is not None:headers['Content-Type']='application/json'
+    if cookie:headers['Cookie']=cookie
+    req=urllib.request.Request('http://127.0.0.1:'+str(port)+path,headers=headers,
+        data=json.dumps(body).encode() if body is not None else None)
+    try:
+        with urllib.request.urlopen(req,timeout=8) as r:return r.status,json.load(r),r.headers.get('Set-Cookie','')
+    except urllib.error.HTTPError as e:
+        return e.code,json.load(e),e.headers.get('Set-Cookie','')
+def wait_core(container,version):
+    port=int(docker('port',container,'3000/tcp').decode().strip().rsplit(':',1)[1])
+    for _ in range(60):
+        try:
+            h=request(port,'/api/health');r=request(port,'/api/ready')
+            if h[0]==200 and r[0]==200:
+                require(h[1].get('version')==version and r[1].get('status')=='ready','CORE_VERSION_OR_READY')
+                return port
+        except (OSError,ValueError,urllib.error.URLError):pass
+        time.sleep(2)
+    raise Blocked('CORE_NOT_READY')
+def main():
+    p=argparse.ArgumentParser();p.add_argument('--candidate',required=True);p.add_argument('--output',required=True);a=p.parse_args()
+    require(os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('RUNNER_ENVIRONMENT')=='github-hosted','DISPOSABLE_GITHUB_RUNNER_REQUIRED')
+    raw=Path(a.candidate).read_bytes();candidate=json.loads(raw)
+    require(candidate.get('sourceCommit')==os.environ.get('GITHUB_SHA') and candidate.get('version')=='0.5.0','CANDIDATE_IDENTITY')
+    components=candidate['components']
+    require(set(components)=={'core','worker'} and all(REF.fullmatch(v) and REF.fullmatch(v).group(1)==k for k,v in components.items()),'CANDIDATE_IMAGES')
+    report={'format':1,'sourceCommit':candidate['sourceCommit'],'candidateSha256':hashlib.sha256(raw).hexdigest(),
+        'run':candidate['run'],'components':components,'baseline':BASE,'status':'BLOCKED','checks':{},
+        'scope':'disposable synthetic direct image replacement; not signed OTA agent, production HTTPS, V5 activation or whole-host capacity'}
+    out=Path(a.output);out.parent.mkdir(parents=True,exist_ok=True)
+    tag='ccvv-ota-ci-'+secrets.token_hex(6);network=tag+'-net';created=[];net_created=False
+    db=tag+'-db';restored=tag+'-restore';core=tag+'-core';worker=tag+'-worker'
+    dbpass=secrets.token_hex(24);adminpass=secrets.token_hex(24);password=secrets.token_hex(24)
+    salt=secrets.token_hex(16);pw=salt+':'+hashlib.scrypt(password.encode(),salt=salt.encode(),n=16384,r=8,p=1,dklen=64,maxmem=64*1024*1024).hex()
+    env={**os.environ,'POSTGRES_PASSWORD':adminpass,'NP_DB_PASSWORD':dbpass,'NP_ADMIN_PASSWORD_HASH':pw,
+        'NP_SESSION_SECRET':secrets.token_hex(48),'DATABASE_URL':'postgresql://np_core:'+dbpass+'@db:5432/next_platform'}
+    root=Path(__file__).resolve().parents[2]
+    def run(name,*args):
+        docker('run','-d','--name',name,'--label','ccvv.ota.fixture='+tag,*args,env=env);created.append(name)
+    def remove(name):
+        docker('rm','-f','-v',name);created.remove(name)
+    def boot(ref,version):
+        run(core,'--pull','never','--network',network,'-p','127.0.0.1::3000',
+            '--memory','384m','--memory-swap','384m','--cpus','0.7','--pids-limit','100',
+            '--user','1000:1000','--read-only','--cap-drop','ALL','--security-opt','no-new-privileges:true',
+            '--tmpfs','/tmp:rw,nosuid,noexec,size=32m','--tmpfs','/app/apps/platform-web/.next/cache:rw,nosuid,noexec,size=32m,uid=1000,gid=1000',
+            '-e','NP_STORAGE=postgres','-e','DATABASE_URL','-e','NP_ADMIN_NAME=admin','-e','NP_ADMIN_PASSWORD_HASH','-e','NP_SESSION_SECRET',
+            '-e','NP_PUBLIC_ORIGIN='+ORIGIN,'-e','NP_MANAGED_ENABLED=false','-e','NP_UPDATE_ENABLED=false','-e','NP_INSTALLER_ENABLED=false',ref)
+        return wait_core(core,version)
+    def post(port,action,input,cookie=None,origin=ORIGIN):
+        return request(port,'/api/platform',{'action':action,'input':input},cookie,origin)
+    def logged(port,cookie):
+        status,data,_=request(port,'/api/platform',cookie=cookie)
+        require(status==200 and (data.get('user') or {}).get('role')=='admin','SESSION_CONTINUITY')
+        return data
+    try:
+        docker('network','create','--label','ccvv.ota.fixture='+tag,network);net_created=True
+        docker('pull','--platform','linux/amd64',BASE);docker('pull','--platform','linux/amd64','postgres:16-bookworm')
+        postgres=json.loads(docker('image','inspect','postgres:16-bookworm'))[0]
+        dbref=next((v for v in postgres.get('RepoDigests',[]) if v.split('@')[0].endswith('postgres')),None)
+        require(dbref and '@sha256:' in dbref,'POSTGRES_DIGEST')
+        report['postgresImage']=dbref
+        run(db,'--pull','never','--network',network,'--network-alias','db','--memory','256m','--memory-swap','256m','--cpus','0.65',
+            '-e','POSTGRES_DB=next_platform','-e','POSTGRES_USER=postgres','-e','POSTGRES_PASSWORD','-e','NP_DB_PASSWORD',
+            '--mount','type=bind,src='+str(root/'infra/selfhost/001-init.sql')+',dst=/docker-entrypoint-initdb.d/001-init.sql,readonly',
+            '--mount','type=bind,src='+str(root/'infra/selfhost/002-role.sh')+',dst=/docker-entrypoint-initdb.d/002-role.sh,readonly',
+            dbref,'postgres','-c','shared_buffers=64MB','-c','max_connections=20','-c','work_mem=2MB','-c','maintenance_work_mem=32MB')
+        wait_db(db);require(psql(db,"SELECT count(*) FROM np_catalog WHERE id=1")=='1','CATALOG_INIT')
+        port=boot(BASE,BASE_VERSION)
+        status,body,setcookie=post(port,'login',{'name':'admin','password':password})
+        cookie=setcookie.split(';',1)[0]
+        require(status==200 and body.get('ok') is True and cookie.startswith('np_session='),'BASELINE_LOGIN')
+        require(post(port,'register',{'name':'OTA fixture','url':'https://example.invalid/','version':'1.0.0'},cookie)[0]==200,'FIXTURE_REGISTER')
+        apps=[x for x in logged(port,cookie)['apps'] if x.get('name')=='OTA fixture']
+        require(len(apps)==1,'FIXTURE_APP_MISSING');app=apps[0]
+        report['checks']['baselineCoreAndSyntheticRegistration']='PASS';remove(core)
+        port=boot(components['core'],candidate['version'])
+        require(app in logged(port,cookie)['apps'],'CATALOG_CONTINUITY')
+        require(post(port,'register',{'name':'rejected','url':'https://example.invalid/'},cookie,'https://wrong.invalid')[0]==403,'ORIGIN_REJECTION')
+        report['checks']['candidateCoreSessionAndCatalog']='PASS'
+        docker('run','--rm','--name',worker,'--label','ccvv.ota.fixture='+tag,'--pull','never','--network',network,
+            '--memory','128m','--memory-swap','128m','--cpus','0.25','--cap-drop','ALL','--security-opt','no-new-privileges:true',
+            '-e','NP_STORAGE=postgres','-e','DATABASE_URL','-e','NP_MANAGED_ENABLED=true','-e','NP_PUBLIC_ORIGIN='+ORIGIN,
+            '-e','NP_INSTANCE_ID='+secrets.token_hex(16),components['worker'],'node','services/selfhost-worker/index.mjs','once',env=env,timeout=90)
+        report['checks']['candidateWorkerOnceNoHostSocket']='PASS'
+        require(app in logged(port,cookie)['apps'],'WORKER_CATALOG_CONTINUITY')
+        report['coreSample']=sample(core,components['core']);report['databaseSample']=sample(db,dbref)
+        require(report['coreSample']['memoryLimitBytes']==384*1024**2 and report['databaseSample']['memoryLimitBytes']==256*1024**2,'MEMORY_LIMITS')
+        require(bool(report['coreSample']['memoryUsage']) and bool(report['databaseSample']['memoryUsage']),'RESOURCE_SAMPLE')
+        backup=docker('exec',db,'pg_dump','-U','postgres','-d','next_platform','-Fc')
+        require(backup.startswith(b'PGDMP'),'BACKUP_FORMAT')
+        run(restored,'--pull','never','--network',network,'--memory','256m','--memory-swap','256m','--cpus','0.65',
+            '-e','POSTGRES_DB=next_platform','-e','POSTGRES_USER=postgres','-e','POSTGRES_PASSWORD',dbref)
+        wait_db(restored)
+        docker('exec','-i',restored,'pg_restore','-U','postgres','-d','next_platform','--exit-on-error','--no-owner','--no-acl',data=backup)
+        for query in ('SELECT catalog::text FROM np_catalog WHERE id=1','SELECT count(*) FROM np_catalog_audit'):
+            require(psql(db,query)==psql(restored,query),'RESTORED_DATA_MISMATCH')
+        report['checks']['syntheticCatalogRestoreSeparateDatabaseInstance']='PASS'
+        report['backupSha256']=hashlib.sha256(backup).hexdigest();remove(restored);remove(core)
+        port=boot(BASE,BASE_VERSION)
+        require(app in logged(port,cookie)['apps'],'DIRECT_ROLLBACK_CATALOG')
+        report['checks']['directCoreRollbackSessionAndCatalog']='PASS';remove(core)
+        report['status']='PASS'
+    except (Blocked,OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError) as e:
+        report['error']=str(e) if isinstance(e,Blocked) else type(e).__name__
+    finally:
+        # Exact disposable names only; never use prune or touch host deployment state.
+        for name in list(reversed(created)):
+            try:remove(name)
+            except (Blocked,OSError,subprocess.SubprocessError):report['status']='BLOCKED';report['cleanupError']='CONTAINER_CLEANUP'
+        if net_created:
+            try:docker('network','rm',network)
+            except (Blocked,OSError,subprocess.SubprocessError):report['status']='BLOCKED';report['cleanupError']='NETWORK_CLEANUP'
+        out.write_text(json.dumps(report,sort_keys=True,indent=2)+'\n')
+        print(json.dumps({'status':report['status'],'checks':report['checks'],'error':report.get('error'),'cleanupError':report.get('cleanupError')},sort_keys=True))
+    return 0 if report['status']=='PASS' else 1
+if __name__=='__main__':sys.exit(main())

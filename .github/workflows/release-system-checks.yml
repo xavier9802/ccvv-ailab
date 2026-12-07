@@ -65,7 +65,7 @@ jobs:
         run: |
           ruby -e 'require "yaml"; ARGV.each { |f| YAML.load_file(f, aliases: true) }' .github/workflows/release-v2.yml .github/workflows/ota-release.yml .github/workflows/ota-readiness.yml .github/workflows/release-system-checks.yml
           bash -n scripts/install-release-system.sh
-          python3 -m py_compile infra/release-toolkit/trust.py infra/release-toolkit/trust-bootstrap.py infra/updater/migrate-trust.py
+          python3 -m py_compile infra/release-toolkit/trust.py infra/release-toolkit/trust-bootstrap.py infra/updater/migrate-trust.py infra/release-toolkit/platform-image-smoke.py
           ruby -e 'require "yaml"; ARGV.each { |f| YAML.load_file(f, aliases: true) }' infra/ota-control/templates/*.yml
           python3 infra/ota-control/export.py --out "$RUNNER_TEMP/ota-public-control"
           python3 -m unittest discover -s "$RUNNER_TEMP/ota-public-control/tests" -v
