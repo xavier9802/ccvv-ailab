@@ -55,7 +55,9 @@ def configure(a):
     repo=json.loads(gh(['api','repos/'+REPO],capture_output=True,text=True).stdout)
     require(repo['full_name']==REPO and repo['private'] is True and repo['default_branch']=='main' and repo.get('permissions',{}).get('admin') is True,'REPOSITORY_ADMIN_REQUIRED')
     env=json.loads(gh(['api','repos/'+REPO+'/environments/ota-signing'],capture_output=True,text=True).stdout)
-    require(env.get('deployment_branch_policy',{}).get('protected_branches') is True,'PROTECTED_BRANCH_ENVIRONMENT_REQUIRED')
+    require((env.get('deployment_branch_policy') or {}).get('custom_branch_policies') is True,'EXACT_MAIN_ENVIRONMENT_REQUIRED')
+    allowed=json.loads(gh(['api','repos/'+REPO+'/environments/ota-signing/deployment-branch-policies?per_page=100'],capture_output=True,text=True).stdout)
+    require(allowed.get('total_count')==1 and len(allowed.get('branch_policies',[]))==1 and allowed['branch_policies'][0].get('name')=='main' and allowed['branch_policies'][0].get('type','branch')=='branch','EXACT_MAIN_ENVIRONMENT_REQUIRED')
     branch=json.loads(gh(['api','repos/'+REPO+'/branches/main'],capture_output=True,text=True).stdout)
     require(branch.get('protected') is True,'MAIN_NOT_PROTECTED')
     # No live release request may exist or be in flight during migration.

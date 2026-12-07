@@ -238,7 +238,7 @@ jobs:
           git clone --depth 1 https://github.com/xavier9802/ccvv-ailab-releases.git release-site
           mkdir -p offline-signing-bundle/candidate offline-signing-bundle/infra/release-toolkit offline-signing-bundle/infra/updater
           cp -a release-output/candidate/. offline-signing-bundle/candidate/
-          cp infra/release-toolkit/release.py offline-signing-bundle/infra/release-toolkit/
+          cp infra/release-toolkit/{release,trust}.py offline-signing-bundle/infra/release-toolkit/
           cp infra/updater/agent.py infra/updater/release-sign.py offline-signing-bundle/infra/updater/
           python3 - <<'PY'
           import base64,json,os

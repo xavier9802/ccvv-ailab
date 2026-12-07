@@ -147,7 +147,8 @@ def historical(path,c,pub):
     import base64
     data=read(path);e=parse(data);raw=base64.b64decode(e['payload'],validate=True);m=parse(raw)
     with trust.historical_key(data,c,pub) as (historical_policy,historical_pub):
-        return checked(path,historical_policy,historical_pub,m['fromSequence'],m['fromSequence'],now=m['issuedAt'])
+        actual,digest=verify(e,historical_pub,historical_policy,{'sequence':m['fromSequence'],'highest':m['fromSequence']},now=m['issuedAt'])
+        return actual,digest,data
 
 def identity(m):return {k:v for k,v in m.items() if k not in {'issuedAt','expiresAt'}}
 
