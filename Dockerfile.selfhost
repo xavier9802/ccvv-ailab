@@ -13,6 +13,8 @@ COPY packages/contracts packages/contracts
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN pnpm --filter @next-platform/web build
 FROM node:22-bookworm-slim AS runner
+ARG NP_BUILD_VERSION
+ENV NP_BUILD_VERSION=$NP_BUILD_VERSION
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0 NP_STORAGE=postgres NODE_OPTIONS=--max-old-space-size=192
 COPY --from=builder --chown=node:node /repo/apps/platform-web/.next/standalone ./
