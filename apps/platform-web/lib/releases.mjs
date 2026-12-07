@@ -3,7 +3,7 @@ import {createInstallationToken,githubApi,APP_REPO} from './github-app.mjs';
 import {createPublicKey,verify as verifySignature} from 'node:crypto';
 import {readFile,lstat} from 'node:fs/promises';
 
-const BUILD_WORKFLOW='release-v2.yml';
+const OTA_WORKFLOW='ota-release.yml';
 const PUBLISH_WORKFLOW='publish-signed-release.yml';
 const cookie='np_session';
 const reply=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store'}});
@@ -45,17 +45,14 @@ export async function releaseHandler(req,store,env=process.env,fetcher=fetch){
       if(!appReady||!publicKeyReady)return reply({configured:false,appConfigured:appReady,publicKeyConfigured:publicKeyReady,keyId:env.NP_RELEASE_KEY_ID||null,runs:[]});
       await readTrustedPublicKey(env);
       const token=await createInstallationToken(APP_REPO,{actions:'read',contents:'read'},env,fetcher);
-      const [build,publish,ota]=await Promise.all([
-        workflowRuns(token,BUILD_WORKFLOW,'build',fetcher),
-        workflowRuns(token,PUBLISH_WORKFLOW,'publish',fetcher),
-        workflowRuns(token,'ota-release.yml','ota',fetcher).catch(()=>[])
-      ]);
-      const runs=[...build,...publish,...ota].sort((a,b)=>Date.parse(b.createdAt)-Date.parse(a.createdAt)).slice(0,10);
+      const runs=await workflowRuns(token,OTA_WORKFLOW,'ota',fetcher).catch(()=>[]);
       return reply({configured:true,appConfigured:true,publicKeyConfigured:true,keyId:env.NP_RELEASE_KEY_ID,
-        buildWorkflowUrl:'https://github.com/'+APP_REPO+'/actions/workflows/'+BUILD_WORKFLOW,
-        publishWorkflowUrl:'https://github.com/'+APP_REPO+'/actions/workflows/'+PUBLISH_WORKFLOW,runs});
+        releaseMode:'AUTO',deploymentMode:'ADMIN_CLICK',repairMode:'GPT_ASSISTED',
+        buildWorkflowUrl:'https://github.com/'+APP_REPO+'/actions/workflows/'+OTA_WORKFLOW,
+        publishWorkflowUrl:'https://github.com/xavier9802/ccvv-ailab-ota-control/actions/workflows/control-release.yml',runs});
     }
-    if(req.method!=='POST')return reply({error:'METHOD'},405);
+    if(req.method!=='GET')return reply({error:'METHOD'},405);
+    return reply({error:'AUTOMATIC_RELEASE_ONLY'},410);
     if(!appConfigured(env)||!keyConfigured(env))return reply({error:'RELEASE_CONTROL_NOT_CONFIGURED'},503);
     const originError=checkOrigin(req,env);if(originError)return originError;
     if(!req.headers.get('content-type')?.startsWith('application/json'))return reply({error:'CONTENT_TYPE'},415);
@@ -87,6 +84,7 @@ export async function releaseHandler(req,store,env=process.env,fetcher=fetch){
 export async function publishSignedReleaseHandler(req,store,env=process.env,fetcher=fetch){
   try{
     const auth=await authorize(req,store,env);if(auth.response)return auth.response;
+    if(env.NP_RELEASE_EMERGENCY_MODE!=='true')return reply({error:'MANUAL_SIGNING_DISABLED'},410);
     if(req.method!=='POST')return reply({error:'METHOD'},405);
     if(!appConfigured(env)||!keyConfigured(env))return reply({error:'RELEASE_CONTROL_NOT_CONFIGURED'},503);
     const originError=checkOrigin(req,env);if(originError)return originError;
