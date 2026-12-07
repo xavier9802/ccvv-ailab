@@ -4,6 +4,9 @@ on:
   pull_request:
     paths:
       - '.github/workflows/release-v2.yml'
+      - '.github/workflows/ota-release.yml'
+      - '.github/workflows/ota-readiness.yml'
+      - 'release/ota-request*.json'
       - '.github/workflows/publish-signed-release.yml'
       - '.github/workflows/release-system-checks.yml'
       - 'apps/platform-web/app/console.tsx'
@@ -56,7 +59,7 @@ jobs:
           python -m pip install -r requirements-dev.txt
       - name: Validate workflow YAML and host installer syntax
         run: |
-          ruby -e 'require "yaml"; ARGV.each { |f| YAML.load_file(f, aliases: true) }' .github/workflows/release-v2.yml .github/workflows/release-system-checks.yml
+          ruby -e 'require "yaml"; ARGV.each { |f| YAML.load_file(f, aliases: true) }' .github/workflows/release-v2.yml .github/workflows/ota-release.yml .github/workflows/ota-readiness.yml .github/workflows/release-system-checks.yml
           bash -n scripts/install-release-system.sh
       - name: TypeScript and production build
         run: pnpm typecheck && pnpm build

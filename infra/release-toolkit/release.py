@@ -159,7 +159,10 @@ def stage(a):
     for p in archive.glob('*/*.json'):
         require(not p.is_symlink() and not p.parent.is_symlink(),'SITE_SYMLINK_REJECTED');old,oh,_=historical(p,c,pub);require(p.parent.name==str(old['sequence']) and p.name==oh+'.json','ARCHIVE_IDENTITY');past.append(old)
     maximum=max((x['sequence'] for x in past),default=0);same=[x for x in past if x['sequence']==m['sequence']]
-    require(all(identity(x)==identity(m) for x in same),'SEQUENCE_COLLISION')
+    def same_release(x):
+        if identity(x)==identity(m):return True
+        return bool(getattr(a,'ota_multi_source',False)) and set(x['components'])=={'core'} and not x['migrations'] and x==dict(m,fromSequence=x['fromSequence'])
+    require(all(same_release(x) for x in same),'SEQUENCE_COLLISION')
     require(m['sequence']>maximum or bool(same),'ARCHIVE_SEQUENCE_REGRESSION')
     if route.exists():
         old,_,_=historical(route,c,pub);require(old['fromSequence']==m['fromSequence'] and (m['sequence']>old['sequence'] or (identity(m)==identity(old) and m['expiresAt']>old['expiresAt'])),'SOURCE_POINTER_REGRESSION')

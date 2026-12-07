@@ -23,7 +23,7 @@ on:
 
 permissions: {}
 concurrency:
-  group: ccvv-release-publish-${{ inputs.channel }}
+  group: ccvv-release-publish-global
   cancel-in-progress: false
 
 jobs:
