@@ -19,3 +19,5 @@ __pycache__/
 *.pyc
 
 /compliance/packaged/THIRD_PARTY_NOTICES.txt
+
+/compliance/packaged/docker-cli-attribution/
