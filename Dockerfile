@@ -10,6 +10,7 @@ COPY services/selfhost-worker/package.json services/selfhost-worker/package.json
 RUN pnpm --filter @next-platform/web... install --frozen-lockfile
 COPY apps/platform-web apps/platform-web
 COPY packages/contracts packages/contracts
+COPY sdk/native sdk/native
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN pnpm --filter @next-platform/web build
 FROM node:22-bookworm-slim AS runner

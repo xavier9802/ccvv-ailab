@@ -1,0 +1,5 @@
+{
+  "version": "0.5.0",
+  "core": "ghcr.io/xavier9802/ccvv-ailab-core@sha256:9bb096bcfb591996d7035895d3a909e4d2b952edb9ba9978412aac91bab1c854",
+  "worker": "ghcr.io/xavier9802/ccvv-ailab-worker@sha256:7d01358d44d0c8fd863c78e6d7c1ce2ead06ec1934d443b182a8069df541edb1"
+}

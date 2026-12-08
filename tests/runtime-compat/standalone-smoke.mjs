@@ -9,6 +9,7 @@ import {createServer} from 'node:net';
 import {generateKeyPairSync} from 'node:crypto';
 import {prepareNative} from '../../scripts/build-native.mjs';
 import {verifyPwa} from '../../services/selfhost-worker/app-pwa-check.mjs';
+import {buildRuntime3Fixture} from './runtime3-build.mjs';
 import {browserSmoke} from './browser-smoke.mjs';
 import {fixturePng} from './png-fixture.mjs';
 import {buildPackage,inspectPackage,extractPackage} from '../../packages/contracts/npkg2.mjs';
@@ -61,14 +62,23 @@ try{
  assert.equal((await (await req('/runtime-check.json')).json()).scope,'/apps/notes/');
  const isr=async()=>{const text=await (await req('/runtime-check/isr/probe')).text();const value=text.match(/ISR:(?:<!-- -->)?(\d{10,})/)?.[1];assert.ok(value,'ISR marker');return value;};
  const before=await isr();assert.equal(await isr(),before,'cached ISR');await pause(2400);let after=before;for(let i=0;i<15&&after===before;i++){after=await isr();if(after===before)await pause(400);}assert.notEqual(after,before,'ISR revalidation');
- console.log('PASS: real Next proxy and time-based ISR with local cache adapter.');
+ const pathValue=async()=>{const text=await (await req('/runtime-check/on-demand/probe')).text();const match=text.match(/ONDEMAND:(?:<!-- -->)?([a-f0-9-]{36})/);assert.ok(match,'on-demand marker');return match[1];};
+ const pathBefore=await pathValue();assert.equal(await pathValue(),pathBefore,'on-demand page cached');
+ await req('/runtime-check/revalidate',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({kind:'path'})});
+ let pathAfter=pathBefore;for(let i=0;i<20&&pathAfter===pathBefore;i++){await pause(250);pathAfter=await pathValue();}assert.notEqual(pathAfter,pathBefore,'on-demand revalidatePath');
+ const tagValue=async()=>{const r=await req('/runtime-check/tag');return (await r.json()).value;};
+ const tagBefore=await tagValue();assert.equal(await tagValue(),tagBefore,'tagged data cached');
+ await req('/runtime-check/revalidate',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({kind:'tag'})});
+ let tagAfter=tagBefore;for(let i=0;i<20&&tagAfter===tagBefore;i++){await pause(250);tagAfter=await tagValue();}assert.notEqual(tagAfter,tagBefore,'on-demand revalidateTag');
+ console.log('PASS: real Next proxy, time-based ISR, on-demand revalidatePath and tagged data invalidation.');
  console.log('PASS: signed real Next standalone package, basePath, asset, deep link, SSR/RSC, static generation, Pages Router, GET/POST route handlers, runtime environment, streaming response body, public asset.');
  await verifyPwa({basePath:manifest.basePath,pwa:manifest.pwa},origin.slice(0,-manifest.basePath.length));
  const image=await req('/_next/image?url=%2Fapps%2Fnotes%2Fruntime-icon-192.png&w=128&q=75');assert.match(image.headers.get('content-type')||'',/^image\//);assert.ok((await image.arrayBuffer()).byteLength>16);
  await browserSmoke(origin,work);
  console.log('PASS: V5 PWA contract, real Next image optimizer, Native Builder 2.0 detection.');
- const dockerArgs=['-n','env'];if(process.env.AILAB_PERFORMANCE_REPORT)dockerArgs.push('AILAB_PERFORMANCE_REPORT='+process.env.AILAB_PERFORMANCE_REPORT);dockerArgs.push(process.execPath,join(repo,'tests/runtime-compat/docker-native-smoke.mjs'),stage,join(work,'normalized.json'));const dockerResult=spawnSync('sudo',dockerArgs,{cwd:repo,stdio:'inherit',timeout:600000});if(dockerResult.status!==0)throw Error('DOCKER_NATIVE_FIXTURE_FAILED');
- console.log('NOT_RUN: production Traefik/TLS, production storage/database, Cache Components, arbitrary ORM migrations.');
+ const runtime3=await buildRuntime3Fixture(repo,work);
+ const dockerArgs=['-n','env'];if(process.env.AILAB_PERFORMANCE_REPORT)dockerArgs.push('AILAB_PERFORMANCE_REPORT='+process.env.AILAB_PERFORMANCE_REPORT);dockerArgs.push(process.execPath,join(repo,'tests/runtime-compat/docker-native-smoke.mjs'),stage,join(work,'normalized.json'),runtime3.stage,runtime3.manifestFile);const dockerResult=spawnSync('sudo',dockerArgs,{cwd:repo,stdio:'inherit',timeout:600000});if(dockerResult.status!==0)throw Error('DOCKER_NATIVE_FIXTURE_FAILED');
+ console.log('NOT_RUN: production Traefik/TLS, production storage/database, distributed caches and arbitrary ORM migrations.');
 }catch(e){console.error(output);throw e;}
 finally{
  if(child){child.kill('SIGTERM');await Promise.race([new Promise(r=>child.once('exit',r)),pause(3000)]);if(child.exitCode===null)child.kill('SIGKILL');}

@@ -1,16 +1,34 @@
-# CCVV AILAB V0.4.0-alpha.2
+# CCVV AILAB · Native Runtime 3.0 (V0.5.1)
 
-NPKG V2: signed static or stateless native production payload; common runtime image prepared once by operator. External build with fixed /apps/<slug> path. Use DevKit 0.3 candidate and approved signing key; upload through 应用安装中心 after platform acceptance. No automatic database or upgrade/rollback in this version. V1 Manifest ZIP still supports manual registration. Never embed private keys, credentials, arbitrary host scripts or image tar. License evidence and true server validation mandatory.
+面向可信自有应用的 Next.js 单实例自托管。保留 NPKG3 ABI（platform: "0.5.x"）、NPKG2 阅读兼容、共享 Node.js 22 不可变运行时、非 root 只读容器、应用级 PWA 和签名准入。应用安装中心不是任意源码执行器；GitHub/构建机负责编译、依赖锁定及签名。第三方不可信应用必须采用独立浏览器 origin。
 
-# CCVV AILAB（Next Platform 开发代号） Self-Hosted Lite · 开发和接入
+## 1. 选择 Next.js 缓存模式
 
-Next.js 独立构建、端口 3000、非 root，平台模式在构建时指定 APP_BASE_PATH=/apps/<slug>，URL 保留前缀。Manifest 1.0 支持 Docker / PostgreSQL 新声明，旧 CloudBase 声明仍可登记。使用 DevKit 0.2 校验和生成 .npkg。包是声明，不能包含执行脚本；占位镜像不可安装。经运维批准的真实不可变 digest 才允许无状态 managed 安装。需要数据库/存储/认证/配置的应用暂由运维独立部署并注册入口；数据库账号独立，绝不能使用平台数据库凭证。健康接口返回 status/appId/version/basePath。第三方应用使用独立 origin，不共享主站源。
+传统 ISR/数据缓存：从开发者中心下载 native-cache-handler.cjs，复制到项目内，配置：
 
+```js
+import { fileURLToPath } from 'node:url';
+export default {
+  output: 'standalone',
+  basePath: '/apps/your-slug',
+  cacheHandler: fileURLToPath(new URL('./native-cache-handler.cjs', import.meta.url)),
+  cacheMaxMemorySize: 0,
+};
+```
 
-公开发行前请完成 NPAS 开源合规门禁：锁定依赖、许可证扫描、版权声明、容器 SBOM 与人工审核。参见 /legal/THIRD_PARTY_LICENSES.md。
+该适配器采用单进程、按签名包摘要隔离的本地缓存，限制单条 8 MiB、命名空间 24 MiB 数据和 256 条、512 个失效标签。支持 time-based ISR、revalidatePath、revalidateTag 的立即失效；不声称支持多实例一致性或所有 stale-while-revalidate 自定义语义。默认写入容器允许写入的 .next/cache；配置 storage.cache:true 时写入受配额限制的挂载缓存。没有持久化挂载时，缓存可随容器替换而丢失；缓存不属于业务备份。
 
-## 应用级管理入口
-Manifest 1.0 的 `entrypoints.admin` 为可选字段，值为应用自身的绝对路径（例如 `/admin`）。应用列表仅在声明该字段时显示「管理应用」。已确认的网关分发和正在运行的 managed 应用优先通过 `/apps/<slug>/admin` 访问；普通 registered 应用回退到自身 HTTPS Origin。应用必须自行完成后台鉴权，当前版本不提供跨应用 SSO。
+Cache Components / PPR：使用 Next.js 16 的 cacheComponents:true，沿用上述 cacheHandler 处理传统服务缓存，但将 cacheMaxMemorySize 改为 8 * 1024 * 1024，保留 Next.js 自带的 use cache 内存处理器。使用 use cache、cacheLife、cacheTag 和 Suspense/connection() 实现静态壳与动态内容。不要把旧版动态路由 segment revalidate/dynamic 选项与 Cache Components 混用；Cache Components 不支持 Edge runtime。cacheHandler 与 cacheHandlers 是两种不同接口。当前不提供 Redis、分布式 Cache Components 持久化或 Edge 全球调度。
 
-## 应用永久删除
-管理员可在应用管理列表执行永久删除。平台会先检查发布状态、路由保留、安装/运行资源及未完成任务；必须先撤销门户发布、释放人工配置的网关路由，并完成 managed/installer 卸载。确认删除后，平台事务清理应用登记、发行与配置元数据、应用关联任务历史；共享 OCI 镜像保留，外部业务数据库、业务文件和远端服务不删除。操作审计保留最小删除事件。
+## 2. 构建与安装
+
+- 锁定依赖，使用 Linux AMD64 / Node.js 22 的外部构建环境，配置 output:'standalone'、basePath:'/apps/<slug>'；Monorepo 必须配置正确的 outputFileTracingRoot。
+- 提供 /api/health 返回 status:'ok', appId, version, basePath；数据库应用额外提供 /api/ready。PWA 需要同应用路径下的 manifest.webmanifest、sw.js、192/512 图标，scope/start_url/id 不得越界。
+- 在源仓库执行 scripts/build-native.mjs PROJECT MANIFEST NEW_STAGE REVIEWED_SBOM NEW_MANIFEST [--build]。使用 scripts/npkg2.mjs pack3 STAGE MANIFEST KEY_ID PRIVATE OUT，签名私钥只留在受控构建环境。许可清单必须审核，示例 SBOM 不可用于发行。
+- 使用经批准的共享运行时 digest，上传 NPKG3 至应用安装中心，经发行者、签名、容量、健康、路由检查后安装。不上传宿主机脚本、任意镜像、真实密钥或业务数据。
+
+## 3. 有状态能力与安全边界
+
+独立 PostgreSQL、配置注入、持久化目录、签名受限增量迁移及备份/回滚均需启用经过审核的 Native V5 宿主机策略。下载 native-sdk.mjs 并在 server-only 模块使用；不得暴露 DATABASE_URL 或秘密变量。旧版 Manifest 1.0 仍可用于注册外部应用。跨应用 SSO、任意 ORM 迁移、任意 Git 源码自动安装、多实例调度不属于本版本能力。应用自身负责业务鉴权。
+
+工程验收记录及代码位于 https://github.com/xavier9802/ccvv-ailab 。生产安装前应使用真实宿主机 readiness 检查；隔离 CI 不是生产验收。

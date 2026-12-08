@@ -21,3 +21,6 @@ __pycache__/
 /compliance/packaged/THIRD_PARTY_NOTICES.txt
 
 /compliance/packaged/docker-cli-attribution/
+
+/apps/platform-web/public/developer/native-cache-handler.cjs
+/apps/platform-web/public/developer/native-sdk.mjs
