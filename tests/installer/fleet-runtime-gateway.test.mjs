@@ -72,3 +72,41 @@ test('gateway checks both sides, restores on failed public health, and refuses u
  await assert.rejects(publishFleetRoute({...opts,previous:plan,probe:async()=>{}}),/OWNERSHIP/);
  assert.equal(await readFile(path,'utf8'),'foreign-route');
 });
+
+import {coordinateFleetRoute} from '../../services/selfhost-worker/fleet-gateway-coordinator.mjs';
+import {reserveFleetPath,fleetPathReserved,localInstallerBlocked} from '../../packages/contracts/fleet-dispatch.mjs';
+import {reviewFleetArtifact} from '../../apps/platform-web/lib/fleet-admission.mjs';
+import {mkdir,copyFile} from 'node:fs/promises';
+import {buildPackage,inspectPackage,shaFile} from '../../packages/contracts/npkg2.mjs';
+
+test('controller independently reviews signed staged package before atomic path reservation',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'fleet-admission-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const root=join(dir,'stage');await mkdir(join(root,'payload'),{recursive:true});await mkdir(join(root,'licenses'));await writeFile(join(root,'payload/server.js'),'// fixture');await writeFile(join(root,'licenses/NOTICE'),'Fixture');await writeFile(join(root,'sbom.spdx.json'),'{}');
+ const m={id:'com.fixture.review',slug:'review',version:'1.0.0',name:'Review',description:'Fixture',kind:'native',basePath:'/apps/review',platform:'0.5.x',runtime:'ailab-node22-v1',runtimeDigest:'a'.repeat(64),arch:'linux/amd64',memoryMiB:256,cpu:.3,stateless:true,entrypoint:'server.js',pwa:{manifest:'/apps/review/manifest.webmanifest',serviceWorker:'/apps/review/sw.js'}};
+ const key=generateKeyPairSync('ed25519'),policy={enableNativeV5:true,keys:[{id:'fixture',publicKey:key.publicKey.export({type:'spki',format:'pem'}),appIds:[m.id]}],runtimes:{'ailab-node22-v1':'registry.example/ailab/runtime@sha256:'+m.runtimeDigest}};
+ const file=join(dir,'fixture.npkg');await buildPackage({root,manifest:m,keyId:'fixture',privateKey:key.privateKey.export({type:'pkcs8',format:'pem'}),out:file,format:3});
+ const info=await inspectPackage(file,policy),artifactDigest=await shaFile(file);
+ await copyFile(file,join(dir,artifactDigest+'.npkg'));
+ const input={appId:m.id,nodeId:randomUUID(),operation:'install',version:m.version,stateless:true,packageDigest:info.packageDigest,artifactDigest,baselineDigest:null,resources:{cpuMilli:300,memoryMiB:256,diskMiB:512}};
+ const state={apps:[]},review=await reviewFleetArtifact({state,input,policy,root:dir});
+ assert.equal(review.basePath,m.basePath);assert.deepEqual(review.spec,input);
+ await assert.rejects(reviewFleetArtifact({state,input:{...input,version:'1.0.1'},policy,root:dir}),/PACKAGE_BINDING/);
+ reserveFleetPath(state,input,review.basePath);assert.ok(fleetPathReserved(state,m.basePath,'com.fixture.other'));
+ assert.throws(()=>reserveFleetPath(state,{...input,appId:'com.fixture.other'},review.basePath),/PATH_CONFLICT/);
+});
+test('gateway catalog reservation excludes local installation and remains on ambiguous publication',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'fleet-coordinate-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const store=localStore(join(dir,'catalog.json')),f=routeFixture();
+ await store.transact(s=>{Object.assign(s,f.state);reserveFleetPath(s,f.state.dispatch.assignments[0],f.input.verifiedSpec.basePath);return {value:true}});
+ const opts={store,input:f.input,dir,maintenance:async()=>false,pwaProbe:async()=>{},probe:async(s,origin,options)=>{assert.equal(localInstallerBlocked(await store.read()),true);if(origin===f.input.publicOrigin&&!options.closed)throw Error('fixture failure')}};
+ await assert.rejects(coordinateFleetRoute(opts),/GATEWAY_RESTORED/);
+ assert.ok((await store.read()).fleetGatewayOperation);
+ await assert.rejects(coordinateFleetRoute(opts),/GATEWAY_BUSY/);
+});
+test('gateway successful publication commits ownership before releasing catalog reservation',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'fleet-coord-success-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const store=localStore(join(dir,'catalog.json')),f=routeFixture();
+ await store.transact(s=>{Object.assign(s,f.state);reserveFleetPath(s,f.state.dispatch.assignments[0],f.input.verifiedSpec.basePath);return {value:true}});
+ const r=await coordinateFleetRoute({store,input:f.input,dir,maintenance:async()=>false,probe:async()=>{},pwaProbe:async()=>{}});
+ assert.equal(r.status,'PUBLISHED');const s=await store.read();assert.equal(s.fleetGatewayOperation,undefined);assert.equal(s.fleetRoutes[0].appId,f.input.appId);
+});
