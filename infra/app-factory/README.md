@@ -2,6 +2,29 @@
 
 兼容 AILAB 0.6.0。此机制不修改生产平台、OTA 签名密钥或 Fleet 开关。仅用于管理员明确授权的可信自有 Native Next 应用，不是任意第三方代码签名服务。
 
+## 首次验收的正确顺序（避免凭证与仓库循环依赖）
+
+1. WorkBuddy 在实际 AILAB 宿主机只读核查安装器的挂载和 `runtime/policy/installer-trust.json`。只导出公开信任策略（不要导出 .env、OTA 密钥或其他凭证）。确认 `runtimes["ailab-node22-v1"]` 是已经批准的不可变 registry manifest ref，并核对宿主机实际镜像架构 linux/amd64 和 RepoDigests。若策略为空、镜像缺失或未批准，停止该阶段：按现有 release-candidate.yml / Dockerfile.runtime 走独立运行时构建、SBOM、许可、真实镜像审核及管理员批准，不使用 Core/Worker 的摘要冒充 runtime。
+2. 用已批准公开策略生成真实首个验收应用（无需数据库、存储或 AI 密钥）：
+
+```bash
+node scripts/app-factory-acceptance.mjs /path/to/new-acceptance-app /trusted/installer-trust.json
+```
+
+   该工具生成工时预算 Next.js 应用，含页面、实际 API、负例测试、PWA、健康检查。生成并审核真实 npm lockfile、npm ci、typecheck/test、npm audit、实际 SPDX、许可证义务及 NOTICE，确保没有敏感数据。将受审代码提交到新的自有私有源码仓 main，建议 xavier9802/ccvv-ailab-app-acceptance；管理员终端可使用现有 gh 登录做授权的仓库创建/提交，绝不能把此管理员 token 交给业务智能体或设置为源码只读 Secret。使用 gh api repos/OWNER/SOURCE > /trusted/source-repo.json 获取真实数字 ID；无需人工编造。
+3. 在可信管理员终端生成新的独立应用发行者私钥和候选策略：
+
+```bash
+node scripts/app-factory-enroll.mjs /trusted/installer-trust.json /trusted/source-repo.json com.ccvv.factoryacceptance factoryacceptance factory-acceptance-1 /secure/new-enrollment
+```
+
+   结果仅为候选：原策略不变、保留全部既有 keys/runtimes，只追加一个精确 appId 的无额外能力公钥，输出 baselineSha256、candidateSha256 和公钥指纹。publisher.pem 权限 0600，仅在可信终端保留并设置为专用 Secret，绝不复制到服务器或 Git。若存在该 appId 已有授权或 keyId 冲突，不覆盖。管理员审核候选和许可记录；先在独立测试环境信任该公钥。生产采用同样的增量策略需另行明确批准、备份、核对现行基线摘要，禁止直接替换生产策略。若运行环境已有同一 app 的可信密钥，则使用原身份，不重新注册。
+4. 现在才由管理员创建仅绑定这个业务源码仓的细粒度 Contents read Token，安全保存为 0600 文件。使用前述 bootstrap 预检与 --apply（输入批准后的候选 trust、auto-sign.json、publisher.pem、只读 token、审核记录）。控制仓由 bootstrap 新建；不要提前手工建空仓。
+5. 控制仓建立成功后，才申请仅绑定实际控制仓的智能体 Actions write / Contents read 凭证。该凭证不是 bootstrap 前置条件；不能将管理员全权 Token 代替它。验证控制仓仅可信管理员可写、凭证不能改 Contents，并保存真实 controlRepoId/controlCommit 的配置。
+6. 使用专用智能体凭证对固定的验收源码提交执行 release，检查真实工作流成功、不可变 tag、下载的签名包及完整验签；随后在隔离测试 AILAB 上传，核实 UI、业务计算、PWA 与生命周期。使用更高应用版本重复 release 并验收升级；不重新提供私钥或逐版 intent。没有真实测试环境时明确未完成安装验收。
+
+此顺序仍需用户在 GitHub 完成必要凭证授权以及信任/许可审批；工具不能替管理员发放 Token 或自行扩大生产信任。
+
 ## 一次性配置（管理员 / WorkBuddy）
 
 1. 通过已审核 DevKit 的 export-control 命令生成独立控制仓目录，建立独立 **私有** GitHub 仓库。控制仓 main 仅允许可信管理员写入；业务开发智能体不得拥有 Contents write、Secrets 管理权限或管理员凭证。配置主分支保护（如当前计划支持），不为此购买服务。若无法隔离写权限，不启用自动签名。
