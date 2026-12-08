@@ -242,8 +242,16 @@ func main(){
   if e!=nil||ip==nil||peer==nil||ip.To4()==nil||peer.To4()==nil||ip.IsUnspecified()||ip.IsLoopback()||!ip.IsPrivate()||!peer.IsPrivate()||ip.Equal(peer)||port!="8788"{log.Fatal("invalid private gateway listener or peer")}
   p:=&app{a.secret,a.agent,a.repository,proxy,u.Host,peer.String()}
   proxied:=&http.Server{Addr:address,Handler:p,ReadHeaderTimeout:5*time.Second,ReadTimeout:15*time.Second,WriteTimeout:125*time.Second,IdleTimeout:30*time.Second,MaxHeaderBytes:8192}
-  listener,e:=net.Listen("tcp",address);if e!=nil{log.Fatal("proxy bind failed")}
-  go func(){log.Fatal(proxied.Serve(listener))}()
+  // Docker's bridge can become available after systemd starts. Keep emergency
+  // loopback alive while the private listener is unavailable.
+  go func(){
+   for {
+    listener,err:=net.Listen("tcp",address)
+    if err!=nil{log.Print("private gateway listener unavailable; loopback retained");time.Sleep(10*time.Second);continue}
+    if err=proxied.Serve(listener);err!=nil{log.Print("private gateway listener interrupted; loopback retained")}
+    time.Sleep(10*time.Second)
+   }
+  }()
  }
  server:=&http.Server{Addr:listen,Handler:a,ReadHeaderTimeout:5*time.Second,ReadTimeout:15*time.Second,WriteTimeout:125*time.Second,IdleTimeout:30*time.Second,MaxHeaderBytes:8192}
  if cert!=""{fmt.Println("AILAB Deployment Center listening with TLS");log.Fatal(server.ListenAndServeTLS(cert,key))}
