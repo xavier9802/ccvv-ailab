@@ -24,6 +24,7 @@ def build(root,smoke_path,baseline_path):
         require(not gates.license_gaps(rt.load(root/(k+'.spdx.json'),64*1024*1024),c['components'][k]),'IMAGE_LICENSE_GATE')
     require(s.get('status')=='PASS' and s.get('sourceCommit')==c['sourceCommit'] and s.get('candidateSha256')==ch and s.get('run')==c['run'] and s.get('components')==c['components'] and s.get('baseline')==b['core'] and s.get('baselineVersion')==b['version'] and s.get('baselineWorker')==b['worker'] and s.get('checks')==dict.fromkeys(DIRECT_SMOKE,'PASS'),'SMOKE_BINDING')
     if tuple(map(int,c['version'].split('.')))>=(0,5,3):require(s.get('identitySmoke')=='PASS','IDENTITY_IMAGE_SMOKE_REQUIRED')
+    if tuple(map(int,c['version'].split('.')))>=(0,5,4):require(s.get('marketplaceSmoke')=='PASS','MARKETPLACE_IMAGE_SMOKE_REQUIRED')
     d={'format':1,'product':'ccvv-ailab','repository':DIRECT_REPO,'sourceCommit':c['sourceCommit'],'run':c['run'],'version':c['version'],'baseline':b,'components':c['components'],'candidateSha256':ch,'gateSha256':rt.sha((root/'release-gates.json').read_bytes()),'smokeSha256':rt.sha(smoke_path.read_bytes()),'checks':dict.fromkeys(DIRECT_GATES,'PASS'),'smokeChecks':s['checks'],'rollbackCompatible':True}
     raw=rt.encode(d);direct_descriptor(raw);return raw
 if __name__=='__main__':

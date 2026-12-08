@@ -1,9 +1,9 @@
 {
-  "version": "0.5.3",
+  "version": "0.5.4",
   "channel": "stable",
   "stage": "stable",
   "worker": true,
-  "notes": "CCVV AILAB V0.5.3 · Identity & Services：统一账号、应用客户端登记、独立应用级角色、一次性 PKCE 授权码、短期身份凭证及撤销、服务端会话适配器和开发者 SDK。保留既有账号、NPKG3 ABI、应用数据隔离及部署安全门禁。现有 PostgreSQL catalog 兼容增量字段，无新数据库或收费服务。",
+  "notes": "CCVV AILAB V0.5.4 · Application Marketplace：应用独立 GitHub Release 发现、审核上架、不可变版本目录、签名 NPKG 在线安装及更新、加密配置提交与原有备份回滚闭环。应用发行与平台发行分离。保留本地发行者信任、资源及数据隔离门禁，无新增服务器或收费基础设施。",
   "rollbackCompatible": true,
   "waivers": {},
   "catchupCompatibility": null

@@ -160,8 +160,12 @@ def main():
     builder_ok=not builder_required or all(marker in log for marker in (
         'generic pnpm workspace discovery, real monorepo build, reviewed NPKG3 sealing and full extraction verification',
         'generic npm locked install, Next standalone build, exact reviewed NPKG3 sealing and extracted application health'))
+    market_required=tuple(int(x) for x in version.split('.'))>=(0,5,4)
+    market_ok=not market_required or all(marker in log for marker in (
+        'marketplace immutable catalog, bounded GitHub download, signed package and exact release binding tests.',
+        'marketplace streamed signed release through actual native update and rollback; simulated GitHub HTTP transport.'))
     add('stagingUpgrade',
-        'PASS: real combined PostgreSQL + filesystem upgrade' in log and 'PASS: actual shared runtime build' in log and runtime3_ok and builder_ok,
+        'PASS: real combined PostgreSQL + filesystem upgrade' in log and 'PASS: actual shared runtime build' in log and runtime3_ok and builder_ok and market_ok,
         ['ci-tests.log'],'REAL_STAGING_UPGRADE_OR_RUNTIME_COMPATIBILITY_EVIDENCE_MISSING')
     add('rollbackCompatibility',
         'failed-health rollback' in log and 'explicit version-and-state rollback' in log,

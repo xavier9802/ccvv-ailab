@@ -1,5 +1,10 @@
 // Root-only disposable runner: real signed package, local registry, constrained Docker lifecycle.
 import assert from 'node:assert/strict';
+import {createReadStream} from 'node:fs';
+import {Readable} from 'node:stream';
+import {describeRelease} from '../../scripts/app-release.mjs';
+import {downloadRelease} from '../../packages/contracts/marketplace-fetch.mjs';
+import {checkReleaseBinding} from '../../packages/contracts/marketplace.mjs';
 import {mkdtemp,mkdir,writeFile,readFile,rm,cp} from 'node:fs/promises';
 import {join,resolve,dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -97,6 +102,9 @@ try{
  }
  const staged=async artifact=>{const target=join(root,'staging',randomUUID());await extractPackage(artifact.path,artifact.info,target);return target;};
  const previous={path:pkg,info,spec:initial},next=await packageVersion('1.3.1','fixture-upgraded',[first,second]);
+ const marketDescriptor=await describeRelease({packageFile:next.path,repository:'fixture/notes',policy});
+ const online=join(root,'online.npkg');await downloadRelease(marketDescriptor,online,{diskRoot:root,fetcher:async url=>{assert.equal(url,'https://github.com/fixture/notes/releases/download/v1.3.1/1.3.1.npkg');return new Response(Readable.toWeb(createReadStream(next.path)),{headers:{'Content-Length':String(marketDescriptor.size)}})}});
+ next.path=online;next.info=await inspectPackage(online,policy);checkReleaseBinding(marketDescriptor,next.info);
  const dbSwitch={ctx,snapshotDatabase:(spec,id)=>createDatabaseSnapshot(spec,id,dbOptions),restoreDatabase:(spec,id)=>restoreDatabaseSnapshot(spec,id,dbOptions)};
  const switched=await switchRelease(initial,next.spec,{...dbSwitch,oldPrepared:await staged(previous),newPrepared:await staged(next)});assert.equal(switched.restored,false);s=next.spec;
  assert.equal(await (await get('/runtime-check/database')).text(),'db-persisted');assert.equal(await (await get('/runtime-check/data')).text(),'persisted');
@@ -106,6 +114,7 @@ try{
  const rolled=await switchRelease(s,initial,{...dbSwitch,operation:'rollback-data',rollbackState:switched,oldPrepared:await staged(next),newPrepared:await staged(previous)});assert.equal(rolled.restored,false);s=initial;
  assert.equal(await (await get('/runtime-check/database')).text(),'db-persisted');assert.equal(await (await get('/runtime-check/data')).text(),'persisted');
  console.log('PASS: real combined PostgreSQL + filesystem upgrade, failed-health rollback, explicit version-and-state rollback.');
+ console.log('PASS: marketplace streamed signed release through actual native update and rollback; simulated GitHub HTTP transport.');
  // Persist a real cgroup sample from the running native app for the automated release budget gate.
  const runtimeContainer=inspect(),stats=JSON.parse(docker(['stats','--no-stream','--format','{{json .}}',containerName(s)]));
  const performance={format:1,scope:'per-application Docker cgroup sample; not a whole-host capacity certification',sampledAt:new Date().toISOString(),image:s.image,container:{memoryLimitBytes:runtimeContainer.HostConfig.Memory,nanoCpus:runtimeContainer.HostConfig.NanoCpus,oomKilled:runtimeContainer.State.OOMKilled===true,restartCount:runtimeContainer.RestartCount||0},stats};

@@ -1,3 +1,9 @@
+# 0.5.4 — Application Marketplace
+- Admin-only curated release catalog, immutable reviewed app/version descriptors, explicit withdrawal and on-demand public GitHub stable release discovery with asset digests. No automatic trust, install, paid service or arbitrary download URLs.
+- Independent publisher descriptor tool verifies signed NPKG and payload. Installer streams a bounded GitHub release asset, verifies full archive SHA-256 and signed index identity, version, publisher and configuration before provisioning. Existing encrypted configuration, capacity, health, backup and rollback gates remain.
+- Marketplace UI, existing installer task history and developer guide. Existing applications keep their own release lifecycle. Public marketplace checkout, private repositories and automated background discovery are out of scope.
+- Require marketplace contract/transport tests, actual signed native upgrade fixture with simulated HTTP, and real Core/PostgreSQL catalog/job smoke for direct deployment. Exact V0.5.3 baseline.
+
 # 0.5.3 — Identity & Services
 - Opt-in platform account integration for published apps, exact HTTPS callback, confidential client and explicit per-user member/manager grants. Same-origin path apps require explicit trust; no platform admin privilege inheritance.
 - One-time 60-second PKCE authorization codes and opaque, app-bound access tokens up to five minutes, hashed at rest. Credential rotation, account removal, lifecycle revocation and bounded catalog storage. Platform logout revokes the current server-side session. Older Core on rollback does not understand the new revocation list; rotate session secret after rollback if revocation continuity is required.

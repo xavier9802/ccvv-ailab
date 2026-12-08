@@ -1,3 +1,6 @@
+import {verifyMarketJob,checkReleaseBinding} from '../../packages/contracts/marketplace.mjs';
+import {downloadRelease} from '../../packages/contracts/marketplace-fetch.mjs';
+import {shaFile} from '../../packages/contracts/npkg2.mjs';
 import {clearAppIdentity} from '../../packages/contracts/identity-lifecycle.mjs';
 import {readFile,rm,unlink} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
@@ -29,8 +32,15 @@ async function tick(){
  const ctx={instance,origin,hostRoot,progress,provision:provisionDatabase,migrate:applyDatabaseSchema};
  try{
   if(['install','attach','upgrade'].includes(j.operation)){
-   packagePath=`/installer-incoming/${j.id}.npkg`;const path=await archivePackage(packagePath,j.id);createdArchive=true;
+   if(j.marketRelease){
+    const d=verifyMarketJob(await store.read(),j);await progress('DOWNLOAD_RELEASE');
+    packagePath=await downloadRelease(d,`/installer-incoming/${j.id}.npkg`,{diskRoot:'/installer'});
+    await fence();
+   }else packagePath=`/installer-incoming/${j.id}.npkg`;
+   const path=await archivePackage(packagePath,j.id);createdArchive=true;
+   if(j.marketRelease&&await shaFile(path)!==j.marketRelease.sha256)throw Error('MARKET_PACKAGE_DIGEST_MISMATCH');
    const p=await inspectAndExtract(path,await policy(),j.id);temp=p.temp;spec=p.s;
+   if(j.marketRelease){checkReleaseBinding(j.marketRelease,p.info);verifyMarketJob(await store.read(),j);}
    if(j.configEnvelope){if(!configIngress||j.operation==='attach'||!spec.configuration)throw Error('APP_CONFIG_INGRESS_DISABLED');const values=decryptApplicationConfiguration(j.configEnvelope,j.id,spec,configIngress);await provisionConfiguration(spec,values);delete j.configEnvelope;}
    if(j.operation==='install'){
     await update(j.id,(state,r)=>{const m=p.info.index.manifest;if(state.apps.length>=100||state.apps.filter(a=>a.installer?.kind==='static').length>=20&&m.kind==='static'||state.apps.some(a=>a.id===m.id||a.route?.basePath===spec.basePath||a.managed?.basePath===spec.basePath))throw Error('APP_OR_ROUTE_CONFLICT');state.apps.push({id:m.id,name:m.name,description:m.description,category:'其他',url:origin+spec.basePath+'/',version:m.version,visible:false,archived:false,managementMode:'managed',releases:[],config:{},createdAt:new Date().toISOString(),installer:spec,managed:{...spec,status:'INSTALLING'}});r.appId=m.id;return {value:true,audit:audit('installer-reserve',m.id)};});reserved=true;
