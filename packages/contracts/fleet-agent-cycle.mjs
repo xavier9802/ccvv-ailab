@@ -39,7 +39,7 @@ export function fleetAgent({journal,privateKey,transport,runtime,clock=Date.now}
    if(!job||job.nodeId!==journal.nodeId||job.status!=='LEASED'||!Number.isSafeInteger(job.fence)||job.fence<=state.watermark||!Number.isSafeInteger(job.leaseUntil)||job.leaseUntil<=clock())fail('AGENT_CLAIM_INVALID');
    const spec=jobSpec(job),b=binding(job);
    // Preparation is required to be side-effect-free with respect to running apps.
-   const prepared=await runtime.prepare(spec);
+   const prepared=await runtime.prepare(spec,b);
    if(job.leaseUntil<=clock())fail('AGENT_LEASE_EXPIRED');
    const response=await request('start',b);
    const grant=verifyStartGrant(response?.grant,journal.pinnedKey,journal.nodeId,clock());
