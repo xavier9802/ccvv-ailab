@@ -66,10 +66,10 @@ App ZIP 当前上限：200 MiB 压缩包、384 MiB 解压总量、96 MiB 单文�
 ~~~bash
 node scripts/native-builder.mjs seal \
   "$OUT" "$REVIEW_SHA256" "$TRUSTED_POLICY" \
-  "$KEY_ID" "$PRIVATE_KEY" "$OUT/app.npkg"
+  "$KEY_ID" "$PRIVATE_KEY" "$SIGNED_PACKAGE"
 ~~~
 
-签名环境必须独立可信；私钥文件权限 0600 或更严格，且公钥、应用 ID、runtime digest 和 capabilities 必须与正式策略匹配。不得在普通 Agent 构建进程中暴露生产私钥。签名包须完整 inspect/extract 验证后再交管理员审核。
+SIGNED_PACKAGE 必须是 OUT 目录之外的全新文件路径。示例 Manifest 中的全零 runtimeDigest 只是占位值，必须替换成服务器只读信任策略中的真实摘要。签名环境必须独立可信；私钥文件权限 0600 或更严格，且公钥、应用 ID、runtime digest 和 capabilities 必须与正式策略匹配。不得在普通 Agent 构建进程中暴露生产私钥。签名包须完整 inspect/extract 验证后再交管理员审核。
 
 ## 06. 安装与更新
 
