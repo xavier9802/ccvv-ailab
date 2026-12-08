@@ -92,3 +92,26 @@ test('private license review is exact, expires and cannot reuse fixture or unkno
  assert.throws(()=>checkSbom(doc,{...opts,reviews:[{...review,scope:'fixture-only'}]}),/LICENSE_POLICY_INVALID/);
  assert.throws(()=>checkSbom({...doc,packages:[doc.packages[0],{...doc.packages[1],licenseDeclared:'NOASSERTION'}]},{...opts,reviews:[{...review,license:'NOASSERTION'}]}),/LICENSE_REVIEW_REQUIRED/);
 });
+
+test('publisher enrollment appends only one exact-scope key without changing the input policy',async t=>{
+ const {prepareEnrollment}=await import('../../scripts/app-factory-enroll.mjs');
+ const {createPrivateKey,createPublicKey,createHash}=await import('node:crypto');
+ const {lstat}=await import('node:fs/promises');
+ const root=await mkdtemp(join(await realpath(tmpdir()),'factory-enroll-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const oldKey=generateKeyPairSync('ed25519');
+ const baseline={keys:[{id:'existing',publicKey:oldKey.publicKey.export({type:'spki',format:'pem'}),appIds:['com.fixture.existing']}],runtimes:trust.runtimes};
+ const policyFile=join(root,'trust.json'),repositoryFile=join(root,'repo.json'),destination=join(root,'secure');
+ const raw=JSON.stringify(baseline,null,2)+'\n';await writeFile(policyFile,raw);await writeFile(repositoryFile,JSON.stringify({private:true,default_branch:'main',id:123,full_name:'fixture/source'}));
+ const args={policyFile,repositoryFile,appId:m.id,slug:m.slug,keyId:'factory-new',destination};
+ const report=await prepareEnrollment(args);assert.equal(report.status,'CANDIDATE_NOT_APPROVED_NOT_APPLIED');
+ assert.equal(report.baselineSha256,createHash('sha256').update(raw).digest('hex'));assert.equal(await readFile(policyFile,'utf8'),raw);
+ const candidate=JSON.parse(await readFile(join(destination,'installer-trust.candidate.json'),'utf8'));
+ assert.deepEqual(candidate.keys[0],baseline.keys[0]);assert.deepEqual(candidate.runtimes,baseline.runtimes);assert.equal(candidate.keys.length,2);
+ assert.deepEqual(candidate.keys[1].appIds,[m.id]);assert.equal(candidate.keys[1].allowDatabase,false);assert.equal(candidate.keys[1].allowStorage,false);
+ const keyFile=join(destination,'publisher.pem');assert.equal((await lstat(keyFile)).mode&0o777,0o600);
+ assert.equal(createPublicKey(createPrivateKey(await readFile(keyFile))).export({type:'spki',format:'pem'}),candidate.keys[1].publicKey);
+ const a=JSON.parse(await readFile(join(destination,'auto-sign.json'),'utf8'));assert.equal(autoGrant(a,request).repositoryId,123);
+ await assert.rejects(prepareEnrollment(args),/EEXIST/);
+ await assert.rejects(prepareEnrollment({...args,appId:'com.fixture.existing',destination:join(root,'second')}),/EXISTING_AUTHORIZATION/);
+ await writeFile(policyFile,JSON.stringify({...baseline,runtimes:{}}));await assert.rejects(prepareEnrollment({...args,destination:join(root,'third')}),/RUNTIME_NOT_APPROVED/);
+});
