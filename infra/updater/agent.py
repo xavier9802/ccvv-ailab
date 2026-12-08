@@ -279,10 +279,15 @@ DIRECT_SMOKE={'baselineCoreAndSyntheticRegistration','candidateCoreSessionAndCat
 HEX64=re.compile(r'[a-f0-9]{64}\Z')
 COMMIT=re.compile(r'[a-f0-9]{40}\Z')
 STABLE=re.compile(r'(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\Z')
+DIRECT_BASELINE_VERSION=re.compile(r'(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})(?:-alpha\.(0|[1-9]\d{0,5}))?\Z')
 
 def direct_version(v):
-    require(isinstance(v,str) and STABLE.fullmatch(v),'DIRECT_STABLE_VERSION_REQUIRED')
-    return tuple(map(int,v.split('.')))
+    match=DIRECT_BASELINE_VERSION.fullmatch(v) if isinstance(v,str) else None
+    require(match is not None,'DIRECT_VERSION_INVALID')
+    major,minor,patch=map(int,match.groups()[:3])
+    # A stable release sorts after every alpha prerelease of the same version.
+    prerelease=match.group(4)
+    return (major,minor,patch,0 if prerelease is not None else 1,int(prerelease or 0))
 
 def direct_descriptor(raw):
     d=parse(raw)
@@ -290,7 +295,8 @@ def direct_descriptor(raw):
     require(isinstance(d,dict) and set(d)==fields and type(d['format']) is int and d['format']==1 and d['product']=='ccvv-ailab' and d['repository']==DIRECT_REPO,'DIRECT_DESCRIPTOR_FIELDS')
     require(isinstance(d['sourceCommit'],str) and COMMIT.fullmatch(d['sourceCommit']) and isinstance(d['run'],str) and re.fullmatch(r'[1-9]\d{0,19}-[1-9]\d{0,5}',d['run']),'DIRECT_SOURCE_IDENTITY')
     direct_version(d['version'])
-    b=d['baseline'];require(isinstance(b,dict) and set(b)=={'version','core','worker'} and direct_version(b['version'])<direct_version(d['version']),'DIRECT_BASELINE')
+    require(STABLE.fullmatch(d['version']) is not None,'DIRECT_TARGET_STABLE_VERSION_REQUIRED')
+    b=d['baseline'];require(isinstance(b,dict) and set(b)=={'version','core','worker'} and DIRECT_BASELINE_VERSION.fullmatch(b['version']) is not None and direct_version(b['version'])<direct_version(d['version']),'DIRECT_BASELINE')
     for k in ('candidateSha256','gateSha256','smokeSha256'):
         require(isinstance(d[k],str) and HEX64.fullmatch(d[k]),'DIRECT_EVIDENCE_DIGEST')
     c=d['components'];require(isinstance(c,dict) and set(c)=={'core','worker'},'DIRECT_COMPONENTS')
