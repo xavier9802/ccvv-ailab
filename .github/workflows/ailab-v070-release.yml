@@ -8,7 +8,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ailab-v070-{{ github.ref }}
+  group: ailab-v070-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -69,7 +69,7 @@ jobs:
         run: docker pull nginx:alpine
       - name: Assemble deployment bundle (no registry push)
         env:
-          SOURCE_SHA: ${'{'}{ github.sha }}
+          SOURCE_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           mkdir -p bundle/source
