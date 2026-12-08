@@ -31,7 +31,11 @@ jobs:
           persist-credentials: false
       - name: Validate reviewed release request
         id: request
-        run: python3 infra/release-toolkit/ota.py request
+        run: |
+          python3 infra/release-toolkit/ota.py request
+          if test -f release/direct-deploy.json; then
+            python3 infra/release-toolkit/platform-image-smoke.py --baseline release/direct-deploy.json --validate-baseline-only
+          fi
 
   tests:
     needs: preflight
