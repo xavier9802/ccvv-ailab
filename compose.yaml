@@ -49,10 +49,17 @@ services:
       NP_RELEASE_GITHUB_PRIVATE_KEY_FILE: /run/release-app/app.pem
       NP_RELEASE_PUBLIC_KEY_FILE: ${NP_RELEASE_PUBLIC_KEY_FILE:-/run/release-app/release-public.pem}
       NP_RELEASE_KEY_ID: ${NP_RELEASE_KEY_ID:-}
+      NP_FACTORY_ENABLED: ${NP_FACTORY_ENABLED:-false}
+      NP_FACTORY_PROFILE_FILE: /run/app-factory/profile.json
+      NP_FACTORY_GITHUB_TOKEN_FILE: ${NP_FACTORY_GITHUB_TOKEN_FILE:-}
+      NP_FACTORY_GITHUB_APP_ID: ${NP_FACTORY_GITHUB_APP_ID:-}
+      NP_FACTORY_GITHUB_INSTALLATION_ID: ${NP_FACTORY_GITHUB_INSTALLATION_ID:-}
+      NP_FACTORY_GITHUB_PRIVATE_KEY_FILE: /run/app-factory/github-app.pem
     volumes:
       - ./runtime/installer/incoming:/installer-incoming
       - ./runtime/updater-ipc:/updater-ipc:ro
       - ./runtime/release-app:/run/release-app:ro
+      - ./runtime/app-factory:/run/app-factory:ro
     networks: [data, ingress]
     mem_limit: 384m
     memswap_limit: 384m
