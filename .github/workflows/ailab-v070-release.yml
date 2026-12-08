@@ -1,0 +1,104 @@
+name: CCVV AILAB V0.7.0 deployable bundle
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: ailab-v070-{{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820027 # v4.4.0
+        with:
+          node-version: '22.23.5'
+      - name: Enable pinned pnpm
+        run: corepack enable && corepack prepare pnpm@10.11.0 --activate
+      - name: Install frozen dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Type check
+        run: pnpm typecheck
+      - name: Unit and product tests
+        run: pnpm test:local && pnpm test:product && pnpm test:worker
+      - name: Self-host and installer tests
+        run: pnpm test:selfhost && pnpm test:installer && pnpm test:app-zip
+      - name: Release and updater tests
+        run: pnpm test:updater && pnpm test:release && pnpm test:release-system
+      - name: Schema and license gates
+        run: python -m pip install jsonschema && pnpm test:schema && pnpm test:license && pnpm license:check
+
+  bundle:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.11.1
+      - name: Build Core image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.17.0
+        with:
+          context: .
+          file: Dockerfile.selfhost
+          platforms: linux/amd64
+          build-args: NP_BUILD_VERSION=0.7.0
+          push: false
+          load: true
+          tags: ccvv-ailab-core:0.7.0
+      - name: Build isolated installer Worker image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.17.0
+        with:
+          context: .
+          file: Dockerfile.worker
+          platforms: linux/amd64
+          push: false
+          load: true
+          tags: ccvv-ailab-worker:0.7.0
+      - name: Pull static gateway image for offline loading
+        run: docker pull nginx:alpine
+      - name: Assemble deployment bundle (no registry push)
+        env:
+          SOURCE_SHA: ${'{'}{ github.sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p bundle/source
+          git archive --format=tar HEAD | tar -xf - -C bundle/source
+          docker save ccvv-ailab-core:0.7.0 ccvv-ailab-worker:0.7.0 nginx:alpine -o bundle/ccvv-ailab-images-amd64.tar
+          cat > bundle/DEPLOY-V0.7.0.md <<'EOF'
+          # CCVV AILAB V0.7.0 deployment bundle
+
+          This is a self-hosted Linux AMD64 bundle. It contains the complete source tree and locally loadable Core, installer Worker and Nginx images. No image is pushed to a registry and no GitHub package is published.
+
+          1. Extract this bundle on the target host.
+          2. Load images: `docker load -i ccvv-ailab-images-amd64.tar`.
+          3. Enter `source/`; follow `infra/selfhost/README.md` and `docs/INSTALLER-RUNBOOK.md`.
+          4. Run the existing interactive configure script. Do not overwrite an existing .env or production data.
+          5. Set `NP_CORE_IMAGE=ccvv-ailab-core:0.7.0`, `NP_WORKER_IMAGE=ccvv-ailab-worker:0.7.0`, and `NP_STATIC_IMAGE=nginx:alpine` in the private .env before starting services.
+          6. Verify Core, DB, gateway, HTTPS, login, backups and existing apps before enabling the installer profile.
+          7. To enable App ZIP installation, complete the real host/runtime acceptance in the installer runbook, set the exact approved Node 22 runtime digest in the root-owned installer policy, and only then enable the installer Worker. Never enable arbitrary unsigned public uploads.
+
+          The bundle contains no .env, passwords, private keys, runtime trust policy, application secrets or production data. App ZIP is an administrator-admitted unsigned format for stateless Next.js apps; signed NPKG3 remains required for database/storage and publisher capabilities. Platform OTA signing is unchanged.
+          EOF
+          printf '{"version":"0.7.0","sourceSha":"%s","platform":"linux/amd64","coreImage":"ccvv-ailab-core:0.7.0","workerImage":"ccvv-ailab-worker:0.7.0","staticImage":"nginx:alpine","registryPush":false}\n' "$SOURCE_SHA" > bundle/BUILD-METADATA.json
+          (cd bundle && sha256sum ccvv-ailab-images-amd64.tar DEPLOY-V0.7.0.md BUILD-METADATA.json > SHA256SUMS)
+          tar -czf CCVV-AILAB-v0.7.0-deploy-amd64.tar.gz -C bundle .
+          sha256sum CCVV-AILAB-v0.7.0-deploy-amd64.tar.gz > CCVV-AILAB-v0.7.0-deploy-amd64.tar.gz.sha256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: CCVV-AILAB-v0.7.0-deploy-amd64
+          path: |
+            CCVV-AILAB-v0.7.0-deploy-amd64.tar.gz
+            CCVV-AILAB-v0.7.0-deploy-amd64.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 7
