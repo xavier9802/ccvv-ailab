@@ -28,8 +28,9 @@ export async function bootstrap({repository,autoPolicyFile,trustPolicyFile,keyFi
  const auto=await readJson(autoPolicyFile),trust=await readJson(trustPolicyFile);
  approvedRuntime(trust);
  if(!Array.isArray(auto.grants)||!auto.grants.length)fail('FACTORY_BOOTSTRAP_EMPTY_GRANTS');
- const privateKey=await secret(keyFile),token=await secret(sourceTokenFile);
+ const privateKey=await secret(keyFile);let token;
  try{
+  token=await secret(sourceTokenFile);
   const k=createPrivateKey(privateKey);if(k.asymmetricKeyType!=='ed25519')fail('FACTORY_BOOTSTRAP_KEY');
   const publicDer=createPublicKey(k).export({format:'der',type:'spki'});
   for(const g of auto.grants){
@@ -44,6 +45,8 @@ export async function bootstrap({repository,autoPolicyFile,trustPolicyFile,keyFi
    if(r.id!==g.repositoryId||r.full_name!==g.repository||r.default_branch!=='main')fail('FACTORY_BOOTSTRAP_SOURCE_IDENTITY');
   }
   if(!apply)return {status:'PREFLIGHT_PASSED_NO_WRITES',repository,authorizedApps:auto.grants.length};
+  // Check local output before remote mutation; no overwrite of existing config.
+  try{await lstat(resolve(output));fail('FACTORY_BOOTSTRAP_OUTPUT_EXISTS')}catch(e){if(e.code!=='ENOENT')throw e}
   const d=await mkdtemp(join(await realpath(tmpdir()),'factory-control-bootstrap-'));
   try{
    const root=join(d,'control');await exportControl(root);
@@ -64,7 +67,7 @@ export async function bootstrap({repository,autoPolicyFile,trustPolicyFile,keyFi
    await writeFile(resolve(output),JSON.stringify(config,null,2)+'\n',{flag:'wx',mode:0o600});
    return {status:'CONTROL_PROVISIONED_NOT_ACCEPTED',repository,controlCommit:head.sha,config:resolve(output)};
   }finally{await rm(d,{recursive:true,force:true})}
- }finally{privateKey.fill(0);token.fill(0)}
+ }finally{privateKey.fill(0);token?.fill(0)}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
  const [repository,autoPolicyFile,trustPolicyFile,keyFile,sourceTokenFile,output,...rest]=process.argv.slice(2);
