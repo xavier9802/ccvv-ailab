@@ -6,7 +6,7 @@ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const digest=/^[0-9a-f]{64}$/;
 const fail=c=>{throw Error(c)};
 function identity(t){
- if(!t||typeof t!=='object'||Object.keys(t).sort().join(',')!=='artifactSha256,fence,nodeId,taskId'||!uuid.test(t.taskId)||!uuid.test(t.nodeId)||!digest.test(t.artifactSha256)||!Number.isSafeInteger(t.fence)||t.fence<1)fail('JOURNAL_IDENTITY_INVALID');
+ if(!t||typeof t!=='object'||Object.keys(t).sort().join(',')!=='artifactSha256,fence,nodeId,taskId'||typeof t.taskId!=='string'||typeof t.nodeId!=='string'||typeof t.artifactSha256!=='string'||!uuid.test(t.taskId)||!uuid.test(t.nodeId)||!digest.test(t.artifactSha256)||!Number.isSafeInteger(t.fence)||t.fence<1)fail('JOURNAL_IDENTITY_INVALID');
  return {taskId:t.taskId,nodeId:t.nodeId,fence:t.fence,artifactSha256:t.artifactSha256};
 }
 async function syncDir(dir){const h=await open(dir,'r');try{await h.sync()}finally{await h.close()}}
@@ -54,10 +54,10 @@ export async function openExecutionJournal(dir){
   const t=identity(input),p=paths(t);
   if(!['succeeded','failed'].includes(state))fail('JOURNAL_RESULT_INVALID');
   const current=await inspect(t);
-  if(current.state===state)return current;
+  if(current.state===state){await syncDir(dir);return current;}
   if(current.state!=='reconciliation-required')fail('JOURNAL_RESULT_CONFLICT');
   if(!await publish(dir,p.end,{identity:t,state})){
-   const existing=await inspect(t);if(existing.state!==state)fail('JOURNAL_RESULT_CONFLICT');
+   const existing=await inspect(t);if(existing.state!==state)fail('JOURNAL_RESULT_CONFLICT');await syncDir(dir);
   }
   return {state};
  }
