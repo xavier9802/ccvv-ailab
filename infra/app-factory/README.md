@@ -21,6 +21,8 @@ node scripts/app-factory-bootstrap.mjs OWNER/PRIVATE-CONTROL AUTO_POLICY TRUST_P
 node scripts/app-factory-bootstrap.mjs OWNER/PRIVATE-CONTROL AUTO_POLICY TRUST_POLICY APP_PRIVATE_KEY_FILE SOURCE_READ_TOKEN_FILE NEW_CONFIG --apply
 ```
 
+可追加 --reviews /trusted/license-reviews.json，导入管理员实际审核的非默认依赖许可记录。记录须精确匹配 appId、name、version、license，并有 reviewer、reason、evidence、expires（YYYY-MM-DD）、scope:private-first-party；未知许可证依然阻断。禁止将 fixture-only 测试审核或平台历史审核自动迁移为业务应用授权。
+
 不带 --apply 只校验策略、公私钥匹配和真实源码仓身份。带 --apply 创建新的私有仓、提交受审控制文件、设置两个 Actions Secrets、生成绑定远程真实提交的 client config。不会覆盖既有仓、不会修改生产信任策略；部分失败必须由管理员核查已创建仓及 Secrets 后继续，不盲目重跑。首次配置和生产公钥信任必须由管理员确认，不应复用 OTA 私钥。独立控制仓的写权限隔离及实际 release 验收仍必须完成。
 
 ## 智能体自动发行
