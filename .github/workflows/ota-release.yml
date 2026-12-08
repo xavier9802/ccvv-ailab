@@ -83,6 +83,7 @@ jobs:
             pnpm test:release-system
             node tests/runtime-compat/standalone-smoke.mjs
             node tests/runtime-compat/generic-builder-smoke.mjs
+            node tests/runtime-compat/app-factory-smoke.mjs
             sudo -n "$(command -v node)" tests/runtime-compat/postgres-smoke.mjs
             pnpm audit --prod --audit-level high
           ) 2>&1 | tee release-output/test-evidence/ci-tests.log
