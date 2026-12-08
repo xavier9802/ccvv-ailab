@@ -2,13 +2,16 @@ name: Deployment Center checks
 on:
   pull_request:
     branches: [main]
-    paths: ['infra/deployment-center/**','infra/updater/agent.py','tests/updater/test_agent.py','.github/workflows/deployment-center.yml']
+    paths: ['infra/deployment-center/**','infra/updater/agent.py','tests/updater/test_agent.py','infra/release-toolkit/platform-image-smoke.py','.github/workflows/ota-release.yml','.github/workflows/deployment-center.yml']
+  push:
+    branches: [main]
+    paths: ['infra/deployment-center/**','infra/updater/agent.py','.github/workflows/deployment-center.yml']
 permissions:
   contents: read
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -19,15 +22,53 @@ jobs:
           go version
           go test -race ./...
           go vet ./...
-          CGO_ENABLED=0 go build -trimpath -o ailab-deployment-center .
-          sha256sum ailab-deployment-center > ailab-deployment-center.sha256
-      - name: Verify updater regression
-        run: python3 -m unittest discover -s tests/updater -p 'test_agent.py'
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o ailab-deployment-center .
+      - name: Verify updater and package regression
+        run: |
+          python3 -m unittest discover -s tests/updater -p 'test_agent.py'
+          python3 -m py_compile infra/deployment-center/install.py infra/deployment-center/build-descriptor.py infra/release-toolkit/platform-image-smoke.py
+          node --check infra/deployment-center/web/app.js
+      - name: Assemble standalone installation archive
+        run: |
+          mkdir -p install-output
+          cp infra/deployment-center/{ailab-deployment-center,ailab-deployment-center.service,install.py,README.md} install-output/
+          cp infra/updater/agent.py install-output/agent.py
+          (cd install-output && sha256sum ailab-deployment-center agent.py ailab-deployment-center.service install.py README.md > SHA256SUMS && sha256sum -c SHA256SUMS)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: deployment-center-linux-amd64-candidate
-          path: |
-            infra/deployment-center/ailab-deployment-center
-            infra/deployment-center/ailab-deployment-center.sha256
+          name: deployment-center-v1-linux-amd64
+          path: install-output/
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
+
+  provenance-fixture:
+    # Only owner-maintained same-repository PR; no release signer or production secret.
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feat/deployment-center-v1' && !github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Make harmless fixture (never a deployment descriptor)
+        run: printf 'deployment-center provenance fixture\n' > fixture.txt
+      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be
+        id: attest
+        with:
+          subject-path: fixture.txt
+      - name: Verify real hosted provenance offline and reject tampering
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          gh attestation trusted-root > roots.jsonl
+          ids="$(env -u GH_TOKEN gh attestation verify fixture.txt --repo "$GITHUB_REPOSITORY" --bundle "$BUNDLE" --custom-trusted-root roots.jsonl --source-digest "$GITHUB_SHA" --source-ref "$GITHUB_REF" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/deployment-center.yml" --deny-self-hosted-runners --format json --jq '.[].verificationResult.signature.certificate.sourceRepositoryIdentifier')"
+          test "$ids" = 1485355549
+          printf 'tampered\n' >> fixture.txt
+          if env -u GH_TOKEN gh attestation verify fixture.txt --repo "$GITHUB_REPOSITORY" --bundle "$BUNDLE" --custom-trusted-root roots.jsonl --deny-self-hosted-runners; then exit 1; fi
+          echo 'PASS: real hosted attestation and offline tamper rejection; PR identity cannot authorize production.'
