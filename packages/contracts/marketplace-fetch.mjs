@@ -21,7 +21,7 @@ async function get(url,{asset=false,fetcher=fetch,signal=AbortSignal.timeout(120
  }
  fail('MARKET_REDIRECT_LIMIT')
 }
-async function boundedJson(r,max){let n=0,parts=[];try{for await(const c of r.body){n+=c.length;if(n>max)fail('MARKET_METADATA_LIMIT');parts.push(c)}return JSON.parse(Buffer.concat(parts).toString('utf8'))}catch(e){await r.body?.cancel().catch(()=>{});throw e}}
+async function boundedJson(r,max,expected){let n=0,parts=[];try{for await(const c of r.body){n+=c.length;if(n>max)fail('MARKET_METADATA_LIMIT');parts.push(c)}const raw=Buffer.concat(parts);if(expected&&(raw.length!==expected.size||'sha256:'+createHash('sha256').update(raw).digest('hex')!==expected.digest))fail('MARKET_METADATA_DIGEST_MISMATCH');return JSON.parse(raw.toString('utf8'))}catch(e){await r.body?.cancel().catch(()=>{});throw e}}
 export async function discoverRelease(repository,{fetcher=fetch}={}){
  if(!repoValid(repository))fail('MARKET_REPOSITORY_INVALID');
  const signal=AbortSignal.timeout(20000);
@@ -30,7 +30,7 @@ export async function discoverRelease(repository,{fetcher=fetch}={}){
  const descriptors=meta.assets.filter(a=>a.name==='ailab-release.json');
  if(descriptors.length!==1||!Number.isSafeInteger(descriptors[0].size)||descriptors[0].size<1||descriptors[0].size>16384)fail('MARKET_METADATA_MISSING');
  const r=await get('https://github.com/'+repository+'/releases/download/'+meta.tag_name+'/ailab-release.json',{asset:true,fetcher,signal});
- const d=releaseDescriptor(await boundedJson(r,16384));
+ const d=releaseDescriptor(await boundedJson(r,16384,descriptors[0]));
  if(d.repository!==repository||d.tag!==meta.tag_name)fail('MARKET_REPOSITORY_BINDING');
  const assets=meta.assets.filter(a=>a.name===d.asset);
  if(assets.length!==1||assets[0].size!==d.size||assets[0].digest!=='sha256:'+d.sha256)fail('MARKET_ASSET_BINDING');

@@ -20,7 +20,7 @@ export function releaseDescriptor(d){
  return {format:1,repository:d.repository,tag:d.tag,asset:d.asset,appId:d.appId,version:d.version,name:d.name,description:d.description,kind:d.kind,keyId:d.keyId,sha256:d.sha256,manifestDigest:d.manifestDigest,size:d.size,configuration};
 }
 export function releaseUrl(d){d=releaseDescriptor(d);return 'https://github.com/'+d.repository+'/releases/download/'+d.tag+'/'+d.asset}
-export function checkReleaseBinding(d,info){d=releaseDescriptor(d);const m=info.index.manifest;if(d.appId!==m.id||d.version!==m.version||d.name!==m.name||d.description!==m.description||d.kind!==m.kind||d.keyId!==info.keyId||d.manifestDigest!==info.packageDigest||JSON.stringify(d.configuration)!==JSON.stringify(m.configuration??[]))fail('MARKET_SIGNED_INDEX_MISMATCH');return true}
+export function checkReleaseBinding(d,info){d=releaseDescriptor(d);const m=info.index.manifest;if(d.appId!==m.id||d.version!==m.version||d.name!==m.name||d.description!==m.description||d.kind!==m.kind||d.keyId!==info.keyId||d.manifestDigest!==info.packageDigest||JSON.stringify(d.configuration)!==JSON.stringify(configurationSchema(m.configuration??[])))fail('MARKET_SIGNED_INDEX_MISMATCH');return true}
 export function marketPlan(s,d){
  d=releaseDescriptor(d);const a=s.apps.find(a=>a.id===d.appId);
  if(!a)return {operation:'install'};
