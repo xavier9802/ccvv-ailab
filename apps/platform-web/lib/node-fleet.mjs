@@ -1,5 +1,9 @@
 import {expireDispatch,nodeRemovalBlocked} from '../../../packages/contracts/fleet-dispatch.mjs';
-import {randomUUID} from 'node:crypto';
+import {randomUUID,createPrivateKey} from 'node:crypto';
+import {open} from 'node:fs/promises';
+import {constants} from 'node:fs';
+import {dispatchService} from './fleet-dispatch-service.mjs';
+import {verifyNodeRequest} from '../../../packages/contracts/fleet-node-request.mjs';
 import {actor,fail} from './catalog.mjs';
 import {nodeKey,nodeReport,acceptReport,fleetStatus,placementPreview,MAX_NODES} from '../../../packages/contracts/node-fleet.mjs';
 const json=(v,status=200)=>Response.json(v,{status,headers:{'Cache-Control':'no-store'}});
@@ -9,9 +13,26 @@ async function body(req){if(req.headers.get('content-type')?.split(';')[0]!=='ap
 const audit=(u,action,target)=>({id:randomUUID(),actor:u.name,action,target,createdAt:new Date().toISOString()});
 const view=(s)=>{const d=s.dispatch?expireDispatch(s.dispatch,Math.max(Date.now(),s.dispatch.lastClock)):null;return {mode:'observe-only',nodes:(s.fleetNodes??[]).map(n=>({...n,status:fleetStatus(n)})),dispatch:{jobs:(d?.jobs??[]).map(j=>({id:j.id,appId:j.appId,nodeId:j.nodeId,operation:j.operation,version:j.version,status:j.status,createdAt:j.createdAt,claimedAt:j.claimedAt,startedAt:j.startedAt,completedAt:j.completedAt,releasedAt:j.releasedAt,leaseUntil:j.leaseUntil,progress:j.progress??null})),assignments:(d?.assignments??[]).map(a=>({appId:a.appId,nodeId:a.nodeId,version:a.version,fence:a.fence}))}}};
 let ingress=0;
+async function pilotKey(env){
+ if(env.NP_FLEET_PILOT_ENABLED!=='true'||env.NP_STORAGE!=='postgres')fail('FLEET_PILOT_DISABLED',503);
+ // Fixed mounted secret, never supplied by a request or environment URL.
+ const f=await open('/fleet-policy/controller-private.pem',constants.O_RDONLY|constants.O_NOFOLLOW);
+ try{const s=await f.stat();if(!s.isFile()||s.size>8192||s.mode&0o077)fail('FLEET_CONTROLLER_KEY',503);const key=createPrivateKey(await f.readFile());if(key.asymmetricKeyType!=='ed25519')fail('FLEET_CONTROLLER_KEY',503);return key}finally{await f.close()}
+}
+
 export async function fleetHandler(req,store,op,env=process.env){
  try{
   if(!env.NP_SESSION_SECRET||env.NP_SESSION_SECRET.length<32||!env.NP_ADMIN_PASSWORD_HASH)fail('AUTH_NOT_CONFIGURED',503);
+  if(op==='dispatch'){
+   if(env.NP_FLEET_PILOT_ENABLED!=='true'||env.NP_STORAGE!=='postgres')fail('FLEET_PILOT_DISABLED',503);
+   if(req.method!=='POST'||req.headers.has('cookie')||req.headers.has('origin'))fail('FLEET_SERVER_ONLY',403);
+   if(ingress>=4)fail('FLEET_BUSY',429);ingress++;
+   try{const p=await body(req),state=await store.read(),node=(state.fleetNodes??[]).find(n=>n.id===p?.request?.nodeId);
+    // Precheck before row lock; the dispatch service verifies again inside it.
+    verifyNodeRequest(node,p,Date.now());
+    const key=await pilotKey(env);return json(await dispatchService(store,{controllerPrivateKey:key}).nodeRequest(p));
+   }catch(e){if(/^DISPATCH_[A-Z_]+$/.test(e.code??''))return json({error:e.code},e.code==='DISPATCH_NODE_AUTH'?403:409);throw e}finally{ingress--}
+  }
   if(op==='report'){
    if(req.method!=='POST'||req.headers.has('cookie')||req.headers.has('origin'))fail('FLEET_SERVER_ONLY',403);
    if(ingress>=4)fail('FLEET_BUSY',429);ingress++;
