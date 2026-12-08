@@ -10,7 +10,7 @@ on:
       - 'tests/installer/app-factory*.test.mjs'
       - 'tests/release-toolkit/test_factory_unpack.py'
       - 'infra/app-factory/**'
-      - 'tests/runtime-compat/app-factory-smoke.mjs'
+      - 'tests/runtime-compat/app-factory*.mjs'
       - 'apps/platform-web/public/developer/app-factory-standard.md'
       - '.github/workflows/app-factory.yml'
   workflow_dispatch:
@@ -48,3 +48,34 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: 14
+  isolated-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '22.16.0'}
+      - name: Actual business app, locked build and real npm SPDX
+        run: node tests/runtime-compat/app-factory-isolated.mjs build "$RUNNER_TEMP/factory-fixture"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: isolated-factory-test-only
+          path: |
+            ${{ runner.temp }}/factory-fixture/prepared.tar.gz
+            ${{ runner.temp }}/factory-fixture/committed-manifest.json
+          if-no-files-found: error
+          retention-days: 1
+  isolated-sign:
+    needs: isolated-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '22.16.0'}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with: {name: isolated-factory-test-only, path: "${{ runner.temp }}/factory-fixture"}
+      - name: Independent signer runner and real extracted business API
+        run: node tests/runtime-compat/app-factory-isolated.mjs sign "$RUNNER_TEMP/factory-fixture"
