@@ -55,9 +55,10 @@ test('terminal observation and signed receipt required before release; replay sa
  const finished=finishDispatch(e.state,nodeId,e.job.id,e.job.fence,result,now+4);
  const receipt=signTerminalReceipt(finished.job,privateKey);
  await assert.rejects(releaseExecution({...opts,receipt}),/OBSERVATION_REQUIRED/);
- await assert.rejects(recordObservation(opts,{outcome:'applied',observedDigest:'c'.repeat(64)}),/RESULT_INVALID/);
- await recordObservation(opts,result);
- await assert.rejects(recordObservation(opts,{outcome:'restored',observedDigest:null}),/OBSERVATION_CONFLICT/);
+ await assert.rejects(recordObservation(opts,{jobId:e.job.id,fence:e.job.fence,result:{outcome:'applied',observedDigest:'c'.repeat(64)}}),/RESULT_INVALID/);
+ await assert.rejects(recordObservation(opts,{jobId:randomUUID(),fence:e.job.fence,result}),/OBSERVATION_MISMATCH/);
+ await recordObservation(opts,{jobId:e.job.id,fence:e.job.fence,result});
+ await assert.rejects(recordObservation(opts,{jobId:e.job.id,fence:e.job.fence,result:{outcome:'restored',observedDigest:null}}),/OBSERVATION_CONFLICT/);
  await releaseExecution({...opts,receipt});await releaseExecution({...opts,receipt});
  assert.equal((await inspectExecution(opts)).watermark,e.job.fence);
  await assert.rejects(reserveExecution(request),/FENCE_REPLAY/);
