@@ -31,7 +31,7 @@ try{
  const request={appId:id,version:m.version,repository:'fixture/factory',commit:'b'.repeat(40),requestId:'00000000-0000-4000-8000-000000000001'};
  const source={id:123,full_name:request.repository,default_branch:'main',commit:request.commit};
  const autoPolicy={format:1,grants:[{appId:id,repository:request.repository,repositoryId:123,slug,keyId:'fixture',capabilities:{allowConfiguration:false,allowDatabase:false,allowDbSchema:false,allowStatefulUpgrade:false,allowStorage:false}}]};
- const signed=await autoSign({request,source,autoPolicy,trustPolicy:policy,trustPolicyFile:policyFile,prepared,keyFile,out});assert.equal(signed.status,'SIGNED_NOT_DEPLOYED');
+ const signed=await autoSign({request,source,autoPolicy,trustPolicy:policy,trustPolicyFile:policyFile,prepared,keyFile,out,committedManifest:m});assert.equal(signed.status,'SIGNED_NOT_DEPLOYED');
  assert.equal((await runFactory(['inspect',out,policyFile])).sha256,signed.sha256);
  const descriptor=await runFactory(['describe',out,'fixture/factory',policyFile,join(root,'ailab-release.json')]);assert.equal(descriptor.descriptor.appId,id);
  const info=await inspectPackage(out,policy),dest=join(root,'extracted');await extractPackage(out,info,dest);
