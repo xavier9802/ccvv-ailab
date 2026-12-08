@@ -18,15 +18,15 @@ export function dispatchService(store,{controllerPrivateKey,clock=Date.now}){
  }
  // Caller must first review actual signed package. This is an internal interface,
  // not a public API and not itself proof of administrator identity.
- async function queueReviewed(spec,administrator){admin(administrator);return transact(administrator,'dispatch-queue',(s,now)=>{
-  if(localPending(s.installerJob)||s.apps.some(a=>a.id===spec.appId)||s.jobs?.some(j=>!['SUCCEEDED','FAILED','CANCELLED'].includes(j.status)))fail('DISPATCH_LOCAL_CONFLICT');return enqueueDispatch(s.dispatch,s.fleetNodes??[],spec,now)
+ async function queueReviewed(spec,administrator,guard){admin(administrator);return transact(administrator,'dispatch-queue',(s,now)=>{
+  if(s.fleetGatewayOperation)fail('DISPATCH_GATEWAY_BUSY');if(localPending(s.installerJob)||s.apps.some(a=>a.id===spec.appId)||s.jobs?.some(j=>!['SUCCEEDED','FAILED','CANCELLED'].includes(j.status)))fail('DISPATCH_LOCAL_CONFLICT');const next=enqueueDispatch(s.dispatch,s.fleetNodes??[],spec,now);if(guard)guard(s,next.job);return next
  })}
  async function nodeRequest(e){
   const result=await store.transact(s=>{const now=clock(),node=(s.fleetNodes??[]).find(n=>n.id===e?.request?.nodeId),p=verifyNodeRequest(node,e,now);s.dispatch=expireDispatch(s.dispatch??initialDispatch(),now);node.dispatchCounter=p.counter;
    const x=p.payload;let transition;try{
     if(p.action==='claim')transition=claimDispatch(s.dispatch,s.fleetNodes,p.nodeId,now);
     else if(p.action==='start')transition=startDispatch(s.dispatch,s.fleetNodes,p.nodeId,x.jobId,x.fence,now);
-    else if(p.action==='renew')transition=renewDispatch(s.dispatch,s.fleetNodes,p.nodeId,x.jobId,x.fence,now);
+    else if(p.action==='renew')transition=renewDispatch(s.dispatch,s.fleetNodes,p.nodeId,x.jobId,x.fence,now,x.step);
     else if(p.action==='finish')transition=finishDispatch(s.dispatch,p.nodeId,x.jobId,x.fence,x.result,now);
     else transition=acknowledgeRelease(s.dispatch,p.nodeId,x.jobId,x.fence,x.receipt,now)
    }catch(e){if(!/^DISPATCH_[A-Z_]+$/.test(e.code??''))throw e;bounded(s);return {value:{error:e.code}}}

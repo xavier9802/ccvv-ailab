@@ -1,9 +1,9 @@
 {
-  "version": "0.5.4",
+  "version": "0.6.0",
   "channel": "stable",
   "stage": "stable",
   "worker": true,
-  "notes": "CCVV AILAB V0.5.4 · Application Marketplace：应用独立 GitHub Release 发现、审核上架、不可变版本目录、签名 NPKG 在线安装及更新、加密配置提交与原有备份回滚闭环。应用发行与平台发行分离。保留本地发行者信任、资源及数据隔离门禁，无新增服务器或收费基础设施。",
+  "notes": "CCVV AILAB V6.0（0.6.0）单机正式更新：节点观测、部署任务阶段回传、Fleet Console 与分布式运行时基础。双节点真实环境验收延期，远程执行及跨节点路由保持试点关闭，不承诺生产集群能力。沿用单机安装、NPKG3、应用市场、OTA 签名与回滚机制。",
   "rollbackCompatible": true,
   "waivers": {},
   "catchupCompatibility": null

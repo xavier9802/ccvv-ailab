@@ -7,6 +7,9 @@ on:
       - 'packages/contracts/fleet-node-request.mjs'
       - 'packages/contracts/fleet-package-admission.mjs'
       - 'apps/platform-web/lib/fleet-dispatch-service.mjs'
+      - 'apps/platform-web/lib/fleet-admission.mjs'
+      - 'apps/platform-web/lib/catalog.mjs'
+      - 'services/selfhost-worker/installer.mjs'
       - 'tests/installer/fleet-dispatch-service.test.mjs'
       - 'packages/contracts/fleet-agent-cycle.mjs'
       - 'packages/contracts/fleet-execution-guard.mjs'
@@ -14,6 +17,10 @@ on:
       - 'apps/platform-web/lib/node-fleet.mjs'
       - 'apps/platform-web/app/api/fleet/**'
       - 'scripts/node-agent.mjs'
+      - 'scripts/fleet-runtime-agent.mjs'
+      - 'services/selfhost-worker/fleet-*.mjs'
+      - 'tests/installer/fleet-runtime-gateway.test.mjs'
+      - 'apps/platform-web/app/fleet-panel.tsx'
       - 'tests/installer/node-fleet.test.mjs'
       - '.github/workflows/fleet-foundation.yml'
 permissions:
@@ -29,7 +36,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22.16.0'
-      - run: node --test tests/installer/node-fleet.test.mjs tests/installer/fleet-durable-dispatch.test.mjs tests/installer/fleet-dispatch-service.test.mjs
+      - run: node --test tests/installer/node-fleet.test.mjs tests/installer/fleet-durable-dispatch.test.mjs tests/installer/fleet-dispatch-service.test.mjs tests/installer/fleet-runtime-gateway.test.mjs
   postgres:
     runs-on: ubuntu-latest
     timeout-minutes: 10

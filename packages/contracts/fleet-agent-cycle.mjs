@@ -50,9 +50,19 @@ export function fleetAgent({journal,privateKey,transport,runtime,clock=Date.now}
    verifyStartGrant(response.grant,journal.pinnedKey,journal.nodeId,clock());
    // No auto-retry, even if apply throws. Only independent local observation may
    // establish applied/restored. Ambiguous results retain the durable intent.
-   await runtime.apply({spec,prepared,jobId:b.jobId,fence:b.fence});
-   const result=observation(spec,await runtime.observe({spec,jobId:b.jobId,fence:b.fence}));
-   await recordObservation(journal,{...b,result});
+   let renewChain=Promise.resolve(),renewError;
+   const renew=(step)=>{const task=renewChain.then(async()=>{if(renewError)throw renewError;const r=await request('renew',{...b,...(step?{step}:{})});if(r?.job?.id!==b.jobId||r.job.fence!==b.fence||r.job.status!=='EXECUTING'||r.job.leaseUntil<=clock())fail('AGENT_RENEW_UNCONFIRMED');});renewChain=task.catch(e=>{renewError=e});return task};
+   // Keep a single serialized signed request stream while a local operation runs.
+   const timer=setInterval(()=>{void renew().catch(()=>{})},15000);
+   try{
+    await runtime.apply({spec,prepared,jobId:b.jobId,fence:b.fence,progress:renew});
+    await renew('VERIFY_RESULT');
+    const result=observation(spec,await runtime.observe({spec,jobId:b.jobId,fence:b.fence}));
+    clearInterval(timer);await renewChain;
+    // Preserve a verified local observation even if network renewal was lost.
+    await recordObservation(journal,{...b,result});
+    if(renewError)throw renewError;
+   }finally{clearInterval(timer);await renewChain;}
    return await finish((await inspectExecution(journal)).active);
   }finally{busy=false}
  }

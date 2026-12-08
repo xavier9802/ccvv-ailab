@@ -1,4 +1,4 @@
-import {localConflict,localInstallerBlocked} from '../../packages/contracts/fleet-dispatch.mjs';
+import {localConflict,localInstallerBlocked,fleetPathReserved} from '../../packages/contracts/fleet-dispatch.mjs';
 import {verifyMarketJob,checkReleaseBinding} from '../../packages/contracts/marketplace.mjs';
 import {downloadRelease} from '../../packages/contracts/marketplace-fetch.mjs';
 import {shaFile} from '../../packages/contracts/npkg2.mjs';
@@ -41,11 +41,11 @@ async function tick(){
    const path=await archivePackage(packagePath,j.id);createdArchive=true;
    if(j.marketRelease&&await shaFile(path)!==j.marketRelease.sha256)throw Error('MARKET_PACKAGE_DIGEST_MISMATCH');
    const p=await inspectAndExtract(path,await policy(),j.id);temp=p.temp;spec=p.s;
-   {const current=await store.read();if(localInstallerBlocked(current)||localConflict(current,spec.appId))throw Error('FLEET_INSTALLER_CONFLICT');}
+   {const current=await store.read();if(localInstallerBlocked(current)||localConflict(current,spec.appId)||fleetPathReserved(current,spec.basePath))throw Error('FLEET_INSTALLER_CONFLICT');}
    if(j.marketRelease){checkReleaseBinding(j.marketRelease,p.info);verifyMarketJob(await store.read(),j);}
    if(j.configEnvelope){if(!configIngress||j.operation==='attach'||!spec.configuration)throw Error('APP_CONFIG_INGRESS_DISABLED');const values=decryptApplicationConfiguration(j.configEnvelope,j.id,spec,configIngress);await provisionConfiguration(spec,values);delete j.configEnvelope;}
    if(j.operation==='install'){
-    await update(j.id,(state,r)=>{const m=p.info.index.manifest;if(localInstallerBlocked(state)||localConflict(state,m.id))throw Error('FLEET_INSTALLER_CONFLICT');if(state.apps.length>=100||state.apps.filter(a=>a.installer?.kind==='static').length>=20&&m.kind==='static'||state.apps.some(a=>a.id===m.id||a.route?.basePath===spec.basePath||a.managed?.basePath===spec.basePath))throw Error('APP_OR_ROUTE_CONFLICT');state.apps.push({id:m.id,name:m.name,description:m.description,category:'其他',url:origin+spec.basePath+'/',version:m.version,visible:false,archived:false,managementMode:'managed',releases:[],config:{},createdAt:new Date().toISOString(),installer:spec,managed:{...spec,status:'INSTALLING'}});r.appId=m.id;return {value:true,audit:audit('installer-reserve',m.id)};});reserved=true;
+    await update(j.id,(state,r)=>{const m=p.info.index.manifest;if(localInstallerBlocked(state)||localConflict(state,m.id)||fleetPathReserved(state,spec.basePath))throw Error('FLEET_INSTALLER_CONFLICT');if(state.apps.length>=100||state.apps.filter(a=>a.installer?.kind==='static').length>=20&&m.kind==='static'||state.apps.some(a=>a.id===m.id||a.route?.basePath===spec.basePath||a.managed?.basePath===spec.basePath))throw Error('APP_OR_ROUTE_CONFLICT');state.apps.push({id:m.id,name:m.name,description:m.description,category:'其他',url:origin+spec.basePath+'/',version:m.version,visible:false,archived:false,managementMode:'managed',releases:[],config:{},createdAt:new Date().toISOString(),installer:spec,managed:{...spec,status:'INSTALLING'}});r.appId=m.id;return {value:true,audit:audit('installer-reserve',m.id)};});reserved=true;
    }else{
     app=(await store.read()).apps.find(a=>a.id===j.appId&&a.installer);if(!app||app.managed.status!=='RUNNING')throw Error('INSTALLER_STATE_CONFLICT');
     if(j.operation==='attach'){
