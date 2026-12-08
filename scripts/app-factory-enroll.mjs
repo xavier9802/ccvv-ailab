@@ -24,7 +24,7 @@ export async function prepareEnrollment({policyFile,repositoryFile,appId,slug,ke
  await mkdir(root,{mode:0o700});
  let secret;
  try{
-  const pair=generateKeyPairSync('ed25519');secret=pair.privateKey.export({type:'pkcs8',format:'pem'});
+  const pair=generateKeyPairSync('ed25519');secret=Buffer.from(pair.privateKey.export({type:'pkcs8',format:'pem'}),'utf8');
   const publisher={id:keyId,publicKey:pair.publicKey.export({type:'spki',format:'pem'}),appIds:[appId],...caps};
   const candidate={...policy,keys:[...policy.keys,publisher]};
   const candidateRaw=JSON.stringify(candidate,null,2)+'\n';
