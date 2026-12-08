@@ -23,7 +23,7 @@ export default function MarketplacePanel(){
   setValues({});setExisting(false);
   await run(async()=>{const j=await request({action:'begin',id:row.id,confirmed:true});if(!row.release.configuration.length)await request({action:'submit',id:j.id,confirmed:true})});
  }
- async function submit(){if(!configJob||!configJob.marketRelease)return;const j=configJob,d=j.marketRelease;
+ async function submit(){if(!configJob||!configJob.marketRelease)return;const j=configJob,d=configJob.marketRelease;
   await run(async()=>{try{const envelope=d.configuration.length&&!existing?await encryptApplicationConfiguration(values,j.id,d.manifestDigest,data?.configKey):undefined;await request({action:'submit',id:j.id,confirmed:true,useExistingConfig:existing,...(envelope?{configEnvelope:envelope}:{})});}finally{setValues({});setExisting(false)}});
  }
  const rows=(data?.releases??[]).filter(r=>(r.release.name+' '+r.release.appId+' '+r.release.repository).toLowerCase().includes(query.toLowerCase())).sort((a,b)=>b.publishedAt.localeCompare(a.publishedAt));
