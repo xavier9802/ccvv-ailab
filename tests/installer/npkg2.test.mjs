@@ -12,3 +12,12 @@ test('native profile binds immutable runtime and fixed command',async t=>{const 
 test('static routing keeps prefix and uses shared service',()=>{const s={slug:'sample',kind:'static',basePath:'/apps/sample'};const r=installerRoute(s,'https://example.com');assert.equal(r.http.services['np-app-sample'].loadBalancer.servers[0].url,'http://installer-static:8080');assert.match(r.http.routers['np-app-sample'].rule,/PathPrefix\(`\/apps\/sample\/`\)/);});
 test('reject unknown manifest privileges and bad runtime',async t=>{const s=await setup(t);await assert.rejects(pack(s,{...manifest,command:'sh'}),/STATIC_RUNTIME_INVALID/);await assert.rejects(pack(s,{...manifest,kind:'native',runtime:'evil'}),/RUNTIME_PROFILE_INVALID/);});
 test('refuse overwrite and package inside input',async t=>{const s=await setup(t);await pack(s);await assert.rejects(pack(s),/EEXIST/);await assert.rejects(buildPackage({root:s.root,manifest,keyId:'test',privateKey,out:join(s.root,'a.npkg')}),/OUTPUT_INSIDE_STAGE/);});
+
+test('corrupted or truncated gzip never escapes extraction as an uncaught stream error',async t=>{
+ const s=await setup(t);await writeFile(join(s.root,'payload','large.bin'),Buffer.alloc(128*1024,65));await pack(s);
+ const info=await inspectPackage(s.out,policy),original=await readFile(s.out);
+ for(let i=0;i<12;i++){const file=join(s.d,'corrupt-'+i+'.npkg'),dest=join(s.d,'corrupt-out-'+i),bytes=Buffer.from(original);
+  if(i<6){bytes[info.offset+12+i]^=255;await writeFile(file,bytes)}else await writeFile(file,bytes.subarray(0,bytes.length-i));
+  await assert.rejects(extractPackage(file,info,dest));await assert.rejects(stat(dest),/ENOENT/);
+ }
+});
