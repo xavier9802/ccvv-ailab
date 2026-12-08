@@ -128,13 +128,13 @@ class Test(unittest.TestCase):
   worker='ghcr.io/xavier9802/ccvv-ailab-worker@sha256:'
   oldc,oldw=core+'a'*64,worker+'b'*64
   newc,neww=core+'c'*64,worker+'d'*64
-  d={'format':1,'product':'ccvv-ailab','repository':DIRECT_REPO,'sourceCommit':'e'*40,'run':'1-1','version':'0.5.1','baseline':{'version':'0.5.0','core':oldc,'worker':oldw},'components':{'core':newc,'worker':neww},'candidateSha256':'f'*64,'gateSha256':'a'*64,'smokeSha256':'b'*64,'checks':dict.fromkeys(DIRECT_GATES,'PASS'),'smokeChecks':dict.fromkeys(DIRECT_SMOKE,'PASS'),'rollbackCompatible':True}
+  d={'format':1,'product':'ccvv-ailab','repository':DIRECT_REPO,'sourceCommit':'e'*40,'run':'1-1','version':'0.7.0','baseline':{'version':'0.4.0-alpha.3','core':oldc,'worker':oldw},'components':{'core':newc,'worker':neww},'candidateSha256':'f'*64,'gateSha256':'a'*64,'smokeSha256':'b'*64,'checks':dict.fromkeys(DIRECT_GATES,'PASS'),'smokeChecks':dict.fromkeys(DIRECT_SMOKE,'PASS'),'rollbackCompatible':True}
   self.assertEqual(direct_descriptor(json.dumps(d).encode()),d)
   def pack(m):return {'descriptor':base64.b64encode(json.dumps(m).encode()).decode(),'attestation':base64.b64encode(b'fixture').decode()}
   h=FakeHost();h.ref=oldc
   h.envdata=lambda:('',{'NP_CORE_IMAGE':h.ref,'NP_WORKER_IMAGE':oldw if h.ref==oldc else neww})
   h.restore=lambda backup,restore_runtime=False:(setattr(h,'ref',oldc) or {'core':oldc,'worker':oldw})
-  e=self.engine(h);e.cfg=copy.deepcopy(e.cfg);e.cfg['repositories']={'core':[core.split('@')[0]],'worker':[worker.split('@')[0]]};e.state.update(version='0.5.0',sequence=6,highest=6)
+  e=self.engine(h);e.cfg=copy.deepcopy(e.cfg);e.cfg['repositories']={'core':[core.split('@')[0]],'worker':[worker.split('@')[0]]};e.state.update(version='0.4.0-alpha.3',sequence=4,highest=4)
   with patch('agent.verify_direct_attestation'):
    invalid=copy.deepcopy(d);invalid['checks']['security']='BLOCKED'
    self.assertRaisesRegex(Reject,'DIRECT_GATES_BLOCKED',e.check_direct,pack(invalid))
@@ -143,12 +143,21 @@ class Test(unittest.TestCase):
    p=e.check_direct(pack(d));self.assertEqual(p['mode'],'direct');e.queue(p['digest'],'admin')
    end=time.monotonic()+5
    while e.status()['job']['status']=='RUNNING' and time.monotonic()<end:time.sleep(.01)
-   s=e.status();self.assertEqual(s['job']['status'],'SUCCEEDED');self.assertEqual((s['version'],s['sequence'],s['highest'],s['deploymentMode']),('0.5.1',6,6,'direct'))
+   s=e.status();self.assertEqual(s['job']['status'],'SUCCEEDED');self.assertEqual((s['version'],s['sequence'],s['highest'],s['deploymentMode']),('0.7.0',4,4,'direct'))
    self.assertRaisesRegex(Reject,'DIRECT_OTA_RECONCILIATION_REQUIRED',e.check)
    e.queue(None,'admin',True);end=time.monotonic()+5
    while e.status()['job']['status']=='RUNNING' and time.monotonic()<end:time.sleep(.01)
-   s=e.status();self.assertEqual((s['version'],s['deploymentMode'],s['highest']),('0.5.0','ota',6))
+   s=e.status();self.assertEqual((s['version'],s['deploymentMode'],s['highest']),('0.4.0-alpha.3','ota',4))
    self.assertRaisesRegex(Reject,'DIRECT_REPLAY',e.check_direct,pack(d))
+ def test_direct_descriptor_accepts_alpha_baseline_but_only_stable_target(self):
+  from agent import DIRECT_REPO,DIRECT_GATES,DIRECT_SMOKE,direct_descriptor
+  core='ghcr.io/xavier9802/ccvv-ailab-core@sha256:';worker='ghcr.io/xavier9802/ccvv-ailab-worker@sha256:'
+  d={'format':1,'product':'ccvv-ailab','repository':DIRECT_REPO,'sourceCommit':'e'*40,'run':'1-1','version':'0.7.0','baseline':{'version':'0.4.0-alpha.3','core':core+'a'*64,'worker':worker+'b'*64},'components':{'core':core+'c'*64,'worker':worker+'d'*64},'candidateSha256':'f'*64,'gateSha256':'a'*64,'smokeSha256':'b'*64,'checks':dict.fromkeys(DIRECT_GATES,'PASS'),'smokeChecks':dict.fromkeys(DIRECT_SMOKE,'PASS'),'rollbackCompatible':True}
+  self.assertEqual(direct_descriptor(json.dumps(d).encode()),d)
+  invalid=copy.deepcopy(d);invalid['version']='0.7.0-alpha.1'
+  self.assertRaisesRegex(Reject,'DIRECT_TARGET_STABLE_VERSION_REQUIRED',direct_descriptor,json.dumps(invalid).encode())
+  invalid=copy.deepcopy(d);invalid['baseline']['version']='0.8.0'
+  self.assertRaisesRegex(Reject,'DIRECT_BASELINE',direct_descriptor,json.dumps(invalid).encode())
  def test_adoption_requires_exact_running_signed_images(self):
   from unittest.mock import patch
   h=FakeHost();e=self.engine(h);worker=REF.replace('/core@','/worker@')
