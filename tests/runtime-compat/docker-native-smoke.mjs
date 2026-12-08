@@ -6,6 +6,7 @@ import {fileURLToPath} from 'node:url';
 import {tmpdir} from 'node:os';
 import {spawnSync} from 'node:child_process';
 import {generateKeyPairSync,randomBytes,randomUUID} from 'node:crypto';
+import {runtime3DockerSmoke} from './runtime3-docker.mjs';
 import {createRequire} from 'node:module';
 import {buildPackage,inspectPackage,extractPackage} from '../../packages/contracts/npkg2.mjs';
 import {specFrom,activate,installerRoutes,assertNative} from '../../services/selfhost-worker/installer-engine.mjs';
@@ -21,7 +22,7 @@ import {provisionDatabase,DB_NETWORK} from '../../services/selfhost-worker/datab
 import {applyDatabaseSchema} from '../../services/selfhost-worker/app-db-migration.mjs';
 import {createDatabaseSnapshot,restoreDatabaseSnapshot} from '../../services/selfhost-worker/app-db-snapshot.mjs';
 const postgres=createRequire(new URL('../../services/selfhost-worker/package.json',import.meta.url))('postgres');
-const [stage,manifestFile]=process.argv.slice(2);if(process.getuid()!==0||!stage||!manifestFile)throw Error('DOCKER_FIXTURE_ROOT_REQUIRED');
+const [stage,manifestFile,runtime3Stage,runtime3Manifest]=process.argv.slice(2);if(process.getuid()!==0||!stage||!manifestFile)throw Error('DOCKER_FIXTURE_ROOT_REQUIRED');
 const root=await mkdtemp(join(tmpdir(),'ailab-docker-ci-')),registry='ailab-registry-'+randomBytes(5).toString('hex'),network='next-platform-ingress',origin='https://fixture.example.com',instance='ci-fixture';
 const repo=resolve(dirname(fileURLToPath(import.meta.url)),'../..');
 const docker=(args,timeout=180000)=>{const r=spawnSync('docker',args,{encoding:'utf8',timeout});if(r.status!==0)throw Error('FIXTURE_DOCKER_FAILED '+args[0]+' '+(r.stderr||'').slice(-1000));return r.stdout.trim();};
@@ -117,6 +118,7 @@ try{
  const removalCtx={...ctx,probe:async(spec,url,opt={})=>{if(opt.closed){assert.equal(await routes.exists(spec),false);return;}return probe(spec,url,opt);}};
  assert.equal(await activate(s,'uninstall',{...removalCtx,preserveDatabase:true}),'REMOVED');assert.equal(await readFile(join(storagePaths(s,root).data,'fixture.txt'),'utf8'),'persisted');
  console.log('PASS: actual shared runtime build, local digest registry, signed V5 package, real non-root read-only Docker, config injection/rotation, storage quota mount, persistence and verified backup/restore, ISR and image cache endpoints.');
+ if(runtime3Stage&&runtime3Manifest)await runtime3DockerSmoke({stage:runtime3Stage,manifestFile:runtime3Manifest,root,network,image,origin,instance,routeDir,docker});else throw Error('RUNTIME3_FIXTURE_REQUIRED');
 }catch(e){if(s)try{console.error(docker(['logs','--tail','40',containerName(s)]));}catch{}throw e;}
 finally{
  if(s)try{docker(['rm','-f',containerName(s)]);}catch{}

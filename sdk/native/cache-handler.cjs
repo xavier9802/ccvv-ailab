@@ -12,7 +12,7 @@ let queue=Promise.resolve();
 const exclusive=fn=>{const p=queue.then(fn,fn);queue=p.catch(()=>{});return p;};
 class NativeCacheHandler{
  constructor(options={}){
-  this.root=path.resolve(process.env.AILAB_INCREMENTAL_CACHE_DIR||path.join(options.serverDistDir||path.join(process.cwd(),'.next'),'cache','ailab-incremental'));
+  this.root=path.resolve(process.env.AILAB_INCREMENTAL_CACHE_DIR||path.join(process.cwd(),'.next','cache','ailab-incremental'));
   this.namespace=digest(process.env.AILAB_CACHE_NAMESPACE||'build-local');
  }
  async dir(){const d=path.join(this.root,this.namespace);await fs.mkdir(d,{recursive:true,mode:0o700});return d;}
@@ -21,9 +21,9 @@ class NativeCacheHandler{
   try{
    const p=path.join(dir,'tags.json'),st=await fs.stat(p);if(st.size>600*1024)throw Error('TAG_JOURNAL_SIZE');
    const entries=JSON.parse(await fs.readFile(p,'utf8'));
-   if(!Array.isArray(entries)||entries.length>MAX_TAGS||entries.some(e=>!Array.isArray(e)||e.length!==2||!validTag(e[0])||!Number.isSafeInteger(e[1])||e[1]<0))throw Error('TAG_JOURNAL_INVALID');
-   return new Map(entries);
-  }catch(e){if(e.code==='ENOENT')return new Map();throw e;}
+   if(!Number.isSafeInteger(entries?.revision)||entries.revision<0||!Array.isArray(entries.tags)||entries.tags.length>MAX_TAGS||entries.tags.some(e=>!Array.isArray(e)||e.length!==2||!validTag(e[0])||!Number.isSafeInteger(e[1])||e[1]<1||e[1]>entries.revision))throw Error('TAG_JOURNAL_INVALID');
+   return {revision:entries.revision,tags:new Map(entries.tags)};
+  }catch(e){if(e.code==='ENOENT')return {revision:0,tags:new Map()};throw e;}
  }
  async clearEntries(dir){
   for(const name of await fs.readdir(dir))if(/^[a-f0-9]{64}\.bin$/.test(name))await fs.rm(path.join(dir,name),{force:true});
@@ -35,7 +35,7 @@ class NativeCacheHandler{
     const item=deserialize(await fs.readFile(f));
     if(item?.version!==1||typeof item.lastModified!=='number'||!Array.isArray(item.tags))return null;
     const journal=await this.journal(path.dirname(f));
-    if([...item.tags,...tagsOf(item.value,ctx)].some(t=>(journal.get(t)||0)>=item.lastModified)){await fs.rm(f,{force:true});return null;}
+    if([...item.tags,...tagsOf(item.value,ctx)].some(t=>(journal.tags.get(t)||0)>(item.revision||0))){await fs.rm(f,{force:true});return null;}
     return {value:item.value,lastModified:item.lastModified,tags:item.tags};
    }catch{return null;}
   });
@@ -48,8 +48,7 @@ class NativeCacheHandler{
     if(value===null||value===undefined){await fs.rm(f,{force:true});return;}
     const tags=tagsOf(value,ctx);if(tags.length>256){await fs.rm(f,{force:true});return;}
     const journal=await this.journal(dir);
-    const lastModified=Math.max(Date.now(),...tags.map(t=>(journal.get(t)||0)+1));
-    const encoded=serialize({version:1,value,lastModified,tags});if(encoded.length>MAX_ENTRY){await fs.rm(f,{force:true});return;}
+    const encoded=serialize({version:1,value,lastModified:Date.now(),tags,revision:journal.revision});if(encoded.length>MAX_ENTRY){await fs.rm(f,{force:true});return;}
     const files=[];
     for(const name of await fs.readdir(dir)){if(!/^[a-f0-9]{64}\.bin$/.test(name))continue;const p=path.join(dir,name);if(p===f)continue;const s=await fs.stat(p);files.push({p,size:s.size,time:s.mtimeMs});}
     files.sort((a,b)=>a.time-b.time);
@@ -68,11 +67,12 @@ class NativeCacheHandler{
    const dir=await this.dir(),target=path.join(dir,'tags.json');let tmp;
    try{
     let journal;
-    try{journal=await this.journal(dir);}catch{await this.clearEntries(dir);journal=new Map();}
+    try{journal=await this.journal(dir);}catch{await this.clearEntries(dir);journal={revision:0,tags:new Map()};}
     if(wanted.length>MAX_TAGS){await this.clearEntries(dir);await fs.rm(target,{force:true});return;}
-    const now=Date.now();for(const t of wanted)journal.set(t,Math.max(now,journal.get(t)||0));
-    if(journal.size>MAX_TAGS){await this.clearEntries(dir);journal=new Map(wanted.map(t=>[t,now]));}
-    tmp=path.join(dir,'.tmp-'+randomUUID());await fs.writeFile(tmp,JSON.stringify([...journal]),{flag:'wx',mode:0o600});await fs.rename(tmp,target);tmp=undefined;
+    const revision=journal.revision+1;if(!Number.isSafeInteger(revision)){await this.clearEntries(dir);await fs.rm(target,{force:true});return;}for(const t of wanted)journal.tags.set(t,revision);
+    if(journal.tags.size>MAX_TAGS){await this.clearEntries(dir);journal.tags=new Map(wanted.map(t=>[t,revision]));}
+    const encoded=JSON.stringify({revision,tags:[...journal.tags]});if(Buffer.byteLength(encoded)>600*1024){await this.clearEntries(dir);await fs.rm(target,{force:true});return;}
+    tmp=path.join(dir,'.tmp-'+randomUUID());await fs.writeFile(tmp,encoded,{flag:'wx',mode:0o600});await fs.rename(tmp,target);tmp=undefined;
     const set=new Set(wanted);
     for(const name of await fs.readdir(dir)){
      if(!/^[a-f0-9]{64}\.bin$/.test(name))continue;
