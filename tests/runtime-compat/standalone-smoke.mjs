@@ -61,7 +61,15 @@ try{
  assert.equal((await (await req('/runtime-check.json')).json()).scope,'/apps/notes/');
  const isr=async()=>{const text=await (await req('/runtime-check/isr/probe')).text();const value=text.match(/ISR:(?:<!-- -->)?(\d{10,})/)?.[1];assert.ok(value,'ISR marker');return value;};
  const before=await isr();assert.equal(await isr(),before,'cached ISR');await pause(2400);let after=before;for(let i=0;i<15&&after===before;i++){after=await isr();if(after===before)await pause(400);}assert.notEqual(after,before,'ISR revalidation');
- console.log('PASS: real Next proxy and time-based ISR with local cache adapter.');
+ const pathValue=async()=>{const text=await (await req('/runtime-check/on-demand/probe')).text();const match=text.match(/ONDEMAND:(?:<!-- -->)?([a-f0-9-]{36})/);assert.ok(match,'on-demand marker');return match[1];};
+ const pathBefore=await pathValue();assert.equal(await pathValue(),pathBefore,'on-demand page cached');
+ await req('/runtime-check/revalidate',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({kind:'path'})});
+ let pathAfter=pathBefore;for(let i=0;i<20&&pathAfter===pathBefore;i++){await pause(250);pathAfter=await pathValue();}assert.notEqual(pathAfter,pathBefore,'on-demand revalidatePath');
+ const tagValue=async()=>{const r=await req('/runtime-check/tag');return (await r.json()).value;};
+ const tagBefore=await tagValue();assert.equal(await tagValue(),tagBefore,'tagged data cached');
+ await req('/runtime-check/revalidate',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({kind:'tag'})});
+ let tagAfter=tagBefore;for(let i=0;i<20&&tagAfter===tagBefore;i++){await pause(250);tagAfter=await tagValue();}assert.notEqual(tagAfter,tagBefore,'on-demand revalidateTag');
+ console.log('PASS: real Next proxy, time-based ISR, on-demand revalidatePath and tagged data invalidation.');
  console.log('PASS: signed real Next standalone package, basePath, asset, deep link, SSR/RSC, static generation, Pages Router, GET/POST route handlers, runtime environment, streaming response body, public asset.');
  await verifyPwa({basePath:manifest.basePath,pwa:manifest.pwa},origin.slice(0,-manifest.basePath.length));
  const image=await req('/_next/image?url=%2Fapps%2Fnotes%2Fruntime-icon-192.png&w=128&q=75');assert.match(image.headers.get('content-type')||'',/^image\//);assert.ok((await image.arrayBuffer()).byteLength>16);
