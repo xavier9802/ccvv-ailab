@@ -10,6 +10,9 @@ import {createServer} from 'node:net';
 import {generateKeyPairSync} from 'node:crypto';
 import {doctor,prepare,seal} from '../../scripts/native-builder.mjs';
 import {inspectPackage,extractPackage} from '../../packages/contracts/npkg2.mjs';
+import {buildAppZip,inspectAppZip,extractAppZip} from '../../packages/contracts/app-zip.mjs';
+import {inspectAppPackage,specFrom} from '../../services/selfhost-worker/installer-engine.mjs';
+import {packageConfigurationPreview} from '../../apps/platform-web/lib/config-envelope-browser.mjs';
 import {fixturePng} from './png-fixture.mjs';
 const repo=resolve(dirname(fileURLToPath(import.meta.url)),'../..');
 const root=await mkdtemp(join(tmpdir(),'ailab-npm-build-'));
@@ -47,4 +50,23 @@ try{
  let ok=false;for(let i=0;i<40;i++){try{const r=await fetch('http://127.0.0.1:'+port+base+'/api/health',{signal:AbortSignal.timeout(1000)});if(r.ok&&(await r.json()).appId===manifest.id){ok=true;break;}}catch{}await pause(250);}
  assert.ok(ok);const html=await fetch('http://127.0.0.1:'+port+base);assert.equal(html.status,200);assert.match(await html.text(),/Generic Builder Fixture/);
  console.log('PASS: generic npm locked install, Next standalone build, exact reviewed NPKG3 sealing and extracted application health.');
+ // Stop the signed fixture before launching the independently extracted unsigned ZIP.
+ child.kill('SIGTERM');await Promise.race([new Promise(r=>child.once('exit',r)),pause(2000)]);if(child.exitCode===null){child.kill('SIGKILL');await new Promise(r=>child.once('exit',r));}child=undefined;
+ const normalized=JSON.parse(await readFile(join(prepared,'manifest.json'),'utf8'));
+ const zipManifest={...normalized,format:1,platform:'0.7.x',configuration:[{name:'APP_DEMO_MODE',required:false,secret:false}]};
+ const zip=join(root,'candidate.zip');
+ await buildAppZip({stage:join(prepared,'stage'),manifest:zipManifest,out:zip});
+ const zipInfo=await inspectAppPackage(zip,policy);
+ assert.equal(zipInfo.unsigned,true);assert.equal(zipInfo.keyId,'admin-upload');
+ const zipSpec=specFrom(zipInfo,policy);assert.equal(zipSpec.packageDigest,zipInfo.packageDigest);assert.equal(zipSpec.manifestDigest,zipInfo.manifestDigest);assert.equal(zipSpec.image,policy.runtimes['ailab-node22-v1']);
+ const preview=await packageConfigurationPreview(new Blob([await readFile(zip)]));assert.equal(preview.digest,zipInfo.manifestDigest);assert.deepEqual(preview.declarations,zipManifest.configuration);
+ const zipDest=join(root,'zip-extracted');await extractAppZip(zip,await inspectAppZip(zip),zipDest);
+ const zipEntry=join(zipDest,'payload',zipManifest.entrypoint);
+ child=spawn(process.execPath,[zipEntry],{cwd:dirname(zipEntry),env:{PATH:process.env.PATH,PORT:String(port),HOSTNAME:'127.0.0.1',NODE_ENV:'production',AILAB_APP_ID:zipManifest.id,AILAB_APP_VERSION:zipManifest.version,AILAB_BASE_PATH:base},stdio:'inherit'});
+ let zipOK=false;for(let i=0;i<40;i++){try{const r=await fetch('http://127.0.0.1:'+port+base+'/api/health',{signal:AbortSignal.timeout(1000)});if(r.ok&&(await r.json()).appId===manifest.id){zipOK=true;break;}}catch{}await pause(250);}
+ assert.ok(zipOK);assert.match(await (await fetch('http://127.0.0.1:'+port+base)).text(),/Generic Builder Fixture/);
+ assert.equal((await fetch('http://127.0.0.1:'+port+base+'/manifest.webmanifest')).status,200);
+ assert.equal((await fetch('http://127.0.0.1:'+port+base+'/sw.js')).status,200);
+ console.log('PASS: unsigned App ZIP 1.0, installer spec binding, browser configuration preview, full extraction, actual Next server and PWA endpoints (fixture only).');
+
 }finally{if(child){child.kill('SIGTERM');await Promise.race([new Promise(r=>child.once('exit',r)),pause(2000)]);if(child.exitCode===null)child.kill('SIGKILL');}await rm(root,{recursive:true,force:true});}
