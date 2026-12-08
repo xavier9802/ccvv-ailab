@@ -17,6 +17,9 @@ REF=re.compile(r'ghcr\.io/xavier9802/ccvv-ailab-(core|worker)@sha256:[a-f0-9]{64
 class Blocked(Exception): pass
 def require(ok,code):
     if not ok: raise Blocked(code)
+def validate_baseline(b):
+    require(isinstance(b,dict) and set(b)=={'version','core','worker'} and isinstance(b['version'],str) and re.fullmatch(r'\d+\.\d+\.\d+',b['version']) and all(isinstance(b[k],str) and REF.fullmatch(b[k]) and REF.fullmatch(b[k]).group(1)==k for k in ('core','worker')),'BASELINE_IDENTITY')
+    return b
 def docker(*args,env=None,data=None,timeout=180):
     r=subprocess.run(['docker',*args],env=env,input=data,capture_output=True,timeout=timeout)
     if r.returncode: raise Blocked('DOCKER_'+args[0].upper().replace('-','_')+'_FAILED')
@@ -64,14 +67,18 @@ def wait_core(container,version):
         time.sleep(2)
     raise Blocked('CORE_NOT_READY')
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--candidate',required=True);p.add_argument('--output',required=True);p.add_argument('--baseline');a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--candidate');p.add_argument('--output');p.add_argument('--baseline');p.add_argument('--validate-baseline-only',action='store_true');a=p.parse_args()
+    if a.validate_baseline_only:
+        require(a.baseline and not a.candidate and not a.output,'BASELINE_CHECK_ARGUMENTS')
+        validate_baseline(json.loads(Path(a.baseline).read_bytes()));print('PASS: exact deployment baseline identity');return 0
+    require(a.candidate and a.output,'SMOKE_ARGUMENTS')
     require(os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('RUNNER_ENVIRONMENT')=='github-hosted','DISPOSABLE_GITHUB_RUNNER_REQUIRED')
     raw=Path(a.candidate).read_bytes();candidate=json.loads(raw)
     require(candidate.get('sourceCommit')==os.environ.get('GITHUB_SHA') and isinstance(candidate.get('version'),str) and re.fullmatch(r'\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?',candidate['version']),'CANDIDATE_IDENTITY')
     base,base_version=BASE,BASE_VERSION
     baseline=None
     if a.baseline:
-        baseline=json.loads(Path(a.baseline).read_bytes());require(set(baseline)=={'version','core','worker'} and re.fullmatch(r'\d+\.\d+\.\d+',baseline['version']) and all(REF.fullmatch(baseline[k]) and REF.fullmatch(baseline[k]).group(1)==k for k in ('core','worker')),'BASELINE_IDENTITY');base,base_version=baseline['core'],baseline['version']
+        baseline=validate_baseline(json.loads(Path(a.baseline).read_bytes()));base,base_version=baseline['core'],baseline['version']
     components=candidate['components']
     require(set(components)=={'core','worker'} and all(REF.fullmatch(v) and REF.fullmatch(v).group(1)==k for k,v in components.items()),'CANDIDATE_IMAGES')
     report={'format':1,'sourceCommit':candidate['sourceCommit'],'candidateSha256':hashlib.sha256(raw).hexdigest(),
