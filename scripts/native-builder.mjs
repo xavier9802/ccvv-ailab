@@ -75,7 +75,8 @@ async function validatePwaStage(stage,m){
 export async function prepare({workspace,project,manifest,sbom,out,build=false,install=false}){
  host();if(install&&!build)fail('BUILDER_INSTALL_REQUIRES_BUILD');
  const plan=await doctor({workspace,project,manifest});if(!plan.ready)fail('BUILDER_REQUIRED_FILES_MISSING');
- const reviewed=await json(resolve(sbom),32*1024*1024);if(!/^SPDX-2\.[23]$/.test(reviewed.spdxVersion||'')||!Array.isArray(reviewed.packages)||!reviewed.packages.length)fail('BUILDER_NONEMPTY_REVIEWED_SBOM_REQUIRED');
+ const evidence=await realpath(resolve(sbom));await regular(evidence,32*1024*1024);const evidenceDigest=await shaFile(evidence);
+ const reviewed=await json(evidence,32*1024*1024);if(!/^SPDX-2\.[23]$/.test(reviewed.spdxVersion||'')||!Array.isArray(reviewed.packages)||!reviewed.packages.length)fail('BUILDER_NONEMPTY_REVIEWED_SBOM_REQUIRED');
  const output=resolve(out),parent=await realpath(dirname(output));
  if(inside(plan.root,join(parent,basename(output))))fail('BUILDER_OUTPUT_INSIDE_WORKSPACE');
  await mkdir(output,{mode:0o700});
@@ -95,10 +96,12 @@ export async function prepare({workspace,project,manifest,sbom,out,build=false,i
    await rm(home,{recursive:true,force:true});
   }
   if(await shaFile(join(plan.root,plan.lockfile))!==plan.lockSha256||await shaFile(join(plan.app,'package.json'))!==plan.packageSha256)fail('BUILDER_BUILD_INPUT_CHANGED');
-  const stage=join(output,'stage'),normalized=join(output,'manifest.json');
-  const result=await prepareNative({project:plan.app,manifest,stage,sbom:resolve(sbom),outputManifest:normalized});
+  if(await shaFile(evidence)!==evidenceDigest)fail('BUILDER_SBOM_INPUT_CHANGED');
   const config=await json(join(plan.app,'.next/required-server-files.json'),8*1024*1024);
   const tracing=await realpath(resolve(plan.app,config.config.outputFileTracingRoot||plan.app));if(!inside(plan.root,tracing))fail('BUILDER_TRACING_OUTSIDE_WORKSPACE');
+  const stage=join(output,'stage'),normalized=join(output,'manifest.json');
+  const result=await prepareNative({project:plan.app,manifest,stage,sbom:evidence,outputManifest:normalized});
+  if(await shaFile(evidence)!==evidenceDigest)fail('BUILDER_SBOM_INPUT_CHANGED');
   await validatePwaStage(stage,result.manifest);
   const index=await inspectStage(stage,result.manifest,3);
   const report={format:1,builder:'native-builder-3',appId:result.manifest.id,version:result.manifest.version,entrypoint:result.layout.entrypoint,manager:plan.manager,lockSha256:plan.lockSha256,packageSha256:plan.packageSha256,mode:build?(install?'locked-install-build':'build'):'existing-build',indexSha256:hash(JSON.stringify(index)),manifestSha256:await shaFile(normalized),sbomSha256:await shaFile(join(stage,'sbom.spdx.json')),fileCount:index.files.length,rawBytes:index.files.reduce((n,f)=>n+(f.size||0),0)};
@@ -111,12 +114,13 @@ export async function seal({prepared,reviewSha256,policyFile,keyId,keyFile,out})
  host();if(!hex.test(reviewSha256)||!/^[A-Za-z0-9_-]{1,64}$/.test(keyId))fail('BUILDER_REVIEW_OR_KEY_ID_INVALID');
  const root=await realpath(resolve(prepared)),reportFile=join(root,'review.json'),stage=join(root,'stage'),manifestFile=join(root,'manifest.json');
  await regular(reportFile,65536);if(await shaFile(reportFile)!==reviewSha256)fail('BUILDER_REVIEW_DIGEST_MISMATCH');
+ await regular(manifestFile,65536);const stageStat=await lstat(stage);if(!stageStat.isDirectory()||stageStat.isSymbolicLink()||await realpath(stage)!==stage)fail('BUILDER_STAGE_DIRECTORY_INVALID');
  const report=await json(reportFile,65536),manifest=await json(manifestFile,65536);
  if(report.format!==1||report.builder!=='native-builder-3'||report.appId!==manifest.id||report.version!==manifest.version||report.entrypoint!==manifest.entrypoint||report.manifestSha256!==await shaFile(manifestFile))fail('BUILDER_REVIEW_BINDING');
  manifestCheck(manifest);await validatePwaStage(stage,manifest);
  const index=await inspectStage(stage,manifest,3);
  if(hash(JSON.stringify(index))!==report.indexSha256||await shaFile(join(stage,'sbom.spdx.json'))!==report.sbomSha256)fail('BUILDER_STAGE_CHANGED');
- const key=await realpath(resolve(keyFile));if(inside(root,key))fail('BUILDER_KEY_INSIDE_STAGE');
+ const key=resolve(keyFile);if(inside(root,key))fail('BUILDER_KEY_INSIDE_STAGE');
  const ks=await regular(key,65536);if(ks.mode&0o077)fail('BUILDER_PRIVATE_KEY_PERMISSIONS');
  const policy=await json(resolve(policyFile)),matching=(policy.keys||[]).filter(k=>k.id===keyId);
  if(matching.length!==1||!Array.isArray(matching[0].appIds)||!matching[0].appIds.includes(manifest.id))fail('BUILDER_EXACT_APP_APPROVAL_REQUIRED');
@@ -124,11 +128,11 @@ export async function seal({prepared,reviewSha256,policyFile,keyId,keyFile,out})
  if(manifest.configuration&&publisher.allowConfiguration!==true||manifest.storage&&publisher.allowStorage!==true||manifest.database==='postgresql'&&publisher.allowDatabase!==true||manifest.dbSchema&&publisher.allowDbSchema!==true||(manifest.storage?.dataVersion||manifest.dbSchema?.dataVersion)&&publisher.allowStatefulUpgrade!==true)fail('BUILDER_PUBLISHER_CAPABILITY_REQUIRED');
  const ref=policy.runtimes?.[manifest.runtime];
  if(typeof ref!=='string'||!ref.endsWith('@sha256:'+manifest.runtimeDigest)||!/^[-a-z0-9.]+(?::[0-9]+)?\/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$/.test(ref))fail('BUILDER_RUNTIME_NOT_APPROVED');
- const privateKey=await readFile(key);
- if(createPrivateKey(privateKey).asymmetricKeyType!=='ed25519'||!createPublicKey(privateKey).export({type:'spki',format:'der'}).equals(createPublicKey(publisher.publicKey).export({type:'spki',format:'der'})))fail('BUILDER_SIGNING_KEY_MISMATCH');
  const output=resolve(out),parent=await realpath(dirname(output));if(inside(root,join(parent,basename(output)))||await exists(output))fail('BUILDER_OUTPUT_INVALID');
- const tmp=await mkdtemp(join(parent,'.ailab-seal-'));
+ const tmp=await mkdtemp(join(parent,'.ailab-seal-'));let privateKey;
  try{
+  privateKey=await readFile(key);
+  if(createPrivateKey(privateKey).asymmetricKeyType!=='ed25519'||!createPublicKey(privateKey).export({type:'spki',format:'der'}).equals(createPublicKey(publisher.publicKey).export({type:'spki',format:'der'})))fail('BUILDER_SIGNING_KEY_MISMATCH');
   const candidate=join(tmp,'candidate.npkg');await buildPackage({root:stage,manifest,keyId,privateKey,out:candidate,format:3});
   const info=await inspectPackage(candidate,policy);
   if(info.packageDigest!==report.indexSha256)fail('BUILDER_SIGNED_INDEX_MISMATCH');
@@ -137,7 +141,7 @@ export async function seal({prepared,reviewSha256,policyFile,keyId,keyFile,out})
   await extractPackage(candidate,info,join(tmp,'verified'));
   const sha256=await shaFile(candidate);await link(candidate,output);
   return {format:3,appId:manifest.id,version:manifest.version,keyId,sha256,packageDigest:info.packageDigest,output};
- }finally{privateKey.fill(0);await rm(tmp,{recursive:true,force:true});}
+ }finally{privateKey?.fill(0);await rm(tmp,{recursive:true,force:true});}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
  const [op,...a]=process.argv.slice(2);

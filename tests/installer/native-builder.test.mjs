@@ -40,6 +40,7 @@ test('reviewed stage, exact key policy, tampering and complete package verificat
  const report=await prepare(f.args);assert.equal(report.mode,'existing-build');assert.equal(report.entrypoint,'server.js');assert.ok(report.fileCount>=7);
  const sealArgs={prepared:f.args.out,reviewSha256:report.reviewSha256,policyFile:f.policyFile,keyId:'fixture',keyFile:f.keyFile,out:join(f.d,'app.npkg')};
  await assert.rejects(seal({...sealArgs,reviewSha256:'b'.repeat(64)}),/REVIEW_DIGEST/);
+ const linkKey=join(f.d,'link.pem');await symlink(f.keyFile,linkKey);await assert.rejects(seal({...sealArgs,keyFile:linkKey}),/INPUT_FILE_INVALID/);
  const staged=join(f.args.out,'stage/payload/server.js'),original=await readFile(staged);await writeFile(staged,'tampered');await assert.rejects(seal(sealArgs),/STAGE_CHANGED/);await writeFile(staged,original);
  await writeFile(f.policyFile,JSON.stringify({...f.policy,runtimes:{}}));await assert.rejects(seal(sealArgs),/RUNTIME_NOT_APPROVED/);await writeFile(f.policyFile,JSON.stringify(f.policy));
  const result=await seal(sealArgs);assert.equal(result.sha256,await shaFile(sealArgs.out));assert.equal(result.packageDigest,report.indexSha256);assert.equal((await inspectPackage(sealArgs.out,f.policy)).index.manifest.id,manifest.id);
