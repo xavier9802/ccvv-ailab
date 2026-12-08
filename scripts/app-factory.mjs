@@ -8,9 +8,12 @@ import {validateFactoryManifest,assertUpgrade} from '../packages/contracts/app-f
 import {doctor,prepare} from './native-builder.mjs';
 import {describeRelease} from './app-release.mjs';
 import {inspectPackage,extractPackage,shaFile} from '../packages/contracts/npkg2.mjs';
+import {releaseFromFiles,resumeFromFiles} from './app-factory-release-client.mjs';
 const fail=c=>{throw Error(c)};
 async function json(path,max=1024*1024){const s=await lstat(path);if(!s.isFile()||s.isSymbolicLink()||s.size>max)fail('FACTORY_INPUT_FILE');return JSON.parse(await readFile(path,'utf8'))}
 export async function runFactory([op,...a]){
+ if(op==='release'&&a.length===7)return releaseFromFiles(a);
+ if(op==='release-resume'&&a.length===2)return resumeFromFiles(a[0],a[1]);
  if(op==='create'&&a.length===5)return createNativeStarter({destination:a[0],id:a[1],slug:a[2],name:a[3],policy:await json(a[4])});
  if(op==='validate'&&a.length===1)return {status:'VALID_DECLARATIONS',manifest:validateFactoryManifest(await json(a[0]))};
  if(op==='doctor'&&a.length===3)return doctor({workspace:a[0],project:a[1],manifest:await json(a[2])});
@@ -27,6 +30,6 @@ export async function runFactory([op,...a]){
   finally{await rm(d,{recursive:true,force:true})}
  }
  if(op==='describe'&&a.length===4){const d=await describeRelease({packageFile:a[0],repository:a[1],policy:await json(a[2])});await writeFile(a[3],JSON.stringify(d,null,2)+'\n',{flag:'wx'});return {status:'DESCRIBED_NOT_PUBLISHED',descriptor:d};}
- fail('USAGE: create DEST ID SLUG NAME TRUST_POLICY | validate MANIFEST | doctor WORKSPACE PROJECT MANIFEST | build WORKSPACE PROJECT MANIFEST REVIEWED_SBOM NEW_OUTPUT | upgrade-check OLD NEW | inspect PACKAGE TRUST_POLICY | describe PACKAGE OWNER/REPO TRUST_POLICY NEW_DESCRIPTOR');
+ fail('USAGE: release CONTROL_CONFIG SOURCE_REPO COMMIT APP_ID VERSION TRUST_POLICY NEW_OUTPUT | release-resume OUTPUT TRUST_POLICY | create DEST ID SLUG NAME TRUST_POLICY | validate MANIFEST | doctor WORKSPACE PROJECT MANIFEST | build WORKSPACE PROJECT MANIFEST REVIEWED_SBOM NEW_OUTPUT | upgrade-check OLD NEW | inspect PACKAGE TRUST_POLICY | describe PACKAGE OWNER/REPO TRUST_POLICY NEW_DESCRIPTOR');
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){try{console.log(JSON.stringify(await runFactory(process.argv.slice(2)),null,2))}catch(e){console.error(e.message);process.exitCode=1}}
