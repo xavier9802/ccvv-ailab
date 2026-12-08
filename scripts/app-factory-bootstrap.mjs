@@ -9,6 +9,7 @@ import {createPrivateKey,createPublicKey} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 import {autoGrant} from '../packages/contracts/app-factory-auto.mjs';
 import {approvedRuntime} from '../packages/contracts/app-factory.mjs';
+import {validateLicenseReviews} from './app-factory-license.mjs';
 import {exportControl} from './app-factory-export-control.mjs';
 const fail=c=>{throw Error(c)};
 async function secret(path){
@@ -23,11 +24,13 @@ function command(exe,args,{cwd,input,env=process.env}={}){
  return r.stdout.trim();
 }
 const gh=(args,options)=>command('gh',args,options);
-export async function bootstrap({repository,autoPolicyFile,trustPolicyFile,keyFile,sourceTokenFile,output,apply=false}){
+export async function bootstrap({repository,autoPolicyFile,trustPolicyFile,keyFile,sourceTokenFile,output,licenseReviewsFile,apply=false}){
  if(!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository??''))fail('FACTORY_BOOTSTRAP_REPO');
  const auto=await readJson(autoPolicyFile),trust=await readJson(trustPolicyFile);
+ const reviews=validateLicenseReviews(licenseReviewsFile?await readJson(licenseReviewsFile):[]);
  approvedRuntime(trust);
  if(!Array.isArray(auto.grants)||!auto.grants.length)fail('FACTORY_BOOTSTRAP_EMPTY_GRANTS');
+ if(reviews.some(r=>!auto.grants.some(g=>g.appId===r.appId)))fail('FACTORY_BOOTSTRAP_LICENSE_SCOPE');
  const privateKey=await secret(keyFile);let token;
  try{
   token=await secret(sourceTokenFile);
@@ -52,6 +55,7 @@ export async function bootstrap({repository,autoPolicyFile,trustPolicyFile,keyFi
    const root=join(d,'control');await exportControl(root);
    await writeFile(join(root,'policy/auto-sign.json'),JSON.stringify(auto,null,2)+'\n');
    await writeFile(join(root,'policy/installer-trust.json'),JSON.stringify(trust,null,2)+'\n');
+   await writeFile(join(root,'policy/license-reviews.json'),JSON.stringify(reviews,null,2)+'\n');
    command('git',['init','-b','main'],{cwd:root});
    command('git',['add','--all'],{cwd:root});
    command('git',['-c','user.name=AILAB Administrator','-c','user.email=ailab-admin@users.noreply.github.com','commit','-m','Provision isolated AILAB app signing controller'],{cwd:root});
@@ -71,6 +75,8 @@ export async function bootstrap({repository,autoPolicyFile,trustPolicyFile,keyFi
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
  const [repository,autoPolicyFile,trustPolicyFile,keyFile,sourceTokenFile,output,...rest]=process.argv.slice(2);
- if(!output||rest.length>1||rest.length===1&&rest[0]!=='--apply')fail('USAGE: app-factory-bootstrap REPO AUTO_POLICY TRUST_POLICY APP_PRIVATE_KEY SOURCE_READ_TOKEN_FILE NEW_CONFIG [--apply]');
- console.log(JSON.stringify(await bootstrap({repository,autoPolicyFile,trustPolicyFile,keyFile,sourceTokenFile,output,apply:rest[0]==='--apply'}),null,2));
+ let apply=false,licenseReviewsFile;
+ for(let i=0;i<rest.length;i++){if(rest[i]==='--apply'&&!apply)apply=true;else if(rest[i]==='--reviews'&&!licenseReviewsFile&&rest[i+1])licenseReviewsFile=rest[++i];else fail('FACTORY_BOOTSTRAP_ARGUMENTS')}
+ if(!output)fail('USAGE: app-factory-bootstrap REPO AUTO_POLICY TRUST_POLICY APP_PRIVATE_KEY SOURCE_READ_TOKEN_FILE NEW_CONFIG [--reviews FILE] [--apply]');
+ console.log(JSON.stringify(await bootstrap({repository,autoPolicyFile,trustPolicyFile,keyFile,sourceTokenFile,output,licenseReviewsFile,apply}),null,2));
 }
