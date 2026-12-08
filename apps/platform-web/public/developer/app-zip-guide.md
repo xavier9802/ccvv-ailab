@@ -7,7 +7,7 @@
 ## 适用范围
 
 - Next.js standalone，Linux AMD64，Node.js 22 已批准共享运行时。
-- basePath 固定为 /apps/<slug>，应用有自己的 PWA Manifest 和 Service Worker。
+- basePath 固定为 /apps/your-slug，应用有自己的 PWA Manifest 和 Service Worker。
 - 无状态应用；可选声明服务端配置变量，配置值由管理员通过加密入口录入。
 - 不包含 PostgreSQL、持久化文件、数据库迁移或发行者能力授权。
 - ZIP 不支持公开市场的已签名发行流程。
