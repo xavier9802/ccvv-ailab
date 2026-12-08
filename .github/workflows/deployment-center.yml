@@ -34,6 +34,10 @@ jobs:
           cp infra/deployment-center/{ailab-deployment-center,ailab-deployment-center.service,install.py,README.md} install-output/
           cp infra/updater/agent.py install-output/agent.py
           (cd install-output && sha256sum ailab-deployment-center agent.py ailab-deployment-center.service install.py README.md > SHA256SUMS && sha256sum -c SHA256SUMS)
+      - name: Install and probe actual standalone service on disposable runner
+        run: |
+          sudo -n env GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" GITHUB_REPOSITORY="$GITHUB_REPOSITORY" \
+            python3 infra/deployment-center/test-install-fixture.py install-output
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: deployment-center-v1-linux-amd64
@@ -67,8 +71,9 @@ jobs:
         run: |
           set -euo pipefail
           gh attestation trusted-root > roots.jsonl
-          ids="$(env -u GH_TOKEN gh attestation verify fixture.txt --repo "$GITHUB_REPOSITORY" --bundle "$BUNDLE" --custom-trusted-root roots.jsonl --source-digest "$GITHUB_SHA" --source-ref "$GITHUB_REF" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/deployment-center.yml" --deny-self-hosted-runners --format json --jq '.[].verificationResult.signature.certificate.sourceRepositoryIdentifier')"
+          ids="$(env -u GH_TOKEN gh attestation verify fixture.txt --repo "$GITHUB_REPOSITORY" --bundle "$BUNDLE" --custom-trusted-root roots.jsonl --source-digest "$GITHUB_SHA" --source-ref "$GITHUB_REF" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/deployment-center.yml" --cert-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/deployment-center.yml@$GITHUB_REF" --deny-self-hosted-runners --format json --jq '.[].verificationResult.signature.certificate.sourceRepositoryIdentifier')"
           test "$ids" = 1485355549
+          if env -u GH_TOKEN gh attestation verify fixture.txt --repo "$GITHUB_REPOSITORY" --bundle "$BUNDLE" --custom-trusted-root roots.jsonl --source-ref refs/heads/main --deny-self-hosted-runners; then exit 1; fi
           printf 'tampered\n' >> fixture.txt
           if env -u GH_TOKEN gh attestation verify fixture.txt --repo "$GITHUB_REPOSITORY" --bundle "$BUNDLE" --custom-trusted-root roots.jsonl --deny-self-hosted-runners; then exit 1; fi
           echo 'PASS: real hosted attestation and offline tamper rejection; PR identity cannot authorize production.'
