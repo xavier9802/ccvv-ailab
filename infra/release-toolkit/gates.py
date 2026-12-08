@@ -156,8 +156,12 @@ def main():
         'actual TLS Traefik route streams partial-prerender shell before dynamic content',
         'Cache Components use cache/cacheLife/cacheTag, immediate tag invalidation and re-cache',
         'signed NPKG3 Cache Components app installed and removed'))
+    builder_required=tuple(int(x) for x in version.split('.'))>=(0,5,2)
+    builder_ok=not builder_required or all(marker in log for marker in (
+        'generic pnpm workspace discovery, real monorepo build, reviewed NPKG3 sealing and full extraction verification',
+        'generic npm locked install, Next standalone build, exact reviewed NPKG3 sealing and extracted application health'))
     add('stagingUpgrade',
-        'PASS: real combined PostgreSQL + filesystem upgrade' in log and 'PASS: actual shared runtime build' in log and runtime3_ok,
+        'PASS: real combined PostgreSQL + filesystem upgrade' in log and 'PASS: actual shared runtime build' in log and runtime3_ok and builder_ok,
         ['ci-tests.log'],'REAL_STAGING_UPGRADE_OR_RUNTIME_COMPATIBILITY_EVIDENCE_MISSING')
     add('rollbackCompatibility',
         'failed-health rollback' in log and 'explicit version-and-state rollback' in log,
