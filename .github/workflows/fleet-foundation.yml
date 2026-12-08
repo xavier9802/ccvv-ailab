@@ -3,6 +3,14 @@ on:
   pull_request:
     paths:
       - 'packages/contracts/node-fleet.mjs'
+      - 'packages/contracts/fleet-dispatch.mjs'
+      - 'packages/contracts/fleet-node-request.mjs'
+      - 'packages/contracts/fleet-package-admission.mjs'
+      - 'apps/platform-web/lib/fleet-dispatch-service.mjs'
+      - 'tests/installer/fleet-dispatch-service.test.mjs'
+      - 'packages/contracts/fleet-agent-cycle.mjs'
+      - 'packages/contracts/fleet-execution-guard.mjs'
+      - 'tests/installer/fleet-durable-dispatch.test.mjs'
       - 'apps/platform-web/lib/node-fleet.mjs'
       - 'apps/platform-web/app/api/fleet/**'
       - 'scripts/node-agent.mjs'
@@ -13,7 +21,7 @@ permissions:
 jobs:
   fleet:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -21,4 +29,32 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22.16.0'
-      - run: node --test tests/installer/node-fleet.test.mjs
+      - run: node --test tests/installer/node-fleet.test.mjs tests/installer/fleet-durable-dispatch.test.mjs tests/installer/fleet-dispatch-service.test.mjs
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      database:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: ailab_fleet_fixture
+          POSTGRES_USER: fixture
+          POSTGRES_PASSWORD: fixture-only-not-production
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U fixture -d ailab_fleet_fixture"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - run: corepack enable && corepack prepare pnpm@10.11.0 --activate && pnpm install --frozen-lockfile --filter @next-platform/web
+      - run: node --test tests/installer/fleet-dispatch-service.test.mjs
+        env:
+          FLEET_TEST_DATABASE_URL: postgresql://fixture:fixture-only-not-production@127.0.0.1:${{ job.services.database.ports[5432] }}/ailab_fleet_fixture

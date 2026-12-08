@@ -1,3 +1,4 @@
+import {localConflict,localInstallerBlocked} from '../../../packages/contracts/fleet-dispatch.mjs';
 import {randomUUID} from 'node:crypto';
 import {actor,fail} from './catalog.mjs';
 import {pending,rememberJob,publicInstallerJob} from './installer.mjs';
@@ -35,7 +36,7 @@ export async function marketplaceHandler(req,store,env=process.env,{discover=dis
    }else if(p.action==='begin'){
     if(!enabled(env))fail('INSTALLER_DISABLED',503);if(pending(job))fail('INSTALLER_BUSY',409);if(p.confirmed!==true)fail('MARKET_INSTALL_CONFIRMATION_REQUIRED');
     const row=rows.find(r=>r.id===p.id&&r.enabled===true);if(!row)fail('MARKET_RELEASE_NOT_FOUND',404);
-    const d=releaseDescriptor(row.release),plan=marketPlan(s,d);if(!plan.operation)fail(plan.reason,409);
+    const d=releaseDescriptor(row.release);if(localInstallerBlocked(s)||localConflict(s,d.appId))fail('FLEET_INSTALLER_CONFLICT',409);const plan=marketPlan(s,d);if(!plan.operation)fail(plan.reason,409);
     rememberJob(s);s.installerJob={id:randomUUID(),status:'AWAITING_CONFIG',...plan,marketId:row.id,marketRelease:d,manifestDigest:d.manifestDigest,size:d.size,createdAt:new Date().toISOString(),expiresAt:new Date(Date.now()+600000).toISOString()};target=s.installerJob.id;value=publicInstallerJob(s.installerJob);
    }else if(['submit','cancel'].includes(p.action)){
     if(job?.id!==p.id||!job.marketId||job.status!=='AWAITING_CONFIG')fail('MARKET_JOB_CONFLICT',409);target=job.id;
