@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Actual standalone systemd installation and IPC smoke on a disposable hosted runner only."""
-import base64, hashlib, http.client, json, os, secrets, shutil, stat, subprocess, sys, tempfile, time, urllib.request, urllib.error
+import base64, hashlib, http.client, json, os, secrets, shutil, socket, stat, subprocess, sys, tempfile, time, urllib.request, urllib.error
 from pathlib import Path
 def need(v,c):
     if not v:raise RuntimeError(c)
@@ -12,6 +12,79 @@ def run(*args,check=True,timeout=150):
     return r
 def write(p,b,mode=0o600):
     p.write_bytes(b);p.chmod(mode)
+def gateway_fixture(project,package,auth,version):
+    # Actual disposable Traefik with a locally trusted synthetic certificate.
+    platform='fixture.invalid';host='deploy.fixture.invalid'
+    trust=Path('/usr/local/share/ca-certificates/ailab-deploy-fixture.crt')
+    hosts=Path('/etc/hosts');original_hosts=hosts.read_bytes()
+    need(not trust.exists(),'FIXTURE_CA_EXISTS')
+    need(run('docker','network','inspect','next-platform-ingress',check=False).returncode!=0,'FIXTURE_NETWORK_EXISTS')
+    routes=project/'runtime/routes';routes.mkdir();tls=project/'tls';tls.mkdir()
+    cert=tls/'cert.pem';key=tls/'key.pem'
+    run('openssl','req','-x509','-newkey','rsa:2048','-nodes','-keyout',str(key),'-out',str(cert),'-subj','/CN='+platform,'-addext','subjectAltName=DNS:'+platform+',DNS:'+host,'-addext','basicConstraints=critical,CA:TRUE','-days','1')
+    (project/'.env').write_text('NP_PUBLIC_ORIGIN=https://'+platform+'\n');(project/'.env').chmod(0o600)
+    (project/'compose.yaml').write_text("""name: next-platform
+services:
+  core:
+    image: nginx:alpine
+    networks: [ingress]
+  gateway:
+    image: traefik:v3.6
+    command:
+      - --providers.file.directory=/routes
+      - --providers.file.watch=true
+      - --entrypoints.web.address=:80
+      - --entrypoints.websecure.address=:443
+      - --certificatesresolvers.le.acme.email=fixture@example.invalid
+      - --certificatesresolvers.le.acme.storage=/fixture-tls/acme.json
+      - --certificatesresolvers.le.acme.caserver=https://127.0.0.1:9/directory
+      - --certificatesresolvers.le.acme.httpchallenge.entrypoint=web
+    ports: ['80:80', '443:443']
+    volumes:
+      - ./runtime/routes:/routes:ro
+      - ./tls:/fixture-tls
+    networks: [ingress]
+networks:
+  ingress:
+    name: next-platform-ingress
+""")
+    route={'http':{'routers':{'platform-core':{'rule':'Host(\x60'+platform+'\x60)','entryPoints':['websecure'],'priority':1,'service':'platform-core','tls':{}}},'services':{'platform-core':{'loadBalancer':{'servers':[{'url':'http://core:80'}]}}}},'tls':{'certificates':[{'certFile':'/fixture-tls/cert.pem','keyFile':'/fixture-tls/key.pem'}]}}
+    (routes/'core.yml').write_text(json.dumps(route))
+    import importlib.util
+    sys.path.insert(0,str(package))
+    spec=importlib.util.spec_from_file_location('subdomain',package/'enable-subdomain.py');m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+    compose=('docker','compose','--project-directory',str(project),'--env-file',str(project/'.env'),'-f',str(project/'compose.yaml'))
+    try:
+        shutil.copyfile(cert,trust);run('update-ca-certificates')
+        hosts.write_bytes(original_hosts+b'\n127.0.0.1 '+host.encode()+b'\n')
+        run(*compose,'pull',timeout=180);run(*compose,'up','-d',timeout=120)
+        m.wait_probe(platform,'/',{200})
+        cfg=json.loads(Path('/var/lib/ailab-updater/config.json').read_text());bridge,peer,_=m.live_gateway(project,cfg)
+        prior=run(*compose,'ps','-q','gateway').stdout
+        args=('python3',str(package/'enable-subdomain.py'),'--hostname',host,'--admin-cidr','127.0.0.1/32','--admin-cidr',bridge+'/32')
+        r=run(*args,timeout=120,check=False);need(r.returncode==0,'GATEWAY_PRECHECK_'+r.stderr.decode().strip()[:180])
+        r=run(*args,'--apply',timeout=240,check=False);need(r.returncode==0,'GATEWAY_APPLY_'+r.stderr.decode().strip()[:180])
+        need(run(*compose,'ps','-q','gateway').stdout==prior,'GATEWAY_RECREATED')
+        code,headers,_=m.probe(platform,'/deploy/');need(code in (302,307) and headers.get('Location')=='https://'+host+'/','REDIRECT')
+        code,_,body=m.probe(host,'/api/status',headers={'Authorization':auth});need(code==200 and json.loads(body)==version,'PROXY_REAL_AUTH_STATUS')
+        need(m.probe(host,'/',headers={'Authorization':auth})[0]==200 and m.probe(host,'/app.js',headers={'Authorization':auth})[0]==200,'PROXY_UI')
+        need(m.probe(host,'/api/status')[0]==401,'PROXY_AUTH_REQUIRED')
+        need(m.probe(host,'/api/check/ota',headers={'Authorization':auth,'Origin':'https://'+platform,'X-AILAB-Deploy':'1','Content-Type':'application/json','Content-Length':'2'},body=b'{}',method='POST')[0]==403,'SHARED_ORIGIN_DENIED')
+        with socket.create_connection((bridge,8788),timeout=5) as sock:
+            sock.sendall(('GET /api/status HTTP/1.1\r\nHost: '+host+'\r\nX-Forwarded-Proto: https\r\nAuthorization: '+auth+'\r\nConnection: close\r\n\r\n').encode())
+            resp=http.client.HTTPResponse(sock);resp.begin();need(resp.status==403,'DIRECT_BACKEND_DENIED')
+        run(*compose,'stop','core')
+        code,_,body=m.probe(host,'/api/status',headers={'Authorization':auth});need(code==200 and json.loads(body)==version,'CORE_DOWN_INDEPENDENT')
+        need(m.probe(platform,'/deploy/')[0] in (302,307),'CORE_DOWN_ENTRY')
+        saved=(routes/m.ROUTE).read_bytes()
+        m.atomic(routes/m.ROUTE,(json.dumps(m.make_route(host,platform,bridge,['192.0.2.1/32']))+'\n').encode(),0o644)
+        m.wait_probe(host,'/api/status',{403},headers={'Authorization':auth})
+        m.atomic(routes/m.ROUTE,saved,0o644)
+        m.wait_probe(host,'/api/status',{200},headers={'Authorization':auth})
+        print('PASS: distinct HTTPS management hostname, actual Traefik hot reload without recreation, isolated authenticated API, peer pinning, administrator allowlist and Core stopped independence (local fixture TLS; not public ACME).')
+    finally:
+        run(*compose,'down','--remove-orphans',check=False,timeout=120)
+        hosts.write_bytes(original_hosts);trust.unlink(missing_ok=True);run('update-ca-certificates','--fresh',check=False)
 def main():
     need(os.geteuid()==0 and os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('RUNNER_ENVIRONMENT')=='github-hosted' and os.environ.get('GITHUB_REPOSITORY')=='xavier9802/ccvv-ailab','DISPOSABLE_RUNNER_ONLY')
     up=Path('/var/lib/ailab-updater');code=Path('/usr/local/lib/ailab-updater');unit=Path('/etc/systemd/system/ailab-updater.service')
@@ -53,6 +126,8 @@ def main():
         need(req('/api/check/ota','POST',b'{}',{'Authorization':auth,'Content-Type':'application/json','Origin':'https://wrong.invalid','X-AILAB-Deploy':'1'})[0]==403,'CSRF_REJECTION')
         need(req('/api/check/zip','POST',b'not a zip',{'Authorization':auth,'Content-Type':'application/zip','Origin':'http://127.0.0.1:8787','X-AILAB-Deploy':'1'})[0]==400,'INVALID_ZIP')
         need(req('/',headers={'Authorization':auth})[0]==200 and req('/app.js',headers={'Authorization':auth})[0]==200,'WEB_UI_ASSETS')
+        gateway_fixture(project,package,auth,version)
+        need((up/'state.json').read_bytes()==before,'STATE_CHANGED_AFTER_GATEWAY')
         print('PASS: actual systemd bootstrap, independent non-root HTTP UI, real Unix HMAC updater status with no Core process, unauthorized/CSRF/invalid ZIP rejection, exact old state preserved.')
     finally:
         run('systemctl','disable','--now','ailab-deployment-center.service',check=False)
