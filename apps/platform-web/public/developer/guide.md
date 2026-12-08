@@ -36,3 +36,7 @@ Cache Components / PPR：使用 Next.js 16 的 cacheComponents:true，沿用上�
 ## 4. Native Builder 3.0
 
 使用开发者中心的《通用打包操作说明》进行 npm/pnpm 单项目或工作区诊断、锁定构建及经过审核的 NPKG3 签名。生产主机不拉取或执行任意 Git 仓库源码。
+
+## 5. 统一身份认证（V5.3）
+
+应用身份服务为可选接入，使用精确回调、一次性授权码、PKCE、机密客户端密钥和应用级角色。参见开发者中心《身份接入规范》。
