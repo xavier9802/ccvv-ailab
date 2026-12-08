@@ -1,3 +1,7 @@
+# 0.6.0 — Fleet foundations / single-node stable scope
+- Optional signed node observation and Fleet Console with real task phases. Native stateless remote executor, durable dispatch and gateway are pilot code only, disabled by default; physical two-node deployment and cross-node TLS/PWA acceptance are deferred. No production cluster availability claim.
+- Preserve existing NPKG3 ABI, single-node installer, rollback and OTA trust. Exact signed feed baseline 0.5.0; all existing stable release gates remain mandatory.
+
 # 0.5.4 — Application Marketplace
 - Admin-only curated release catalog, immutable reviewed app/version descriptors, explicit withdrawal and on-demand public GitHub stable release discovery with asset digests. No automatic trust, install, paid service or arbitrary download URLs.
 - Independent publisher descriptor tool verifies signed NPKG and payload. Installer streams a bounded GitHub release asset, verifies full archive SHA-256 and signed index identity, version, publisher and configuration before provisioning. Existing encrypted configuration, capacity, health, backup and rollback gates remain.
