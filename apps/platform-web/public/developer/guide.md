@@ -32,3 +32,7 @@ Cache Components / PPR：使用 Next.js 16 的 cacheComponents:true，沿用上�
 独立 PostgreSQL、配置注入、持久化目录、签名受限增量迁移及备份/回滚均需启用经过审核的 Native V5 宿主机策略。下载 native-sdk.mjs 并在 server-only 模块使用；不得暴露 DATABASE_URL 或秘密变量。旧版 Manifest 1.0 仍可用于注册外部应用。跨应用 SSO、任意 ORM 迁移、任意 Git 源码自动安装、多实例调度不属于本版本能力。应用自身负责业务鉴权。
 
 工程验收记录及代码位于 https://github.com/xavier9802/ccvv-ailab 。生产安装前应使用真实宿主机 readiness 检查；隔离 CI 不是生产验收。
+
+## 4. Native Builder 3.0
+
+使用开发者中心的《通用打包操作说明》进行 npm/pnpm 单项目或工作区诊断、锁定构建及经过审核的 NPKG3 签名。生产主机不拉取或执行任意 Git 仓库源码。

@@ -4,6 +4,7 @@ on:
     paths:
       - 'apps/platform-web/app/**'
       - 'scripts/build-native.mjs'
+      - 'scripts/native-builder.mjs'
       - 'scripts/provision-app-storage.mjs'
       - 'sdk/native/**'
       - 'Dockerfile.runtime'
@@ -47,5 +48,7 @@ jobs:
 
       - name: Real Next standalone compatibility smoke (no publish)
         run: node tests/runtime-compat/standalone-smoke.mjs
+      - name: Generic npm clean build and reviewed package smoke (no publish)
+        run: node tests/runtime-compat/generic-builder-smoke.mjs
       - name: Real isolated PostgreSQL migration smoke (no publish)
         run: sudo -n "$(command -v node)" tests/runtime-compat/postgres-smoke.mjs
