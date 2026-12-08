@@ -65,3 +65,20 @@ test('release client verifies fixed private controller and downloads exact fully
  const delivered=await fetchRelease({output,policy:p,call:download,waitMs:0});assert.equal(delivered.sha256,digest);assert.equal(delivered.status,'VERIFIED_PACKAGE_NOT_DEPLOYED');
  assert.equal(await shaFile(delivered.package),digest);
 });
+
+test('trusted signer rejects manifest replacement even within authorized capabilities',async()=>{
+ const {bindCommittedManifest}=await import('../../scripts/app-factory-auto-sign.mjs');
+ assert.equal(bindCommittedManifest(m,Object.fromEntries(Object.entries(m).reverse())),true);
+ for(const bad of [{...m,name:'changed'},{...m,entrypoint:'other/server.js'},{...m,cpu:.5},{...m,pwa:{...m.pwa,serviceWorker:'/apps/other/sw.js'}}])assert.throws(()=>bindCommittedManifest(m,bad),/COMMITTED_MANIFEST_MISMATCH/);
+});
+test('administrator bootstrap fails closed before remote writes for unapproved key and broad grants',async t=>{
+ const {bootstrap}=await import('../../scripts/app-factory-bootstrap.mjs');
+ const root=await mkdtemp(join(await realpath(tmpdir()),'factory-bootstrap-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const a=generateKeyPairSync('ed25519'),b=generateKeyPairSync('ed25519');
+ const keyFile=join(root,'key.pem'),sourceTokenFile=join(root,'token'),autoPolicyFile=join(root,'auto.json'),trustPolicyFile=join(root,'trust.json'),output=join(root,'config.json');
+ await writeFile(keyFile,a.privateKey.export({type:'pkcs8',format:'pem'}),{mode:0o600});await writeFile(sourceTokenFile,'fixture-no-real-token',{mode:0o600});
+ await writeFile(autoPolicyFile,JSON.stringify(policy));
+ await writeFile(trustPolicyFile,JSON.stringify({...trust,keys:[{...trust.keys[0],publicKey:b.publicKey.export({type:'spki',format:'pem'})}]}));
+ await assert.rejects(bootstrap({repository:'fixture/private-control',autoPolicyFile,trustPolicyFile,keyFile,sourceTokenFile,output,apply:true}),/TRUST_MISMATCH/);
+ await assert.rejects(readFile(output),/ENOENT/);
+});
