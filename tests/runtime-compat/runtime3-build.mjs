@@ -15,7 +15,7 @@ export async function buildRuntime3Fixture(repo,work){
   for(const dir of ['app','app/api/health','app/api/revalidate','app/probe','public','licenses'])await mkdir(join(project,dir),{recursive:true});
   await writeFile(join(project,'next.config.mjs'),[
    "import {fileURLToPath} from 'node:url';",
-   "export default {output:'standalone',basePath:'/apps/runtime3',outputFileTracingRoot:fileURLToPath(new URL('../..',import.meta.url)),cacheComponents:true,poweredByHeader:false,cacheHandler:fileURLToPath(new URL('./runtime-cache.cjs',import.meta.url)),cacheMaxMemorySize:0};"
+   "export default {output:'standalone',basePath:'/apps/runtime3',outputFileTracingRoot:fileURLToPath(new URL('../..',import.meta.url)),cacheComponents:true,poweredByHeader:false,cacheHandler:fileURLToPath(new URL('./runtime-cache.cjs',import.meta.url)),cacheMaxMemorySize:8*1024*1024};"
   ].join('\n'));
   await cp(join(repo,'sdk/native/cache-handler.cjs'),join(project,'runtime-cache.cjs'));
   await writeFile(join(project,'app/layout.jsx'),"export default function RootLayout({children}){return <html lang='en'><body>{children}</body></html>}");
