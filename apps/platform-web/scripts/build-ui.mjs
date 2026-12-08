@@ -1,5 +1,5 @@
 // Tailwind CSS v4 pure-JS compile; only scan fixed component sources (no native scanner/postcss needed).
-import { readFileSync,writeFileSync } from 'node:fs';
+import { readFileSync,writeFileSync,copyFileSync } from 'node:fs';
 import {createRequire} from 'node:module';
 import {compile} from 'tailwindcss';
 const require=createRequire(import.meta.url);
@@ -10,3 +10,7 @@ const files=['components/ui/card.tsx','components/ui/button.tsx','components/ui/
 const candidates=[...new Set(files.flatMap(f=>[...readFileSync(new URL(f,root),'utf8').matchAll(/'([^'\n]+)'/g)].flatMap(m=>m[1].split(/\s+/))))];
 const compiler=await compile(`${theme}\n${tokens}\n@tailwind utilities;`);
 writeFileSync(new URL('app/ui.generated.css',root),compiler.build(candidates));
+
+// Serve exact reviewed SDK files, not a separately maintained duplicate.
+copyFileSync(new URL('../../sdk/native/cache-handler.cjs',root),new URL('public/developer/native-cache-handler.cjs',root));
+copyFileSync(new URL('../../sdk/native/runtime.mjs',root),new URL('public/developer/native-sdk.mjs',root));
