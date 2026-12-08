@@ -2,7 +2,7 @@ name: CCVV OTA private candidate build
 on:
   push:
     branches: [main]
-    paths: ['release/ota-request.json', 'release/direct-deploy.json']
+    paths: ['release/ota-request.json', 'release/direct-deploy.json', 'release/ota-baseline.json']
   workflow_dispatch:
 
 permissions: {}
@@ -35,6 +35,9 @@ jobs:
           python3 infra/release-toolkit/ota.py request
           if test -f release/direct-deploy.json; then
             python3 infra/release-toolkit/platform-image-smoke.py --baseline release/direct-deploy.json --validate-baseline-only
+          fi
+          if test -f release/ota-baseline.json; then
+            python3 infra/release-toolkit/platform-image-smoke.py --baseline release/ota-baseline.json --validate-baseline-only
           fi
 
   tests:
@@ -83,6 +86,7 @@ jobs:
             pnpm test:release-system
             node tests/runtime-compat/standalone-smoke.mjs
             node tests/runtime-compat/generic-builder-smoke.mjs
+            node tests/runtime-compat/app-factory-smoke.mjs
             sudo -n "$(command -v node)" tests/runtime-compat/postgres-smoke.mjs
             pnpm audit --prod --audit-level high
           ) 2>&1 | tee release-output/test-evidence/ci-tests.log
@@ -171,6 +175,11 @@ jobs:
           python3 infra/release-toolkit/platform-image-smoke.py \
             --candidate release-output/candidate/candidate.json \
             --output release-output/platform-smoke/report.json "${args[@]}"
+      - name: Verify distinct current OTA feed baseline against exact candidate
+        run: |
+          if test -f release/ota-baseline.json; then
+            python3 infra/release-toolkit/platform-image-smoke.py --candidate release-output/candidate/candidate.json --output release-output/platform-smoke/ota-baseline.json --baseline release/ota-baseline.json
+          fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

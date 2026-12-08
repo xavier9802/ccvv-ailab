@@ -1,9 +1,9 @@
 {
-  "version": "0.6.0",
+  "version": "0.7.0",
   "channel": "stable",
   "stage": "stable",
   "worker": true,
-  "notes": "CCVV AILAB V6.0（0.6.0）单机正式更新：节点观测、部署任务阶段回传、Fleet Console 与分布式运行时基础。双节点真实环境验收延期，远程执行及跨节点路由保持试点关闭，不承诺生产集群能力。沿用单机安装、NPKG3、应用市场、OTA 签名与回滚机制。",
+  "notes": "CCVV AILAB V0.7.0 App Factory Edition：专业开发规范、Native 工具链、账号设备授权、云端发行任务及签名制品下载。网关默认关闭，管理员配置独立签名控制仓及实际信任后启用；源码提交仍需授权仓库访问。保持 NPKG3 0.5.x ABI、单机运行、现有部署与回滚机制；不承诺真实签名控制仓或生产安装已验收。",
   "rollbackCompatible": true,
   "waivers": {},
   "catchupCompatibility": null

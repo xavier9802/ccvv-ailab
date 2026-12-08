@@ -1,0 +1,86 @@
+name: App Factory checks
+on:
+  pull_request:
+    paths:
+      - 'scripts/app-factory*.mjs'
+      - 'scripts/app-factory-unzip.py'
+      - 'apps/platform-web/lib/app-factory-gateway.mjs'
+      - 'apps/platform-web/app/api/app-factory/**'
+      - 'tests/unit/app-factory-gateway.test.mjs'
+      - 'compose.yaml'
+      - 'scripts/native-builder.mjs'
+      - 'packages/contracts/**'
+      - 'sdk/native/**'
+      - 'skills/ailab-app-builder/**'
+      - 'tests/installer/app-factory*.test.mjs'
+      - 'tests/release-toolkit/test_factory_unpack.py'
+      - 'infra/app-factory/**'
+      - 'tests/runtime-compat/app-factory*.mjs'
+      - 'apps/platform-web/public/developer/app-factory-standard.md'
+      - '.github/workflows/app-factory.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  factory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Contract and starter regression
+        run: node --test tests/installer/app-factory*.test.mjs tests/unit/app-factory-gateway.test.mjs
+      - name: Safe archive and control export
+        run: |
+          python3 tests/release-toolkit/test_factory_unpack.py
+          node scripts/app-factory-export-control.mjs "$RUNNER_TEMP/signing-control"
+          ruby -e 'require "yaml"; YAML.load_file(ARGV.first, aliases: true)' "$RUNNER_TEMP/signing-control/.github/workflows/app-sign.yml"
+          test -f "$RUNNER_TEMP/signing-control/policy/auto-sign.json"
+      - name: Actual factory Next build and fixture signing (no publish)
+        run: node tests/runtime-compat/app-factory-smoke.mjs
+      - name: Assemble portable development candidate
+        run: |
+          mkdir -p dist
+          git archive --format=zip --prefix=ailab-app-factory/ HEAD scripts/app-factory.mjs scripts/app-factory-starter.mjs scripts/app-factory-sign.mjs scripts/app-factory-auto-sign.mjs scripts/app-factory-request.mjs scripts/app-factory-license.mjs scripts/app-factory-release-client.mjs scripts/app-factory-export-control.mjs scripts/app-factory-bootstrap.mjs scripts/app-factory-enroll.mjs scripts/app-factory-acceptance.mjs scripts/app-factory-cloud.mjs scripts/app-factory-unzip.py infra/app-factory scripts/native-builder.mjs scripts/build-native.mjs scripts/stage-native.mjs scripts/app-release.mjs scripts/npkg2.mjs packages/contracts sdk/native skills/ailab-app-builder docs/QUALITY_STANDARD.md apps/platform-web/public/developer/app-factory-standard.md apps/platform-web/public/developer/app-factory-gateway.md apps/platform-web/public/developer/guide.md apps/platform-web/public/developer/native-builder-guide.md apps/platform-web/public/developer/identity-guide.md apps/platform-web/public/developer/marketplace-guide.md LICENSE NOTICE THIRD_PARTY_LICENSES.md -o dist/ailab-app-factory-devkit.zip
+          cd dist && sha256sum ailab-app-factory-devkit.zip > ailab-app-factory-devkit.zip.sha256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ailab-app-factory-devkit
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+  isolated-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '22.16.0'}
+      - name: Actual business app, locked build and real npm SPDX
+        run: node tests/runtime-compat/app-factory-isolated.mjs build "$RUNNER_TEMP/factory-fixture"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: isolated-factory-test-only
+          path: |
+            ${{ runner.temp }}/factory-fixture/prepared.tar.gz
+            ${{ runner.temp }}/factory-fixture/committed-manifest.json
+          if-no-files-found: error
+          retention-days: 1
+  isolated-sign:
+    needs: isolated-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '22.16.0'}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with: {name: isolated-factory-test-only, path: "${{ runner.temp }}/factory-fixture"}
+      - name: Independent signer runner and real extracted business API
+        run: node tests/runtime-compat/app-factory-isolated.mjs sign "$RUNNER_TEMP/factory-fixture"
