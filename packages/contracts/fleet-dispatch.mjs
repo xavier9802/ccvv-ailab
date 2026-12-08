@@ -41,3 +41,7 @@ export function reconcileDispatch(state,id,fence,result,evidence,now){const s=ex
 // complete reviewed spec. Only the controller signs it AFTER commit.
 export function terminalReceipt(j){if(!terminal.has(j.status)||!int(j.completedAt,1,8640000000000000))fail('DISPATCH_NOT_TERMINAL');return {format:2,jobId:j.id,nodeId:j.nodeId,fence:j.fence,specDigest:specDigest(j),completedAt:j.completedAt,result:observation(j,j.result)}}
 export function acknowledgeRelease(state,nodeId,id,fence,receipt,now){const s=expireDispatch(state,now),j=jobBy(s,id);const expected=terminalReceipt(j);if(j.nodeId!==nodeId||j.fence!==fence||!exact(receipt,'completedAt,fence,format,jobId,nodeId,result,specDigest')||receipt.format!==expected.format||receipt.jobId!==expected.jobId||receipt.nodeId!==expected.nodeId||receipt.fence!==expected.fence||receipt.specDigest!==expected.specDigest||receipt.completedAt!==expected.completedAt||JSON.stringify(observation(j,receipt.result))!==JSON.stringify(expected.result))fail('DISPATCH_RELEASE_MISMATCH');j.releasedAt??=now;return {state:s,job:structuredClone(j)}}
+
+export function localConflict(s,appId){return (s.dispatch?.assignments??[]).some(a=>a.appId===appId)||(s.dispatch?.jobs??[]).some(j=>j.appId===appId&&blocksDispatch(j))}
+export function localInstallerBlocked(s){return (s.dispatch?.jobs??[]).some(blocksDispatch)}
+export function nodeRemovalBlocked(s,nodeId){return (s.dispatch?.assignments??[]).some(a=>a.nodeId===nodeId)||(s.dispatch?.jobs??[]).some(j=>j.nodeId===nodeId&&blocksDispatch(j))}

@@ -5,6 +5,7 @@ import {createHash,createPublicKey,sign,verify,randomUUID} from 'node:crypto';
 import {lstat,mkdir,open,readFile,realpath,rename,unlink} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {dispatchSpec,jobSpec,specDigest,observation,terminalReceipt} from './fleet-dispatch.mjs';
+import {signNodeRequest} from './fleet-node-request.mjs';
 const fail=code=>{throw Object.assign(Error(code),{code})};
 const id=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const hex=/^[a-f0-9]{64}$/;
@@ -27,8 +28,8 @@ async function syncDir(dir){const f=await open(dir,'r');try{await f.sync()}final
 async function directory(path){const dir=resolve(path),s=await lstat(dir);if(!s.isDirectory()||s.isSymbolicLink()||await realpath(dir)!==dir||s.mode&0o077||(process.getuid&&s.uid!==process.getuid()))fail('GUARD_DIRECTORY_UNSAFE');return dir}
 async function safeRead(p){const s=await lstat(p);if(!s.isFile()||s.isSymbolicLink()||s.mode&0o077||s.size>16384||(process.getuid&&s.uid!==process.getuid()))fail('GUARD_RECORD_INVALID');return JSON.parse(await readFile(p,'utf8'))}
 async function writeAtomic(dir,value){const tmp=join(dir,'.journal-'+randomUUID()),f=await open(tmp,'wx',0o600);try{await f.writeFile(JSON.stringify(value)+'\n');await f.sync()}finally{await f.close()}await rename(tmp,join(dir,'journal.json'));await syncDir(dir)}
-export async function provisionJournal({directory:path,pinnedKey,nodeId}){if(!str(nodeId,id))fail('GUARD_NODE_INVALID');const p=resolve(path);await mkdir(p,{mode:0o700});const dir=await directory(p);await syncDir(resolve(dir,'..'));await writeAtomic(dir,{format:2,nodeId,controller:fingerprint(pinnedKey),watermark:0,active:null,lastReceipt:null});return true}
-async function readJournal(dir,pinned,nodeId){const s=await safeRead(join(dir,'journal.json'));if(!exact(s,'active,controller,format,lastReceipt,nodeId,watermark')||s.format!==2||s.nodeId!==nodeId||s.controller!==fingerprint(pinned)||!int(s.watermark,0,Number.MAX_SAFE_INTEGER))fail('GUARD_RECORD_INVALID');
+export async function provisionJournal({directory:path,pinnedKey,nodeId}){if(!str(nodeId,id))fail('GUARD_NODE_INVALID');const p=resolve(path);await mkdir(p,{mode:0o700});const dir=await directory(p);await syncDir(resolve(dir,'..'));await writeAtomic(dir,{format:2,nodeId,controller:fingerprint(pinnedKey),watermark:0,requestCounter:0,active:null,lastReceipt:null});return true}
+async function readJournal(dir,pinned,nodeId){const s=await safeRead(join(dir,'journal.json'));if(!exact(s,'active,controller,format,lastReceipt,nodeId,requestCounter,watermark')||s.format!==2||s.nodeId!==nodeId||s.controller!==fingerprint(pinned)||!int(s.watermark,0,Number.MAX_SAFE_INTEGER)||!int(s.requestCounter,0,Number.MAX_SAFE_INTEGER))fail('GUARD_RECORD_INVALID');
  if(s.lastReceipt!==null){const r=canonicalReceipt(s.lastReceipt);if(r.nodeId!==nodeId||r.fence!==s.watermark)fail('GUARD_RECORD_INVALID')}else if(s.watermark!==0)fail('GUARD_RECORD_INVALID');
  if(s.active!==null){const a=s.active;if(!exact(a,'envelope,result,status')||!['INTENT','OBSERVED'].includes(a.status))fail('GUARD_RECORD_INVALID');const g=verifyEnvelope('START',a.envelope,pinned,canonical);if(g.spec.nodeId!==nodeId||g.fence<=s.watermark||a.status==='INTENT'&&a.result!==null)fail('GUARD_RECORD_INVALID');if(a.status==='OBSERVED')observation(g.spec,a.result)}
  return s}
@@ -44,3 +45,10 @@ export async function recordObservation(opts,{jobId,fence,result}){return locked
 export async function releaseExecution(opts){const r=verifyTerminalReceipt(opts.receipt,opts.pinnedKey);return locked(opts,async s=>{if(r.nodeId!==opts.nodeId)fail('GUARD_RECEIPT_MISMATCH');if(!s.active&&s.lastReceipt&&JSON.stringify(s.lastReceipt)===JSON.stringify(r))return {write:false,value:r};if(!s.active||s.active.status!=='OBSERVED')fail('GUARD_OBSERVATION_REQUIRED');const g=verifyEnvelope('START',s.active.envelope,opts.pinnedKey,canonical);
  if(r.jobId!==g.jobId||r.fence!==g.fence||r.specDigest!==specDigest(g.spec)||r.completedAt<g.issuedAt||JSON.stringify(r.result)!==JSON.stringify(s.active.result))fail('GUARD_RECEIPT_MISMATCH');
  s.watermark=r.fence;s.lastReceipt=r;s.active=null;return {write:true,state:s,value:r}})}
+
+// Persist request counter before signing, including on restart. Gaps after
+// a failed send are legal. Never recover a lost journal by resetting to zero.
+export async function createNodeRequest(opts,{action,payload,privateKey,now=Date.now()}){
+ const p=await locked(opts,async s=>{if(s.requestCounter>=Number.MAX_SAFE_INTEGER)fail('GUARD_REQUEST_COUNTER_EXHAUSTED');s.requestCounter++;const value={format:1,nodeId:opts.nodeId,counter:s.requestCounter,sentAt:now,action,payload};return {write:true,state:s,value}});
+ return signNodeRequest(p,privateKey)
+}

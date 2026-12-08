@@ -1,3 +1,4 @@
+import {nodeRemovalBlocked} from '../../../packages/contracts/fleet-dispatch.mjs';
 import {randomUUID} from 'node:crypto';
 import {actor,fail} from './catalog.mjs';
 import {nodeKey,nodeReport,acceptReport,fleetStatus,placementPreview,MAX_NODES} from '../../../packages/contracts/node-fleet.mjs';
@@ -37,7 +38,7 @@ export async function fleetHandler(req,store,op,env=process.env){
     const i=nodes.findIndex(n=>n.id===p.id);if(i<0)fail('FLEET_NODE_NOT_FOUND',404);target=nodes[i].id;
     if(p.action==='disable'){nodes[i].enabled=false;delete nodes[i].report;delete nodes[i].receivedAt;}
     else if(p.action==='enable')nodes[i].enabled=true;
-    else if(p.action==='remove'){if(nodes[i].enabled)fail('FLEET_DISABLE_FIRST',409);nodes.splice(i,1)}
+    else if(p.action==='remove'){if(nodes[i].enabled)fail('FLEET_DISABLE_FIRST',409);if(nodeRemovalBlocked(s,nodes[i].id))fail('FLEET_NODE_OWNS_WORK',409);nodes.splice(i,1)}
     else fail('FLEET_ACTION_INVALID');
    }
    if(Buffer.byteLength(JSON.stringify(s))>480000)fail('CATALOG_STORAGE_LIMIT',409);

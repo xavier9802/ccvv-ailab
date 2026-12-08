@@ -6,8 +6,7 @@ import {signStartGrant,signTerminalReceipt} from '../../../packages/contracts/fl
 import {verifyNodeRequest} from '../../../packages/contracts/fleet-node-request.mjs';
 const fail=code=>{throw Object.assign(Error(code),{code})};
 const localPending=j=>['UPLOADING','AWAITING_CONFIG','QUEUED','RUNNING','NEEDS_ATTENTION'].includes(j?.status);
-export function localConflict(s,appId){return (s.dispatch?.assignments??[]).some(a=>a.appId===appId)||(s.dispatch?.jobs??[]).some(j=>j.appId===appId&&blocksDispatch(j))}
-export function localInstallerBlocked(s){return (s.dispatch?.jobs??[]).some(blocksDispatch)}
+export {localConflict,localInstallerBlocked} from '../../../packages/contracts/fleet-dispatch.mjs';
 function bounded(s){if(Buffer.byteLength(JSON.stringify(s))>480000)fail('DISPATCH_CATALOG_LIMIT')}
 function audit(actor,action,target,now){return {id:randomUUID(),actor,action,target,createdAt:new Date(now).toISOString()}}
 function admin(name){if(typeof name!=='string'||!name.trim()||name.length>80)fail('DISPATCH_ADMIN_REQUIRED')}
