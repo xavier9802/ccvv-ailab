@@ -26,12 +26,12 @@ async function readAt(file,length,position){const b=Buffer.alloc(length);let n=0
 function safeName(name,dir=false){
  if(typeof name!=='string'||!name||name.length>512||name.includes('\\')||name.startsWith('/')||name.includes('\0')||/^[A-Za-z]:/.test(name)||/[\x00-\x1f\x7f]/.test(name))fail('APP_ZIP_PATH_INVALID');
  const raw=dir?name.slice(0,-1):name;if(!raw||raw.split('/').some(x=>!x||x==='.'||x==='..'||x.length>255||/^\.env(?:\.|$)/i.test(x)||x.toLowerCase()==='.git'))fail('APP_ZIP_PATH_INVALID');
- if(!['manifest.json','sbom.spdx.json','README.md'].includes(raw)&&!raw.startsWith('payload/')&&!raw.startsWith('licenses/'))fail('APP_ZIP_ROOT_INVALID');
+ if(!['manifest.json','sbom.spdx.json','README.md'].includes(raw)&&!(dir&&['payload','licenses'].includes(raw))&&!raw.startsWith('payload/')&&!raw.startsWith('licenses/'))fail('APP_ZIP_ROOT_INVALID');
  return raw;
 }
 function manifestCheck(m){
- const allowed=['format','id','slug','version','name','description','kind','basePath','platform','runtime','entrypoint','arch','memoryMiB','cpu','stateless','pwa','configuration'];
- if(!m||typeof m!=='object'||Array.isArray(m)||Object.keys(m).some(k=>!allowed.includes(k))||m.format!==1||!ID.test(m.id||'')||m.id.length>100||!SLUG.test(m.slug||'')||!VERSION.test(m.version||'')||m.version.length>32||typeof m.name!=='string'||!m.name.trim()||m.name.length>80||typeof m.description!=='string'||m.description.length>500||m.kind!=='native'||m.basePath!=='/apps/'+m.slug||m.platform!=='0.7.x'||m.runtime!=='ailab-node22-v1'||m.arch!=='linux/amd64'||m.stateless!==true||!Number.isInteger(m.memoryMiB)||m.memoryMiB<128||m.memoryMiB>320||typeof m.cpu!=='number'||!Number.isFinite(m.cpu)||m.cpu<0.1||m.cpu>0.5)fail('APP_ZIP_MANIFEST_INVALID');
+ const allowed=['format','id','slug','version','name','description','kind','basePath','platform','runtime','runtimeDigest','entrypoint','arch','memoryMiB','cpu','stateless','pwa','configuration'];
+ if(!m||typeof m!=='object'||Array.isArray(m)||Object.keys(m).some(k=>!allowed.includes(k))||m.format!==1||!ID.test(m.id||'')||m.id.length>100||!SLUG.test(m.slug||'')||!VERSION.test(m.version||'')||m.version.length>32||typeof m.name!=='string'||!m.name.trim()||m.name.length>80||typeof m.description!=='string'||m.description.length>500||m.kind!=='native'||m.basePath!=='/apps/'+m.slug||m.platform!=='0.7.x'||m.runtime!=='ailab-node22-v1'||typeof m.runtimeDigest!=='string'||!HEX.test(m.runtimeDigest)||/^0{64}$/.test(m.runtimeDigest)||m.arch!=='linux/amd64'||m.stateless!==true||!Number.isInteger(m.memoryMiB)||m.memoryMiB<128||m.memoryMiB>320||typeof m.cpu!=='number'||!Number.isFinite(m.cpu)||m.cpu<0.1||m.cpu>0.5)fail('APP_ZIP_MANIFEST_INVALID');
  const entry=nativeLayout(m.entrypoint||'server.js').entrypoint;
  if(entry!==m.entrypoint)fail('APP_ZIP_ENTRYPOINT_INVALID');
  pwaProfile(m.pwa,m.basePath);
@@ -66,11 +66,12 @@ export async function inspectAppZip(path){
    if(!descriptor&&(lc!==crc||lcs!==csize||lus!==usize)||descriptor&&([lc,lcs,lus].some(x=>x!==0)&&!(lc===crc&&lcs===csize&&lus===usize)))fail('APP_ZIP_LOCAL_SIZE_MISMATCH');
    const dataOffset=local+30+lnl+lel,dataEnd=dataOffset+csize;if(dataOffset<0||dataEnd>cdOffset)fail('APP_ZIP_DATA_RANGE');
    let end=dataEnd;
-   if(descriptor){let d=await readAt(f,16,dataEnd),off=0;if(d.readUInt32LE(0)===0x08074b50)off=4;if(d.readUInt32LE(off)!==crc||d.readUInt32LE(off+4)!==csize||d.readUInt32LE(off+8)!==usize)fail('APP_ZIP_DESCRIPTOR_INVALID');end=dataEnd+off+12;}
+   if(descriptor){let d=await readAt(f,16,dataEnd),off=0;if(d.readUInt32LE(0)===0x08074b50)off=4;if(d.readUInt32LE(off)!==crc||d.readUInt32LE(off+4)!==csize||d.readUInt32LE(off+8)!==usize)fail('APP_ZIP_DESCRIPTOR_INVALID');end=dataEnd+off+12;if(end>cdOffset)fail('APP_ZIP_DESCRIPTOR_INVALID');}
    ranges.push({start:local,end});entries.push({name:clean,dir,method,flags,crc,csize,usize,dataOffset,local,end});p+=46+nl+el+cl;
   }
   if(p!==cdOffset+cdSize)fail('APP_ZIP_DIRECTORY_SIZE');
   ranges.sort((a,b)=>a.start-b.start);for(let i=1;i<ranges.length;i++)if(ranges[i].start<ranges[i-1].end)fail('APP_ZIP_ENTRY_OVERLAP');
+  const lowerNames=new Set();for(const n of names){const lower=n.toLowerCase();if(lowerNames.has(lower))fail('APP_ZIP_CASE_COLLISION');lowerNames.add(lower);let parent=n.endsWith('/')?n.slice(0,-1):n;while(parent.includes('/')){parent=parent.slice(0,parent.lastIndexOf('/'));if(names.has(parent))fail('APP_ZIP_PATH_COLLISION');}}
   const files=entries.filter(x=>!x.dir);if(!files.length||files[0].name!=='manifest.json'||files[0].local!==0||files[0].method!==0||files[0].flags!==0x800||files[0].usize>65536)fail('APP_ZIP_MANIFEST_FIRST_REQUIRED');
   const byName=new Map(files.map(x=>[x.name,x]));const manifestEntry=byName.get('manifest.json');if(!manifestEntry)fail('APP_ZIP_MANIFEST_MISSING');
   const rawManifest=await readEntryBuffer(path,manifestEntry,65536),manifest=manifestCheck(JSON.parse(rawManifest.toString('utf8')));
@@ -98,6 +99,7 @@ export async function extractAppZip(path,info,dest){
  await mkdir(dest,{mode:0o755});try{
   for(const e of info.entries){if(e.dir||e.name==='README.md')continue;const target=join(dest,...e.name.split('/'));await mkdir(dirname(target),{recursive:true,mode:0o755});
    let count=0,c=0xffffffff;const verify=new Transform({transform(chunk,enc,cb){count+=chunk.length;if(count>e.usize){cb(Error('APP_ZIP_SIZE_MISMATCH'));return;}c=crcUpdate(c,chunk);cb(null,chunk)}});
+   if(e.csize===0){if(e.usize!==0||e.crc!==0)fail('APP_ZIP_EMPTY_ENTRY_INVALID');await (await import('node:fs/promises')).writeFile(target,Buffer.alloc(0),{flag:'wx',mode:0o644});continue;}
    const source=createReadStream(path,{start:e.dataOffset,end:e.dataOffset+e.csize-1,highWaterMark:64*1024});
    const stages=e.method===8?[source,createInflateRaw(),verify,createWriteStream(target,{flags:'wx',mode:0o644})]:[source,verify,createWriteStream(target,{flags:'wx',mode:0o644})];
    await pipeline(...stages);if(count!==e.usize||((c^0xffffffff)>>>0)!==e.crc)fail('APP_ZIP_CRC_MISMATCH');
@@ -131,7 +133,9 @@ export async function buildAppZip({stage,manifest,out}){
  const files=[],stats={count:0,raw:0};for(const dir of ['payload','licenses']){const p=join(root,dir);const st=await lstat(p);if(!st.isDirectory()||st.isSymbolicLink())fail('APP_ZIP_STAGE_INVALID');for(const child of (await (await import('node:fs/promises')).readdir(p)).sort())await walk(root,dir+'/'+child,files,new Set(),stats);}
  const sbom=join(root,'sbom.spdx.json');const sb=JSON.parse(await readFile(sbom,'utf8'));if(!/^SPDX-2\.[23]$/.test(sb.spdxVersion||'')||!Array.isArray(sb.packages)||!sb.packages.length)fail('APP_ZIP_SPDX_INVALID');
  const notice=files.some(x=>x.name.startsWith('licenses/'));if(!notice)fail('APP_ZIP_COMPLIANCE_FILES_REQUIRED');
+ const sbomStat=await lstat(sbom);if(!sbomStat.isFile()||sbomStat.isSymbolicLink()||await realpath(sbom)!==sbom||sbomStat.size>32*1024**2)fail('APP_ZIP_SPDX_INVALID');
  const manifestBytes=Buffer.from(JSON.stringify(manifest,null,2)+'\n');
+ if(stats.raw+sbomStat.size+manifestBytes.length>APP_ZIP_MAX_RAW)fail('APP_ZIP_RAW_LIMIT');
  const sources=[{name:'manifest.json',buffer:manifestBytes},...files.map(x=>({name:x.name,source:x.source,size:x.size})),{name:'sbom.spdx.json',source:sbom,size:(await stat(sbom)).size}].sort((a,b)=>a.name==='manifest.json'?-1:b.name==='manifest.json'?1:a.name.localeCompare(b.name));
  if(sources.length>APP_ZIP_MAX_FILES)fail('APP_ZIP_FILE_COUNT');
  const parent=dirname(output);const {mkdir:mk}=await import('node:fs/promises');await mk(parent,{recursive:true});const f=await open(output,'wx',0o600);let offset=0,central=[];
