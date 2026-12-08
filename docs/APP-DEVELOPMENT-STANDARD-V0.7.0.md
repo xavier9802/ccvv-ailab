@@ -92,9 +92,9 @@ App ZIP 的 Manifest 使用 format=1、platform=0.7.x：
 
 ### 5.1 必备工程条件
 
-- Next.js 应用使用 Node.js Runtime，输出 standalone。
+- Next.js 应用使用 Node.js Runtime，输出 standalone；package.json 必须声明 Next.js 依赖和可执行的 build 脚本。
 - 配置正确的 basePath：/apps/{slug}。
-- Monorepo 必须设置正确的 outputFileTracingRoot，并确保 tracing root 位于工作区内。
+- Monorepo 必须设置正确的 outputFileTracingRoot，并确保 tracing root 位于工作区内；pnpm workspace 必须有根 pnpm-workspace.yaml，npm workspace 必须在根 package.json 声明 workspaces。
 - next.config.js、next.config.mjs、next.config.ts 三者只能存在一个。
 - 工作区根目录必须只有一个锁文件：npm package-lock.json（lockfile v2/v3）或 pnpm pnpm-lock.yaml。
 - pnpm 必须在工作区根 package.json 精确声明 packageManager 版本；不接受浮动版本。
@@ -220,7 +220,7 @@ node scripts/app-zip.mjs inspect "$OUT/app.zip"
 sha256sum "$OUT/app.zip"
 ~~~
 
-doctor 是静态预检，不代表构建成功。prepare 执行真实构建、standalone staging、PWA 与 SBOM 结构检查，并生成 review.json、reviewSha256。它不会替你生成真实 SBOM，也不会自动批准许可证。app-zip pack 生成 App ZIP；inspect 必须对最终交付文件执行。
+doctor 是静态预检，不代表构建成功。prepare 执行真实构建、standalone staging、PWA 与 SBOM 结构检查，并生成 review.json、reviewSha256。它不会替你生成真实 SBOM，也不会自动批准许可证。app-zip pack 生成 App ZIP；inspect 必须对最终交付文件执行。最终需同时记录 package SHA-256（ZIP 全包摘要）和 manifest SHA-256（应用声明摘要）；配置加密入口会绑定 Manifest 摘要。
 
 ### 10.3 ZIP 包结构与限制
 
