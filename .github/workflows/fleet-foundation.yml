@@ -3,6 +3,9 @@ on:
   pull_request:
     paths:
       - 'packages/contracts/node-fleet.mjs'
+      - 'packages/contracts/fleet-dispatch.mjs'
+      - 'packages/contracts/fleet-execution-guard.mjs'
+      - 'tests/installer/fleet-durable-dispatch.test.mjs'
       - 'apps/platform-web/lib/node-fleet.mjs'
       - 'apps/platform-web/app/api/fleet/**'
       - 'scripts/node-agent.mjs'
@@ -21,4 +24,4 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22.16.0'
-      - run: node --test tests/installer/node-fleet.test.mjs
+      - run: node --test tests/installer/node-fleet.test.mjs tests/installer/fleet-durable-dispatch.test.mjs
