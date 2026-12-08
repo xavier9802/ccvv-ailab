@@ -57,13 +57,14 @@ export function nativeFleetRuntime({nodeId,instance,origin,hostRoot,policy,artif
    return {dir,spec,next,old,oldPrepared:oldPrepared?.prepared,prepared:verified.prepared,token:randomUUID()};
   }catch(e){await rm(dir,{recursive:true,force:true});throw e}
  }
- async function apply({spec,prepared:p,jobId,fence}){
+ async function apply({spec,prepared:p,jobId,fence,progress:report=progress}){
   if(!p||specDigest(p.spec)!==specDigest(spec)||pending.has(jobId)||!Number.isSafeInteger(fence)||fence<1)fail('FLEET_RUNTIME_BINDING');
   pending.set(jobId,{p,fence});
-  if(p.old){await running(p.old);await switchRelease(p.old,p.next,{oldPrepared:p.oldPrepared,newPrepared:p.prepared,ctx});return}
+  const taskCtx={...ctx,progress:report};
+  if(p.old){await running(p.old);await switchRelease(p.old,p.next,{oldPrepared:p.oldPrepared,newPrepared:p.prepared,ctx:taskCtx});return}
   await absent(p.next);
   let published=false;
-  try{await activate(p.next,'install',{...ctx,prepared:p.prepared,progress:async step=>{if(step==='PUBLISH_ARTIFACT')published=true;await progress(step)}})}
+  try{await activate(p.next,'install',{...taskCtx,prepared:p.prepared,progress:async step=>{await report(step);if(step==='PUBLISH_ARTIFACT')published=true}})}
   catch(e){if(published){await cleanupInstall(p.next,ctx)}else await absent(p.next);}
  }
  async function observe({spec,jobId,fence}){
