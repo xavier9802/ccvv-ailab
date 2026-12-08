@@ -22,11 +22,19 @@ function callback(s,id,env,trustedPath){
  const u=new URL(a.url);if(u.protocol!=='https:'||u.origin===origin(env)||u.username||u.password||u.search||u.hash||!/^\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]*$/.test(u.pathname))fail('IDENTITY_EXTERNAL_HTTPS_REQUIRED');
  return u.origin+u.pathname.replace(/\/$/,'')+'/api/ailab/callback';
 }
-function active(s,d,id,env){const c=d.clients.find(x=>x.id===id);if(!c||c.callback!==callback(s,c.appId,env,c.trustedPath))fail('IDENTITY_CLIENT_INACTIVE',403);return c}
+function active(s,d,id,env){const c=d.clients.find(x=>x.id===id);if(!c||c.appCreatedAt!==app(s,c.appId).createdAt||c.callback!==callback(s,c.appId,env,c.trustedPath))fail('IDENTITY_CLIENT_INACTIVE',403);return c}
 function userRecord(s,id,env){return id==='root'?bootstrap(env):s.users.find(x=>x.id===id)}
 function permission(s,d,c,userId,rev,env){const u=userRecord(s,userId,env),g=d.grants.find(x=>x.clientId===c.id&&x.userId===userId);if(!u||u.rev!==rev||!g)fail('IDENTITY_GRANT_REQUIRED',403);return {sub:u.id,name:u.name,appId:c.appId,role:g.role}}
 function invalidate(d,id,userId){const keep=x=>x.clientId!==id||(userId!==undefined&&x.userId!==userId);d.codes=d.codes.filter(keep);d.tokens=d.tokens.filter(keep)}
-export function revokePlatformSession(s,value){if(!s.identity||!value)return;const h=hash(value);s.identity.codes=s.identity.codes.filter(x=>x.session!==h);s.identity.tokens=s.identity.tokens.filter(x=>x.session!==h)}
+export function revokePlatformSession(s,value,env){
+ if(!value||!actor(s,value,env))return;
+ const h=hash(value),p=parseSession(value,env.NP_SESSION_SECRET);
+ s.revokedSessions=(s.revokedSessions??[]).filter(x=>x.exp>now());
+ if(s.revokedSessions.length>=512)fail('SESSION_REVOCATION_LIMIT',429);
+ s.revokedSessions.push({hash:h,exp:p.exp});
+ if(s.identity){s.identity.codes=s.identity.codes.filter(x=>x.session!==h);s.identity.tokens=s.identity.tokens.filter(x=>x.session!==h)}
+ limit(s);
+}
 async function body(req,form=false){const mime=req.headers.get('content-type')?.split(';')[0];if(mime!==(form?'application/x-www-form-urlencoded':'application/json'))fail('IDENTITY_CONTENT_TYPE',415);const r=req.body?.getReader();if(!r)fail('IDENTITY_BODY');let size=0,parts=[];while(true){const {done,value}=await r.read();if(done)break;size+=value.length;if(size>8192){await r.cancel();fail('IDENTITY_BODY_LIMIT',413)}parts.push(value)}const raw=Buffer.concat(parts).toString();if(form){const p=new URLSearchParams(raw);if(new Set(p.keys()).size!==[...p.keys()].length)fail('IDENTITY_DUPLICATE_FIELD');return Object.fromEntries(p)}let v;try{v=JSON.parse(raw)}catch{fail('IDENTITY_BODY')}if(!v||Array.isArray(v)||typeof v!=='object')fail('IDENTITY_BODY');return v}
 function checkOrigin(req,env){if(req.headers.get('origin')!==origin(env))fail('ORIGIN_REJECTED',403)}
 function admin(s,req,env){const u=actor(s,session(req),env);if(u?.role!=='admin')fail('FORBIDDEN',403);return u}
@@ -46,7 +54,7 @@ export async function identityHandler(req,store,op,env=process.env){
    if(req.method==='GET'){const s=await store.read();admin(s,req,env);return json(view(s))}
    if(req.method!=='POST')fail('METHOD',405);checkOrigin(req,env);const p=await body(req);
    return json(await store.transact(s=>{const u=admin(s,req,env),d=db(s);prune(d);let value={ok:true},target;
-    if(p.action==='create'){if(d.clients.length>=30||d.clients.some(c=>c.appId===p.appId))fail('IDENTITY_CLIENT_LIMIT_OR_EXISTS');const secret=random(),id=randomUUID();const c={id,appId:app(s,p.appId).id,callback:callback(s,p.appId,env,p.trustedPath),trustedPath:p.trustedPath===true,secretHash:hash(secret)};d.clients.push(c);value={clientId:id,clientSecret:secret,redirectUri:c.callback};target=id}
+    if(p.action==='create'){const stale=new Set(d.clients.filter(c=>!s.apps.some(a=>a.id===c.appId&&a.createdAt===c.appCreatedAt)).map(c=>c.id));for(const x of stale)invalidate(d,x);d.clients=d.clients.filter(c=>!stale.has(c.id));d.grants=d.grants.filter(g=>!stale.has(g.clientId));if(d.clients.length>=30||d.clients.some(c=>c.appId===p.appId))fail('IDENTITY_CLIENT_LIMIT_OR_EXISTS');const secret=random(),id=randomUUID();const a=app(s,p.appId);if(typeof a.createdAt!=='string')fail('IDENTITY_APP_GENERATION_REQUIRED');const c={id,appId:a.id,appCreatedAt:a.createdAt,callback:callback(s,p.appId,env,p.trustedPath),trustedPath:p.trustedPath===true,secretHash:hash(secret)};d.clients.push(c);value={clientId:id,clientSecret:secret,redirectUri:c.callback};target=id}
     else {const c=d.clients.find(x=>x.id===p.clientId);if(!c)fail('IDENTITY_CLIENT_NOT_FOUND',404);target=c.id;
      if(p.action==='rotate'){const secret=random();c.secretHash=hash(secret);invalidate(d,c.id);value={clientId:c.id,clientSecret:secret,redirectUri:c.callback}}
      else if(p.action==='remove'){d.clients=d.clients.filter(x=>x.id!==c.id);d.grants=d.grants.filter(x=>x.clientId!==c.id);invalidate(d,c.id)}

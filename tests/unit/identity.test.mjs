@@ -16,8 +16,9 @@ const cookie=u=>'np_session='+signSession(u,env.NP_SESSION_SECRET);
 const admin=cookie(bootstrap(env)),viewer=cookie(reader);
 const appId='com.test.identity';
 async function fixture(t){
+ let currentViewer=viewer;
  const dir=await mkdtemp(join(tmpdir(),'ailab-identity-'));t.after(()=>rm(dir,{recursive:true,force:true}));const store=localStore(join(dir,'catalog.json'));
- await store.transact(s=>{s.apps.push({id:appId,name:'Fixture',url:'https://app.fixture.invalid/',visible:true,archived:false,version:'1.0.0',releases:[]},{id:'com.test.path',name:'Path',url:origin+'/apps/path',visible:true,managed:{status:'RUNNING',basePath:'/apps/path'}});s.users.push(reader);return {value:true}});
+ await store.transact(s=>{s.apps.push({id:appId,name:'Fixture',createdAt:'2026-01-01T00:00:00.000Z',url:'https://app.fixture.invalid/',visible:true,archived:false,version:'1.0.0',releases:[]},{id:'com.test.path',name:'Path',createdAt:'2026-01-01T00:00:01.000Z',url:origin+'/apps/path',visible:true,managed:{status:'RUNNING',basePath:'/apps/path'}});s.users.push(reader);return {value:true}});
  async function call(op,data,c='',from,method='POST',form=false){
   const headers={};if(c)headers.Cookie=c;if(from)headers.Origin=from;if(data!==undefined)headers['Content-Type']=form?'application/x-www-form-urlencoded':'application/json';
   const url=origin+'/api/identity/'+op+(method==='GET'&&data?'?'+new URLSearchParams(data):'');
@@ -27,11 +28,11 @@ async function fixture(t){
  const create=async(id=appId,trustedPath=false)=>{const r=await manage({action:'create',appId:id,trustedPath});assert.equal(r.status,200,await r.clone().text());return r.json()};
  const grant=async(c,u=reader.id,role='member')=>assert.equal((await manage({action:'grant',clientId:c.clientId,userId:u,role})).status,200);
  const begin=c=>{const verifier=opaque(),state=opaque();return {verifier,p:{clientId:c.clientId,redirectUri:c.redirectUri,state,challenge:createHash('sha256').update(verifier).digest('base64url')}}};
- async function approve(p,c=viewer){return call('authorize',{...p,action:'approve'},c,origin,'POST',true)}
+ async function approve(p,c=currentViewer){return call('authorize',{...p,action:'approve'},c,origin,'POST',true)}
  const credentials=c=>({clientId:c.clientId,clientSecret:c.clientSecret});
  const exchange=(c,code,verifier)=>call('token',{...credentials(c),code,verifier,redirectUri:c.redirectUri});
  const token=async(c)=>{const {p,verifier}=begin(c);const r=await approve(p);assert.equal(r.status,303,await r.clone().text());const u=new URL(r.headers.get('location'));assert.equal(u.searchParams.get('state'),p.state);const response=await exchange(c,u.searchParams.get('code'),verifier);assert.equal(response.status,200,await response.clone().text());return response.json()};
- return {store,call,manage,create,grant,begin,approve,credentials,exchange,token}
+ return {store,call,manage,create,grant,begin,approve,credentials,exchange,token,renew:()=>{currentViewer=cookie(reader);return currentViewer}}
 }
 test('identity admin and exact registered redirect, explicit same-origin trust, secrets not listed',async t=>{
  const f=await fixture(t);
@@ -58,6 +59,7 @@ test('one-time code, PKCE, app audience, role isolation, logout and revocation',
  assert.equal((await f.call('profile',params)).status,200);
  const logout=await handler(new Request(origin+'/api/platform',{method:'POST',headers:{origin,cookie:viewer,'Content-Type':'application/json'},body:JSON.stringify({action:'logout'})}),f.store,env);assert.equal(logout.status,200);
  assert.equal((await f.call('profile',params)).status,401);
+ const oldSession=await f.approve(f.begin(c).p,viewer);assert.equal(oldSession.status,200);assert.match(await oldSession.text(),/请先登录平台/);f.renew();
  const second=await f.token(c);await f.manage({action:'revoke',clientId:c.clientId,userId:reader.id});assert.equal((await f.call('profile',{...params,accessToken:second.accessToken})).status,401);
  await f.grant(c,reader.id,'manager');const third=await f.token(c);assert.equal(third.profile.role,'manager');
  await f.store.transact(s=>{s.users=[];return {value:true}});assert.equal((await f.call('profile',{...params,accessToken:third.accessToken})).status,403);

@@ -1,3 +1,4 @@
+import {clearAppIdentity} from '../../packages/contracts/identity-lifecycle.mjs';
 import {readFile,rm,unlink} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import {connectPostgres,postgresStore} from '../../apps/platform-web/lib/postgres-store.mjs';
@@ -89,7 +90,7 @@ async function tick(){
    if(result.restored&&createdArchive)discard.push(j.id);if(!result.restored&&j.operation==='upgrade'&&app.previousRelease?.archive)discard.push(app.previousRelease.archive);
   }else{
    const result=await activate(spec,j.operation,{...ctx,prepared:temp});
-   await update(j.id,(s,r)=>{const a=s.apps.find(a=>a.id===spec.appId&&a.installer);if(!a)throw Error('APP_NOT_FOUND');r.status='SUCCEEDED';r.step='DONE';r.finishedAt=new Date().toISOString();if(result==='REMOVED'){discard.push(a.releaseArchive,a.previousRelease?.archive);s.apps=s.apps.filter(x=>x.id!==a.id);}else{a.managed.status=result;if(j.operation==='install'){a.visible=true;a.releaseArchive=j.id;}}return {value:true,audit:audit('installer-succeeded',spec.appId)};});finalized=true;
+   await update(j.id,(s,r)=>{const a=s.apps.find(a=>a.id===spec.appId&&a.installer);if(!a)throw Error('APP_NOT_FOUND');r.status='SUCCEEDED';r.step='DONE';r.finishedAt=new Date().toISOString();if(result==='REMOVED'){discard.push(a.releaseArchive,a.previousRelease?.archive);s.apps=s.apps.filter(x=>x.id!==a.id);clearAppIdentity(s,a.id,{remove:true});}else{a.managed.status=result;if(result==='STOPPED')clearAppIdentity(s,a.id);if(j.operation==='install'){a.visible=true;a.releaseArchive=j.id;}}return {value:true,audit:audit('installer-succeeded',spec.appId)};});finalized=true;
   }
   for(const id of discard)await removeArchive(id).catch(e=>console.error('ARCHIVE_CLEANUP_REQUIRED',id,e.code));
   await cleanTemp(temp).catch(()=>{});await cleanTemp(oldTemp).catch(()=>{});if(packagePath)await unlink(packagePath).catch(()=>{});
