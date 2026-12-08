@@ -18,6 +18,7 @@ export async function marketplaceHandler(req,store,env=process.env,{discover=dis
   if(req.method==='GET')return json({enabled:enabled(env),releases:(state.marketplace??[]).map(r=>({...r,plan:marketPlan(state,r.release)})),job:publicInstallerJob(state.installerJob),configKey:state.installerConfigKey??null});
   if(req.method!=='POST'||req.headers.get('origin')!==env.NP_PUBLIC_ORIGIN)fail('ORIGIN_REJECTED',403);
   const p=await body(req);
+  if(p.action==='preview')return json({release:releaseDescriptor(p.release)});
   if(p.action==='discover'){if(discoveryBusy)fail('MARKET_DISCOVERY_BUSY',429);discoveryBusy=true;try{return json({release:await discover(p.repository)})}finally{discoveryBusy=false}}
   return json(await store.transact(s=>{const u=admin(s,req,env),rows=s.marketplace??=[],job=s.installerJob;let value={ok:true},target='';
    if(p.action==='publish'){

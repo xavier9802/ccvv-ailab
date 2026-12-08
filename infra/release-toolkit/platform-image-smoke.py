@@ -95,7 +95,7 @@ def main():
             '--user','1000:1000','--read-only','--cap-drop','ALL','--security-opt','no-new-privileges:true',
             '--tmpfs','/tmp:rw,nosuid,noexec,size=32m','--tmpfs','/app/apps/platform-web/.next/cache:rw,nosuid,noexec,size=32m,uid=1000,gid=1000',
             '-e','NP_STORAGE=postgres','-e','DATABASE_URL','-e','NP_ADMIN_NAME=admin','-e','NP_ADMIN_PASSWORD_HASH','-e','NP_SESSION_SECRET',
-            '-e','NP_PUBLIC_ORIGIN='+ORIGIN,'-e','NP_MANAGED_ENABLED=false','-e','NP_UPDATE_ENABLED=false','-e','NP_INSTALLER_ENABLED=false',ref)
+            '-e','NP_PUBLIC_ORIGIN='+ORIGIN,'-e','NP_MANAGED_ENABLED=false','-e','NP_UPDATE_ENABLED=false','-e','NP_INSTALLER_ENABLED='+('true' if tuple(map(int,version.split('-')[0].split('.')))>=(0,5,4) else 'false'),ref)
         return wait_core(core,version)
     def post(port,action,input,cookie=None,origin=ORIGIN):
         return request(port,'/api/platform',{'action':action,'input':input},cookie,origin)
@@ -167,6 +167,22 @@ def main():
             require(request(port,'/api/identity/profile',profile,origin=None)[0]==401,'IDENTITY_REVOKED')
             report['identitySmoke']='PASS'
             print('PASS: real Core/PostgreSQL identity client, grant, one-time code exchange, role isolation and revocation.')
+        if tuple(map(int,candidate['version'].split('-')[0].split('.')))>=(0,5,4):
+            descriptor={'format':1,'repository':'fixture/apps','tag':'v1.0.0','asset':'app.npkg','appId':'com.fixture.market','version':'1.0.0','name':'Marketplace fixture','description':'Synthetic metadata; never download','kind':'native','keyId':'fixture','sha256':'a'*64,'manifestDigest':'b'*64,'size':32,'configuration':[]}
+            def market(data=None,auth=cookie,origin=ORIGIN):return request(port,'/api/marketplace',data,auth,origin)
+            require(market(auth=None)[0]==403,'MARKET_AUTH')
+            require(market({'action':'publish','release':descriptor,'confirmed':True},origin='https://evil.invalid')[0]==403,'MARKET_ORIGIN')
+            status,row,_=market({'action':'publish','release':descriptor,'confirmed':True})
+            require(status==200 and row['release']==descriptor,'MARKET_PUBLISH')
+            require(market({'action':'publish','release':{**descriptor,'sha256':'c'*64},'confirmed':True})[0]==409,'MARKET_IMMUTABLE')
+            status,job,_=market({'action':'begin','id':row['id'],'confirmed':True})
+            require(status==200 and job['status']=='AWAITING_CONFIG' and job['operation']=='install','MARKET_JOB')
+            require(market({'action':'withdraw','id':row['id']})[0]==409,'MARKET_ACTIVE_LOCK')
+            require(market({'action':'cancel','id':job['id']})[0]==200,'MARKET_CANCEL')
+            require(market({'action':'withdraw','id':row['id']})[0]==200,'MARKET_WITHDRAW')
+            require(market({'action':'begin','id':row['id'],'confirmed':True})[0]==404,'MARKET_WITHDRAWN')
+            report['marketplaceSmoke']='PASS'
+            print('PASS: real Core/PostgreSQL marketplace publication, immutable version, serialized installer job and withdrawal.')
         report['checks']['candidateCoreSessionAndCatalog']='PASS'
         docker('run','--rm','--name',worker,'--label','ccvv.ota.fixture='+tag,'--pull','never','--network',network,
             '--memory','128m','--memory-swap','128m','--cpus','0.25','--cap-drop','ALL','--security-opt','no-new-privileges:true',
