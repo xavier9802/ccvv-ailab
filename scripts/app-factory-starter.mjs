@@ -17,7 +17,7 @@ export async function createNativeStarter({destination,...input}){
  const m=nativeManifest(input),base=m.basePath,root=resolve(destination);
  if(await realpath(dirname(root))!==dirname(root))throw Error('FACTORY_DESTINATION_PARENT');
  const runtime=await readFile(sdk,'utf8');
- const packageJson={name:m.slug,version:m.version,private:true,scripts:{dev:'next dev',build:'next build',start:'next start',typecheck:'tsc --noEmit'},dependencies:{next:'16.5.0',react:'19.3.1','react-dom':'19.3.1'},devDependencies:{typescript:'5.9.3','@types/node':'22.15.0','@types/react':'19.0.0','@types/react-dom':'19.0.0'}};
+ const packageJson={name:m.slug,version:m.version,private:true,scripts:{dev:'next dev',build:'next build',start:'next start',typecheck:'tsc --noEmit'},dependencies:{next:'16.5.0',react:'19.3.1','react-dom':'19.3.1'},devDependencies:{typescript:'5.9.3','@types/node':'22.15.30','@types/react':'19.2.2','@types/react-dom':'19.2.2'}};
  // Exact starter dependencies mirror the reviewed platform baseline for Next/React.
  // Type packages also pinned; resolve a real lock and audit before building.
  const worker=`const BASE=${JSON.stringify(base+'/')},CACHE=${JSON.stringify('ailab:'+m.id+':'+m.version+':offline')},PREFIX=${JSON.stringify('ailab:'+m.id+':')};
