@@ -211,7 +211,7 @@ def main():
             require(psql(db,query)==psql(restored,query),'RESTORED_DATA_MISMATCH')
         report['checks']['syntheticCatalogRestoreSeparateDatabaseInstance']='PASS'
         report['backupSha256']=hashlib.sha256(backup).hexdigest();remove(restored);remove(core)
-        port=boot(base,base_version)
+        port=boot(base,base_version,False)
         require(app in logged(port,cookie)['apps'],'DIRECT_ROLLBACK_CATALOG')
         report['checks']['directCoreRollbackSessionAndCatalog']='PASS';remove(core)
         report['status']='PASS'
