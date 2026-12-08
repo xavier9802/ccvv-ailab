@@ -4,12 +4,25 @@ const bytes=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 const b64=b=>{let text='';for(let i=0;i<b.length;i+=8192)text+=String.fromCharCode(...b.subarray(i,i+8192));return btoa(text)};
 const hex=b=>Array.from(b,x=>x.toString(16).padStart(2,'0')).join('');
 export async function packageConfigurationPreview(file,cryptoApi=globalThis.crypto){
- const prefix=new Uint8Array(await file.slice(0,10).arrayBuffer());
- if(prefix.length!==10)throw Error('安装包头无效');
+ const prefix=new Uint8Array(await file.slice(0,30).arrayBuffer());
+ if(prefix.length<10)throw Error('安装包头无效');
+ const view=new DataView(prefix.buffer,prefix.byteOffset,prefix.byteLength);
+ if(view.getUint32(0,true)===0x04034b50){
+  if(prefix.length<30)throw Error('ZIP 本地文件头无效');
+  const flags=view.getUint16(6,true),method=view.getUint16(8,true),compressed=view.getUint32(18,true),size=view.getUint32(22,true),nameLength=view.getUint16(26,true),extraLength=view.getUint16(28,true);
+  if(flags!==0x800||method!==0||nameLength!==13||compressed!==size||size>65536||30+nameLength+extraLength+size>file.size)throw Error('ZIP Manifest 头无效');
+  if(new TextDecoder('utf-8',{fatal:true}).decode(prefix.subarray(30,30+nameLength))!=='manifest.json')throw Error('ZIP 必须以 manifest.json 开始');
+  const raw=new Uint8Array(await file.slice(30+nameLength+extraLength,30+nameLength+extraLength+size).arrayBuffer());
+  const manifest=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw));
+  if(manifest.format!==1||manifest.platform!=='0.7.x'||manifest.kind!=='native')throw Error('ZIP 应用 Manifest 版本不支持');
+  if(manifest.configuration===undefined)return null;
+  const declarations=configurationSchema(manifest.configuration);if(!declarations.length)throw Error('配置声明无效');
+  return {digest:hex(new Uint8Array(await cryptoApi.subtle.digest('SHA-256',raw))),declarations};
+ }
  const magic=new TextDecoder().decode(prefix.subarray(0,6));
  if(magic==='NPKG2\n')return null;
  if(magic!=='NPKG3\n')throw Error('不支持的安装包格式');
- const length=new DataView(prefix.buffer).getUint32(6);
+ const length=view.getUint32(6,false);
  if(length<1||length>4*1024**2||length+10>=file.size)throw Error('安装包头无效');
  const header=JSON.parse(new TextDecoder().decode(await file.slice(10,10+length).arrayBuffer()));
  const raw=bytes(header.index),index=JSON.parse(new TextDecoder().decode(raw));
