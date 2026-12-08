@@ -13,6 +13,7 @@ export async function exportControl(destination){
   await mkdir(join(out,'policy'));
   await writeFile(join(out,'policy/auto-sign.json'),JSON.stringify({format:1,grants:[]},null,2)+'\n',{flag:'wx'});
   await writeFile(join(out,'policy/installer-trust.json'),JSON.stringify({keys:[],runtimes:{}},null,2)+'\n',{flag:'wx'});
+  await writeFile(join(out,'policy/license-reviews.json'),'[]\n',{flag:'wx'});
   await writeFile(join(out,'README.md'),'# AILAB private signing control\nRead infra/app-factory/README.md before enabling. Empty grants reject every request. Never commit private keys.\n',{flag:'wx'});
   return {status:'CONTROL_EXPORTED_NOT_PROVISIONED',output:out};
  }catch(e){await rm(out,{recursive:true,force:true});throw e}
