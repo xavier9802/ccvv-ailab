@@ -43,9 +43,8 @@ func clientIP(r *http.Request)string{
 func(c *accessControl) admit(ip string)bool{
  c.mu.Lock();defer c.mu.Unlock();now:=c.now();c.prune(now)
  elapsed:=now.Sub(c.last).Seconds();if elapsed>0{c.global+=elapsed/2;if c.global>30{c.global=30};c.last=now}
- if c.global<1{return false};c.global--
  a,ok:=c.attempts[ip];if !ok{if len(c.attempts)>=maxClients{return false};a=attempt{0,now.Add(attemptWindow)}}
- if a.count>=maxAttempts{return false}
+ if a.count>=maxAttempts||c.global<1{return false};c.global--
  a.count++;c.attempts[ip]=a;return true
 }
 func(c *accessControl) issue(ip string)(string,bool){

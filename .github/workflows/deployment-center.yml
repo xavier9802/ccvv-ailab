@@ -28,6 +28,7 @@ jobs:
           python3 -m unittest discover -s tests/updater -p 'test_agent.py'
           python3 -m py_compile infra/deployment-center/install.py infra/deployment-center/enable-subdomain.py infra/deployment-center/build-descriptor.py infra/release-toolkit/platform-image-smoke.py
           node --check infra/deployment-center/web/app.js
+          node --check infra/deployment-center/web/login.js
       - name: Assemble standalone installation archive
         run: |
           mkdir -p install-output
@@ -37,10 +38,16 @@ jobs:
           cp "$(go env GOROOT)/LICENSE" install-output/GO-LICENSE.txt
           cp "$(go env GOROOT)/PATENTS" install-output/GO-PATENTS.txt
           (cd install-output && sha256sum ailab-deployment-center agent.py ailab-deployment-center.service install.py README.md PROJECT-LICENSE.txt GO-LICENSE.txt GO-PATENTS.txt enable-subdomain.py > SHA256SUMS && sha256sum -c SHA256SUMS)
+      - name: Build exact previous Deployment Center for upgrade test
+        run: |
+          git fetch --no-tags --depth=1 origin c92984695f0da681906310b560859ff32c7db04c
+          mkdir -p /tmp/ailab-legacy-ui
+          git archive c92984695f0da681906310b560859ff32c7db04c infra/deployment-center | tar -x -C /tmp/ailab-legacy-ui
+          (cd /tmp/ailab-legacy-ui/infra/deployment-center && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags='-s -w' -o /tmp/ailab-legacy-ui/ailab-deployment-center .)
       - name: Install and probe actual standalone service on disposable runner
         run: |
           sudo -n env GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" GITHUB_REPOSITORY="$GITHUB_REPOSITORY" \
-            python3 infra/deployment-center/test-install-fixture.py install-output
+            python3 infra/deployment-center/test-install-fixture.py install-output /tmp/ailab-legacy-ui/ailab-deployment-center
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: deployment-center-v1-linux-amd64
