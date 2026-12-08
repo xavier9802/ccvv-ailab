@@ -26,7 +26,7 @@ async function fixture(t){
   if(p==='/repos/'+controlRepo)return Response.json({id:22,full_name:controlRepo,private:true,default_branch:'main'});
   if(p.endsWith('/commits/main'))return Response.json({sha:controlCommit});
   if(p.endsWith('/dispatches')){requests++;requestId=JSON.parse(opts.body).inputs.request_id;return new Response(null,{status:204})}
-  if(p.endsWith('/runs'))return Response.json({workflow_runs:requestId?[{id:runId,display_title:'app-sign '+requestId,head_sha:controlCommit,head_branch:'main',event:'workflow_dispatch',repository:{id:22},status:'completed',conclusion:'success'}]:[]});
+  if(p.endsWith('/runs')||p.endsWith('/runs/'+runId)){const row={id:runId,display_title:'app-sign '+requestId,head_sha:controlCommit,head_branch:'main',event:'workflow_dispatch',repository:{id:22},status:'completed',conclusion:'success'};return Response.json(p.endsWith('/runs')?{workflow_runs:requestId?[row]:[]}:row)}
   if(p.endsWith('/artifacts'))return Response.json({artifacts:[{id:5678,name:'ailab-signed-app',expired:false,size_in_bytes:123,digest:'sha256:'+'b'.repeat(64)}]});
   if(p.endsWith('/zip'))return new Response(null,{status:302,headers:{Location:'https://fixture.blob.core.windows.net/artifact?sig=fixture'}});
   throw Error('unexpected provider path '+p);
@@ -59,6 +59,7 @@ test('release is app scoped and deduplicated; exact run and private artifact ret
  const r={appId,repository:'fixture/source',commit:'c'.repeat(40),version:'1.0.0',requestId:'00000000-0000-4000-8000-000000000001'};
  assert.equal((await f.call('release',{...r,repository:'fixture/other'},{token})).status,403);
  assert.equal((await f.call('release',r,{token})).status,202);assert.equal((await f.call('release',r,{token})).status,200);assert.equal(f.requests(),1);
+ const jobs=await f.call('jobs',{},{token});assert.equal(jobs.status,200);assert.equal((await jobs.json()).jobs[0].requestId,r.requestId);
  assert.equal((await f.call('release',{...r,version:'1.0.1'},{token})).status,409);
  const st=await f.call('status',{requestId:r.requestId},{token});assert.equal(st.status,200,await st.clone().text());assert.equal((await st.json()).conclusion,'success');
  const d=await f.call('download',{requestId:r.requestId},{token});assert.equal(d.status,200,await d.clone().text());const v=await d.json();assert.equal(v.runId,1234);assert.equal(v.artifactSha256,'b'.repeat(64));assert.ok(!JSON.stringify(v).includes('github_pat'));
