@@ -6,7 +6,7 @@ REF='registry.example.com/ailab/core@sha256:'+'a'*64
 OLD='registry.example.com/ailab/core@sha256:'+'b'*64
 class FakeHost:
  def __init__(self,fail=False): self.ref=OLD;self.fail=fail;self.calls=[]
- def preflight(self,m): self.calls.append('preflight');return ['core','installer']
+ def preflight(self,m,**kwargs): self.calls.append('preflight');return ['core','installer']
  def pull(self,ref,offline):self.calls.append('pull')
  def idle(self):return {'apps':[]}
  def maintenance(self,enabled):self.calls.append('maintenance:'+str(enabled))
@@ -149,4 +149,19 @@ class Test(unittest.TestCase):
    while e.status()['job']['status']=='RUNNING' and time.monotonic()<end:time.sleep(.01)
    s=e.status();self.assertEqual((s['version'],s['deploymentMode'],s['highest']),('0.5.0','ota',6))
    self.assertRaisesRegex(Reject,'DIRECT_REPLAY',e.check_direct,pack(d))
+ def test_adoption_requires_exact_running_signed_images(self):
+  from unittest.mock import patch
+  h=FakeHost();e=self.engine(h);worker=REF.replace('/core@','/worker@')
+  e.cfg=copy.deepcopy(e.cfg);e.cfg['repositories']['worker']=[worker.split('@')[0]]
+  e.state.update(version='5.0.0-rc.2',deploymentMode='direct',directCommit='e'*40)
+  h.ref=REF;h.envdata=lambda:('',{'NP_CORE_IMAGE':REF,'NP_WORKER_IMAGE':worker})
+  m=self.manifest();m['components']['worker']=worker
+  with patch('agent.fetch_release',return_value=self.signed(dict(m,version='5.0.0-rc.3'))):
+   self.assertRaisesRegex(Reject,'DIRECT_OTA_IDENTITY_MISMATCH',e.check_adoption)
+  with patch('agent.fetch_release',return_value=self.signed(m)):
+   plan=e.check_adoption();self.assertEqual(plan['mode'],'adopt')
+   self.assertEqual(e.status()['sequence'],1)
+   e.queue(plan['digest'],'admin')
+   self.assertEqual((e.status()['deploymentMode'],e.status()['sequence'],e.status()['highest']),('ota',2,2))
+   self.assertNotIn('switch',h.calls)
 if __name__=='__main__':unittest.main()

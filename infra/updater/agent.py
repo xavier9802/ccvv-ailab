@@ -146,27 +146,34 @@ class Host:
     def pull(self,ref,offline):
         if not offline: self.run(['docker','pull','--platform','linux/amd64',ref],timeout=900)
         return self.image(ref)
-    def preflight(self,m):
+    def preflight(self,m,*,allow_stopped_core=False):
         require(shutil.disk_usage(self.root).free>=5*1024**3,'DISK_LOW')
         require(shutil.disk_usage('/var/lib/ailab-updater').free>=5*1024**3,'BACKUP_DISK_LOW')
         docker_root=self.run(['docker','info','--format','{{.DockerRootDir}}']).decode().strip()
         require(shutil.disk_usage(docker_root).free>=5*1024**3,'DOCKER_DISK_LOW')
-        self.compose('config','--quiet'); require(self.running('core') and self.running('db'),'CORE_OR_DB_DOWN')
-        cid=self.compose('ps','-q','core').decode().strip(); info=parse(self.run(['docker','inspect',cid]))[0]; labels=info['Config']['Labels']; actual=labels.get('com.docker.compose.project.config_files','').split(',')
+        self.compose('config','--quiet'); require((self.running('core') or allow_stopped_core) and self.running('db'),'CORE_OR_DB_DOWN')
+        # Recovery may inspect the exact stopped Core; never create a missing or unidentified service.
+        ids=self.compose('ps','--all','-q','core').decode().splitlines()
+        require(len(ids)==1 and re.fullmatch(r'[a-f0-9]{12,64}',ids[0]),'CORE_CONTAINER_IDENTITY')
+        cid=ids[0]; info=parse(self.run(['docker','inspect',cid]))[0]; labels=info['Config']['Labels']; actual=labels.get('com.docker.compose.project.config_files','').split(',')
         require([str(Path(p).resolve()) for p in actual]==[str(f) for f in self.files],'COMPOSE_OVERLAY_MISMATCH')
         mounts=info.get('Mounts',[]); require(any(v.get('Destination')=='/updater-ipc' and v.get('Source')==str(self.root/'runtime/updater-ipc') and v.get('RW') is False for v in mounts),'CORE_IPC_MOUNT_INVALID')
         require(not any(v.get('Destination')=='/var/run/docker.sock' or v.get('Source')=='/var/run/docker.sock' for v in mounts),'CORE_DOCKER_SOCKET_FORBIDDEN')
         require('NP_UPDATE_ENABLED=true' in info['Config'].get('Env',[]),'CORE_UPDATE_DISABLED')
         c=self.idle(); _,v=self.envdata(); require(info['Image']==self.image(v.get('NP_CORE_IMAGE','')),'BASELINE_IMAGE_MISMATCH')
-        require(not (self.running('worker') and self.running('installer')),'WORKER_CONFLICT')
+        active=[s for s in ('worker','installer') if self.running(s)]
+        require(len(active)<=1,'WORKER_CONFLICT')
         for k in ['NP_CORE_IMAGE','NP_WORKER_IMAGE']:
-            if k=='NP_CORE_IMAGE' or k in v:
-                require(IMAGE.fullmatch(v.get(k,'')),'BASELINE_DIGEST_REQUIRED')
-                if k=='NP_CORE_IMAGE' or self.running('worker') or self.running('installer'): self.image(v[k])
+            if k=='NP_CORE_IMAGE' or k in v:require(IMAGE.fullmatch(v.get(k,'')),'BASELINE_DIGEST_REQUIRED')
+        for service in active:
+            ids=self.compose('ps','-q',service).decode().splitlines()
+            require(len(ids)==1 and re.fullmatch(r'[a-f0-9]{12,64}',ids[0]),'WORKER_CONTAINER_IDENTITY')
+            current=parse(self.run(['docker','inspect',ids[0]]))[0]
+            require(current['Image']==self.image(v.get('NP_WORKER_IMAGE','')),'BASELINE_WORKER_MISMATCH')
         if 'runtime' in m['components']:
             require(self.policy.is_file(),'RUNTIME_POLICY_MISSING')
             self.runtime_plan(m['components']['runtime'],c)
-        return [s for s in ['core','worker','installer'] if self.running(s)]
+        return ['core']+active
     def backup(self,d,services):
         d.mkdir(mode=0o700)
         for p,n in [(self.env,'.env'),(self.files[0],'compose.yaml')]+([(self.files[1],'compose.database.yaml')] if len(self.files)>1 else [])+([(self.policy,'installer-trust.json')] if self.policy.is_file() else []):
@@ -396,7 +403,7 @@ class Engine:
                 prev=self.state.get('previous'); require(prev is not None and not self.state.get('rolledBack'),'NO_ROLLBACK')
                 # No manual runtime-policy rollback: new apps may have been installed since update.
                 require(not prev.get('runtimeChanged'),'RUNTIME_ROLLBACK_REQUIRES_OPERATOR')
-                self.host.preflight({'components':{}}); guard_legacy_rollback(self.host.idle(),prev['version']); require((self.home/'backups'/prev['backup']/'metadata.json').is_file(),'BACKUP_REQUIRED'); m=None; offline=True
+                self.host.preflight({'components':{}},allow_stopped_core=True); guard_legacy_rollback(self.host.idle(),prev['version']); require((self.home/'backups'/prev['backup']/'metadata.json').is_file(),'BACKUP_REQUIRED'); m=None; offline=True
             elif isinstance(hash_,str) and self.direct and hash_==self.direct[1]:
                 m,h,direct=direct_plan(self.direct[0],self.home,self.cfg,self.state,self.host)
                 require(h==hash_,'PLAN_CHANGED');self.host.preflight(m);offline=False
@@ -417,7 +424,7 @@ class Engine:
     def execute(self,j,m,offline,rollback,direct=None):
         h=self.host; backup=self.home/'backups'/j['id']; stopped=[]; mutation=False; complete=False; services=[]; gated=False
         try:
-            self.step('PREFLIGHT'); self.baseline(); services=h.preflight(m or {'components':{}})
+            self.step('PREFLIGHT'); self.baseline(); services=h.preflight(m or {'components':{}},allow_stopped_core=rollback)
             if m:
                 self.step('PULL');
                 for ref in m['components'].values(): h.pull(ref,offline)
