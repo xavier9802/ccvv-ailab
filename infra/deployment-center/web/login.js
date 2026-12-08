@@ -1,0 +1,3 @@
+'use strict';
+const form=document.getElementById('login'),button=document.getElementById('submit'),error=document.getElementById('error');
+form.addEventListener('submit',async e=>{e.preventDefault();if(button.disabled)return;button.disabled=true;error.textContent='';const pw=document.getElementById('password');try{const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json','X-AILAB-Deploy':'1'},body:JSON.stringify({username:document.getElementById('username').value,password:pw.value})});if(r.ok){pw.value='';location.replace('/');return}error.textContent=r.status===429?'尝试次数过多，请稍后重试。':r.status===401?'账号或密码错误。':'暂时无法登录，请稍后重试。'}catch{error.textContent='连接失败，请检查网络。'}finally{pw.value='';button.disabled=false}});

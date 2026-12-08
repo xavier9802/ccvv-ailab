@@ -28,7 +28,7 @@ import (
  "crypto/rand"
 )
 
-//go:embed web/index.html web/app.js web/style.css
+//go:embed web/index.html web/app.js web/style.css web/login.html web/login.js
 var assets embed.FS
 
 const bind = "127.0.0.1:8787"
@@ -159,7 +159,7 @@ func validEnvelope(raw []byte)bool{
  var extra any;return d.Decode(&extra)==io.EOF
 }
 type fetcher interface{fetch(context.Context,string)(directPackage,error)}
-type app struct { secret [32]byte; agent ipc; repository fetcher; publicOrigin string; allowedHost string; proxyPeer string }
+type app struct { secret [32]byte; agent ipc; repository fetcher; publicOrigin string; allowedHost string; proxyPeer string; access *accessControl }
 func (a *app) ServeHTTP(w http.ResponseWriter,r *http.Request){
  w.Header().Set("Cache-Control","no-store")
  w.Header().Set("X-Content-Type-Options","nosniff")
@@ -174,16 +174,24 @@ func (a *app) ServeHTTP(w http.ResponseWriter,r *http.Request){
   if err!=nil||peer!=a.proxyPeer||r.Header.Get("X-Forwarded-Proto")!="https"{reply(w,403,"PROXY_FORBIDDEN");return}
  }
  if r.Host!=a.allowedHost{reply(w,403,"HOST_FORBIDDEN");return}
- // Do not serve management endpoints under the shared origin. Only the isolated
- // HTTPS origin (or the trusted SSH loopback origin) can reach this handler.
- user,pw,ok:=r.BasicAuth();actual:=sha256.Sum256([]byte(pw))
- if !ok||user!="admin"||subtle.ConstantTimeCompare(actual[:],a.secret[:])!=1{w.Header().Set("WWW-Authenticate",`Basic realm="AILAB Deployment Center", charset="UTF-8"`);reply(w,401,"AUTH_REQUIRED");return}
+ // The public gateway accepts only a host-bound secure session. Basic auth
+ // remains available on the isolated local recovery endpoint.
+ if a.proxyPeer!=""{
+  w.Header().Set("Strict-Transport-Security","max-age=31536000")
+  if a.access==nil{reply(w,503,"ACCESS_NOT_READY");return}
+  select{case a.access.slots<-struct{}{}:defer func(){<-a.access.slots}();default:reply(w,429,"BUSY");return}
+  if !a.publicAccess(w,r){return}
+ }else{
+  user,pw,ok:=r.BasicAuth();actual:=sha256.Sum256([]byte(pw))
+  if !ok||user!="admin"||subtle.ConstantTimeCompare(actual[:],a.secret[:])!=1{w.Header().Set("WWW-Authenticate",`Basic realm="AILAB Deployment Center", charset="UTF-8"`);reply(w,401,"AUTH_REQUIRED");return}
+ }
  if r.Method=="GET" {
   switch r.URL.Path {
   case "/":a.asset(w,"web/index.html","text/html; charset=utf-8")
   case "/app.js":a.asset(w,"web/app.js","application/javascript")
   case "/style.css":a.asset(w,"web/style.css","text/css")
   case "/api/status":a.forward(w,r,map[string]any{"op":"status"})
+  case "/api/access":reply(w,200,"PASSWORD_SESSION_V1")
   default:http.NotFound(w,r)
   };return
  }
@@ -233,14 +241,14 @@ func main(){
   if e!=nil||pe!=nil||ip==nil||n<1024||n>65535{log.Fatal("explicit HTTPS listen IP and unprivileged port required")}
   publicOrigin=configured;allowedHost=u.Host;cert=filepath.Join(credentials,"tls-cert");key=filepath.Join(credentials,"tls-key")
  }
- a:=&app{sha256.Sum256([]byte(value)),newAgent(socket,token),newRepositoryClient(repoToken),publicOrigin,allowedHost,""}
+ a:=&app{sha256.Sum256([]byte(value)),newAgent(socket,token),newRepositoryClient(repoToken),publicOrigin,allowedHost,"",nil}
  if proxy:=os.Getenv("AILAB_DEPLOY_PROXY_ORIGIN");proxy!=""{
   if cert!=""{log.Fatal("proxy and standalone TLS modes cannot be combined")}
   u,e:=url.Parse(proxy);if e!=nil||u.Scheme!="https"||u.Hostname()==""||u.Port()!=""||u.User!=nil||u.Path!=""||u.RawQuery!=""||u.Fragment!=""{log.Fatal("invalid isolated management origin")}
   address:=os.Getenv("AILAB_DEPLOY_PROXY_LISTEN");host,port,e:=net.SplitHostPort(address);ip:=net.ParseIP(host)
   peer:=net.ParseIP(os.Getenv("AILAB_DEPLOY_PROXY_PEER"))
   if e!=nil||ip==nil||peer==nil||ip.To4()==nil||peer.To4()==nil||ip.IsUnspecified()||ip.IsLoopback()||!ip.IsPrivate()||!peer.IsPrivate()||ip.Equal(peer)||port!="8788"{log.Fatal("invalid private gateway listener or peer")}
-  p:=&app{a.secret,a.agent,a.repository,proxy,u.Host,peer.String()}
+  p:=&app{a.secret,a.agent,a.repository,proxy,u.Host,peer.String(),newAccessControl()}
   proxied:=&http.Server{Addr:address,Handler:p,ReadHeaderTimeout:5*time.Second,ReadTimeout:15*time.Second,WriteTimeout:125*time.Second,IdleTimeout:30*time.Second,MaxHeaderBytes:8192}
   // Docker's bridge can become available after systemd starts. Keep emergency
   // loopback alive while the private listener is unavailable.
