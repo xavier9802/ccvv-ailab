@@ -18,8 +18,8 @@ export function dispatchService(store,{controllerPrivateKey,clock=Date.now}){
  }
  // Caller must first review actual signed package. This is an internal interface,
  // not a public API and not itself proof of administrator identity.
- async function queueReviewed(spec,administrator){admin(administrator);return transact(administrator,'dispatch-queue',(s,now)=>{
-  if(localPending(s.installerJob)||s.apps.some(a=>a.id===spec.appId)||s.jobs?.some(j=>!['SUCCEEDED','FAILED','CANCELLED'].includes(j.status)))fail('DISPATCH_LOCAL_CONFLICT');return enqueueDispatch(s.dispatch,s.fleetNodes??[],spec,now)
+ async function queueReviewed(spec,administrator,guard){admin(administrator);return transact(administrator,'dispatch-queue',(s,now)=>{
+  if(s.fleetGatewayOperation)fail('DISPATCH_GATEWAY_BUSY');if(localPending(s.installerJob)||s.apps.some(a=>a.id===spec.appId)||s.jobs?.some(j=>!['SUCCEEDED','FAILED','CANCELLED'].includes(j.status)))fail('DISPATCH_LOCAL_CONFLICT');const next=enqueueDispatch(s.dispatch,s.fleetNodes??[],spec,now);if(guard)guard(s,next.job);return next
  })}
  async function nodeRequest(e){
   const result=await store.transact(s=>{const now=clock(),node=(s.fleetNodes??[]).find(n=>n.id===e?.request?.nodeId),p=verifyNodeRequest(node,e,now);s.dispatch=expireDispatch(s.dispatch??initialDispatch(),now);node.dispatchCounter=p.counter;
