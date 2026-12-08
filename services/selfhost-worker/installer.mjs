@@ -15,7 +15,7 @@ import {command,containerName} from './docker.mjs';
 import {assertNative} from './installer-engine.mjs';
 import {provisionConfiguration} from './app-config-manager.mjs';
 import {rotateRuntimeConfiguration} from './app-config-rotation.mjs';
-import {inspectPackage} from '../../packages/contracts/npkg2.mjs';
+import {inspectAppPackage} from './installer-engine.mjs';
 import {specFrom} from './installer-engine.mjs';
 import {ensureConfigIngressKey,configPublicInfo,decryptApplicationConfiguration} from './config-ingress.mjs';
 import {archivePath,archivePackage,removeArchive,compatibleReplacement,sameRelease,switchRelease} from './release-engine.mjs';
@@ -42,7 +42,7 @@ async function tick(){
    if(j.marketRelease&&await shaFile(path)!==j.marketRelease.sha256)throw Error('MARKET_PACKAGE_DIGEST_MISMATCH');
    const p=await inspectAndExtract(path,await policy(),j.id);temp=p.temp;spec=p.s;
    {const current=await store.read();if(localInstallerBlocked(current)||localConflict(current,spec.appId)||fleetPathReserved(current,spec.basePath))throw Error('FLEET_INSTALLER_CONFLICT');}
-   if(j.marketRelease){checkReleaseBinding(j.marketRelease,p.info);verifyMarketJob(await store.read(),j);}
+   if(j.marketRelease){if(p.info.unsigned)throw Error('MARKET_UNSIGNED_ZIP_FORBIDDEN');checkReleaseBinding(j.marketRelease,p.info);verifyMarketJob(await store.read(),j);}
    if(j.configEnvelope){if(!configIngress||j.operation==='attach'||!spec.configuration)throw Error('APP_CONFIG_INGRESS_DISABLED');const values=decryptApplicationConfiguration(j.configEnvelope,j.id,spec,configIngress);await provisionConfiguration(spec,values);delete j.configEnvelope;}
    if(j.operation==='install'){
     await update(j.id,(state,r)=>{const m=p.info.index.manifest;if(localInstallerBlocked(state)||localConflict(state,m.id)||fleetPathReserved(state,spec.basePath))throw Error('FLEET_INSTALLER_CONFLICT');if(state.apps.length>=100||state.apps.filter(a=>a.installer?.kind==='static').length>=20&&m.kind==='static'||state.apps.some(a=>a.id===m.id||a.route?.basePath===spec.basePath||a.managed?.basePath===spec.basePath))throw Error('APP_OR_ROUTE_CONFLICT');state.apps.push({id:m.id,name:m.name,description:m.description,category:'其他',url:origin+spec.basePath+'/',version:m.version,visible:false,archived:false,managementMode:'managed',releases:[],config:{},createdAt:new Date().toISOString(),installer:spec,managed:{...spec,status:'INSTALLING'}});r.appId=m.id;return {value:true,audit:audit('installer-reserve',m.id)};});reserved=true;
@@ -64,7 +64,7 @@ async function tick(){
   }
   if(j.operation==='rotate-config'){
    if(!app||!configIngress||!j.configEnvelope||!spec.configuration||!app.releaseArchive||!['RUNNING','STOPPED'].includes(app.managed.status))throw Error('APP_CONFIG_ROTATION_STATE_CONFLICT');
-   const trust=await policy(),verified=specFrom(await inspectPackage(archivePath(app.releaseArchive),trust),trust);if(!sameRelease(verified,spec)||!runtimeSpecApproved(trust,spec))throw Error('ARCHIVE_SPEC_MISMATCH');
+   const trust=await policy(),verified=specFrom(await inspectAppPackage(archivePath(app.releaseArchive),trust),trust);if(!sameRelease(verified,spec)||!runtimeSpecApproved(trust,spec))throw Error('ARCHIVE_SPEC_MISMATCH');
    const values=decryptApplicationConfiguration(j.configEnvelope,j.id,spec,configIngress);delete j.configEnvelope;
    const result=await rotateRuntimeConfiguration(spec,values,app.managed.status,{ctx});
    await update(j.id,(s,r)=>{const a=s.apps.find(a=>a.id===app.id);if(!a||!sameRelease(a.installer,spec))throw Error('APP_STATE_CHANGED');a.managed.status=result.status;r.status=result.restored?'FAILED':'SUCCEEDED';r.step=result.restored?'RESTORED':'DONE';if(result.restored)r.error=result.error;r.finishedAt=new Date().toISOString();return {value:true,audit:audit('installer-rotate-config',a.id)};});return true;

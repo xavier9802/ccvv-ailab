@@ -25,3 +25,11 @@ Self-Hosted First / Lite. Read README.md, DEVELOPMENT.md, infra/selfhost/README.
 - MUST Performance First：开发前定量预算，迁移先测旧系统同条件基线；生产构建、核心业务、弱网和资源压测，性能回退先修复再验收。
 - MUST PWA by Default：新建及迁移用户界面默认独立可安装 PWA，按 app 子路径配置 Web Manifest 和 SW，安全离线、更新、缓存隔离、多设备验证；豁免须审批。
 - 详细门禁见 docs/QUALITY_STANDARD.md。正式发布须执行 应用工程内的 `pnpm quality:check` 并人工审核真实证据；候选测试包可先构建用于验收。不得将报告结构检查视为实际性能/PWA 测试通过。
+
+
+## CCVV AILAB V0.7.0 App Builder
+- Default application delivery is App ZIP 1.0 for admin-reviewed, stateless Next.js standalone apps. Read `docs/APP-ZIP-1.0.md` and `apps/platform-web/public/developer/app-zip-guide.md`.
+- ZIP is unsigned and is admitted only by authenticated administrator upload plus explicit trust acknowledgement. Do not describe it as publisher-signed or use it for marketplace distribution.
+- Database, persistent storage, migrations and publisher-delegated capabilities remain on signed NPKG3. Keep the approved runtime digest, PWA path isolation, resource caps and existing container hardening.
+- Build outside production on disposable Linux AMD64 / Node.js 22; never place production secrets or signing keys in a build job. Run the actual tests, inspect the final ZIP and report exact SHA-256 and acceptance gaps.
+- Preserve OTA platform signing and its trust chain. Ordinary ZIP app import does not change platform self-update verification.

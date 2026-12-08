@@ -36,3 +36,12 @@
 ## 边界
 
 支持满足上述约束的 Next.js standalone 项目。不是任意源码一键无适配部署；不自动重写 Next 配置，不支持 Yarn/Bun、远程构建服务、任意 ORM 迁移或生产机编译。npm 与 pnpm 的具体验证范围以 CI 记录为准。
+
+
+## ZIP-first shortcut (AILAB V0.7.0)
+For a stateless administrator-managed app, prepare the stage as above, then run:
+
+    node scripts/app-zip.mjs pack /tmp/ailab-prepared/stage /tmp/ailab-prepared/manifest.json /tmp/myapp.zip
+    node scripts/app-zip.mjs inspect /tmp/myapp.zip
+
+Upload the reviewed ZIP in AILAB Admin → 应用安装与发行中心. This is an unsigned admin-admitted package, not a publisher signature. Database, storage and migration profiles must continue using signed NPKG3.

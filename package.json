@@ -1,6 +1,6 @@
 {
   "name": "next-platform",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "packageManager": "pnpm@10.11.0",
   "engines": {
@@ -33,7 +33,9 @@
     "test:release-system": "node --test tests/release-system/*.test.mjs",
     "native:builder": "node scripts/native-builder.mjs",
     "app:release": "node scripts/app-release.mjs",
-    "fleet:agent": "node scripts/node-agent.mjs"
+    "fleet:agent": "node scripts/node-agent.mjs",
+    "app:zip": "node scripts/app-zip.mjs",
+    "test:app-zip": "node --test tests/installer/app-zip.test.mjs"
   },
   "license": "UNLICENSED"
 }
