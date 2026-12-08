@@ -134,7 +134,7 @@ class Test(unittest.TestCase):
   h=FakeHost();h.ref=oldc
   h.envdata=lambda:('',{'NP_CORE_IMAGE':h.ref,'NP_WORKER_IMAGE':oldw if h.ref==oldc else neww})
   h.restore=lambda backup,restore_runtime=False:(setattr(h,'ref',oldc) or {'core':oldc,'worker':oldw})
-  e=self.engine(h);e.cfg['repositories']={'core':[core.split('@')[0]],'worker':[worker.split('@')[0]]};e.state.update(version='0.5.0',sequence=6,highest=6)
+  e=self.engine(h);e.cfg=copy.deepcopy(e.cfg);e.cfg['repositories']={'core':[core.split('@')[0]],'worker':[worker.split('@')[0]]};e.state.update(version='0.5.0',sequence=6,highest=6)
   with patch('agent.verify_direct_attestation'):
    invalid=copy.deepcopy(d);invalid['checks']['security']='BLOCKED'
    self.assertRaisesRegex(Reject,'DIRECT_GATES_BLOCKED',e.check_direct,pack(invalid))
