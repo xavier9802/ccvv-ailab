@@ -116,7 +116,17 @@ networks:
         r=run(*args,'--update-access','--apply',timeout=240,check=False);need(r.returncode==0,'ACCESS_UPGRADE_'+r.stderr.decode().strip()[:180])
         session=login();need(m.probe(host,'/api/status',headers=session)[0]==200,'UPGRADED_PUBLIC_LOGIN')
         need(run(*compose,'ps','-q','gateway').stdout==prior,'GATEWAY_RECREATED')
-        print('PASS: old gateway and binary upgraded; original password, agent, trust and updater PID preserved; public login without CIDR.')
+        # Real gateway must discard spoofed client IP headers. Requests with
+        # distinct fake IPs from the same client still share a login limit.
+        for i in range(5):
+            bad=json.dumps({'username':'admin','password':'invalid'}).encode()
+            code,_,_=m.probe(host,'/api/login',{'Origin':'https://'+host,'X-AILAB-Deploy':'1','Content-Type':'application/json','Content-Length':str(len(bad)),'X-Forwarded-For':'203.0.113.'+str(i+1)},bad,'POST')
+            need(code==401,'GATEWAY_WRONG_PASSWORD')
+        good=json.dumps({'username':'admin','password':token}).encode()
+        code,_,_=m.probe(host,'/api/login',{'Origin':'https://'+host,'X-AILAB-Deploy':'1','Content-Type':'application/json','Content-Length':str(len(good)),'X-Forwarded-For':'203.0.113.200'},good,'POST')
+        need(code==429,'GATEWAY_SPOOFED_IP_RATE_LIMIT')
+        need(m.probe(host,'/api/status',headers=session)[0]==200,'ACTIVE_SESSION_UNAFFECTED_BY_LOGIN_LIMIT')
+        print('PASS: old gateway and binary upgraded; original password, agent, trust and updater PID preserved; public login without CIDR and forwarded-IP spoof rejection.')
         print('PASS: distinct HTTPS management hostname, actual Traefik hot reload without recreation, isolated authenticated API, peer pinning, optional administrator allowlist and Core stopped independence (local fixture TLS; not public ACME).')
     finally:
         run(*compose,'down','--remove-orphans',check=False,timeout=120)

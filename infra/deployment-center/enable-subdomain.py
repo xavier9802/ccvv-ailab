@@ -46,14 +46,16 @@ def legacy_route(host,platform,bridge,cidrs,resolver='le'):
         'ailab-deploy-admin':{'ipAllowList':{'sourceRange':cidrs}},
         'ailab-deploy-no-cookie':{'headers':{'customRequestHeaders':{'Cookie':''},'customResponseHeaders':{'Set-Cookie':''}}}
     },'services':{'ailab-deploy-ui':{'loadBalancer':{'passHostHeader':True,'servers':[{'url':'http://'+bridge+':8788'}]}}}}}
-def make_route(host,platform,bridge,cidrs,resolver='le'):
+def access_policy(cidrs):return 'password-session-v1;ip-restricted' if cidrs else 'password-session-v1;public'
+def make_route(host,platform,bridge,cidrs,resolver='le')
     route=legacy_route(host,platform,bridge,cidrs,resolver)
     http=route['http']
     # New host-only session cookie must traverse the gateway. The backend ignores
     # other cookies; browsers forbid Domain on __Host- prefixed cookies.
     del http['middlewares']['ailab-deploy-no-cookie']
     ui=http['routers']['ailab-deploy-ui']
-    ui['middlewares']=['ailab-deploy-admin'] if cidrs else []
+    http['middlewares']['ailab-deploy-access-policy']={'headers':{'customResponseHeaders':{'X-AILAB-Access-Policy':access_policy(cidrs)}}}
+    ui['middlewares']=['ailab-deploy-access-policy']+(['ailab-deploy-admin'] if cidrs else [])
     if not cidrs:del http['middlewares']['ailab-deploy-admin']
     return route
 def local_access(old):
@@ -68,7 +70,13 @@ def local_access(old):
             else:need(data.get('version')==old['version'],'EMERGENCY_STATUS')
     return token
 def verify_public_access(host,old,token,cidrs):
-    status,_,raw=wait_probe(host,'/',{200,403},attempts=90)
+    for _ in range(90):
+        try:
+            status,headers,raw=probe(host,'/')
+            if status in (200,403) and headers.get('X-Ailab-Access-Policy',headers.get('X-AILAB-Access-Policy'))==access_policy(cidrs):break
+        except (OSError,ValueError,http.client.HTTPException):pass
+        time.sleep(2)
+    else:raise RuntimeError('GATEWAY_ACCESS_POLICY_NOT_ACTIVE')
     if status==403:
         need(bool(cidrs),'PUBLIC_ACCESS_UNEXPECTEDLY_BLOCKED');return 'ADMIN_NETWORK_REQUIRED'
     need(b'id="login"' in raw,'PASSWORD_LOGIN_PAGE_REQUIRED')
