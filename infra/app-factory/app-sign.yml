@@ -82,7 +82,7 @@ jobs:
           npm test
           npm audit --omit=dev --audit-level=high
           npm sbom --omit=dev --sbom-format=spdx > "$RUNNER_TEMP/sbom.json"
-          node ../control/scripts/app-factory-license.mjs "$RUNNER_TEMP/sbom.json"
+          node ../control/scripts/app-factory-license.mjs "$RUNNER_TEMP/sbom.json" "$APP_ID" ../control/policy/license-reviews.json
           cd ../control
           node scripts/app-factory.mjs build "$GITHUB_WORKSPACE/source" . "$GITHUB_WORKSPACE/source/manifest.json" "$RUNNER_TEMP/sbom.json" "$RUNNER_TEMP/prepared"
           tar -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/prepared.tar.gz" prepared
@@ -123,7 +123,7 @@ jobs:
           node scripts/app-factory-request.mjs version "$RUNNER_TEMP/grant.json" "$RUNNER_TEMP/tags.txt" "$APP_VERSION"
           GH_TOKEN="$SOURCE_TOKEN" gh api -H 'Accept: application/vnd.github.raw+json' "repos/$SOURCE_REPO/contents/manifest.json?ref=$SOURCE_COMMIT" > "$RUNNER_TEMP/committed-manifest.json"
           python3 infra/app-factory/unpack-prepared.py "$RUNNER_TEMP/incoming/prepared.tar.gz" "$RUNNER_TEMP/verified"
-          node scripts/app-factory-license.mjs "$RUNNER_TEMP/verified/stage/sbom.spdx.json"
+          node scripts/app-factory-license.mjs "$RUNNER_TEMP/verified/stage/sbom.spdx.json" "$APP_ID" policy/license-reviews.json
       - name: Seal and verify exact package (never execute application code)
         env:
           PUBLISHER_KEY: ${{ secrets.APP_FACTORY_PUBLISHER_KEY }}
