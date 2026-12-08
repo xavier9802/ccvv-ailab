@@ -41,3 +41,7 @@ Optionally specify --admin-cidr for approved networks (repeatable); no CIDR is r
 ## Boundaries
 
 Registry-backed deployment ZIP, not fully offline OCI archive. Direct deploy supports stable upgrades with known baseline, not arbitrary Git checkout or production compilation. Smoke tests actual images and isolated state; not actual production 2GB host/TLS certification. Production host acceptance still necessary. Existing V0.5.0 OTA Feed unchanged. No additional GitHub paid service; public runners and storage quotas apply. Do not distribute proprietary code or images beyond owner's authorization.
+
+## Live deployment progress
+
+The independent UI reads authenticated `/api/status` every 2 seconds while a job is running (5 seconds when idle), with one request in flight, a bounded timeout and automatic reconnect. It presents the server's current stage, target, elapsed time, terminal result and error code, keeps the last known snapshot on connection loss, and disables mutations until a fresh status is available. Stage counts are not byte percentages or time estimates. RESTORE is shown separately; rollback skips PULL and OTA adoption has its own stage. The agent and trust model are unchanged. Refreshing the page reads the durable existing agent job. No raw subprocess logs or secrets are exposed. Upgrade the independent binary using the existing verified `--upgrade` installer, not a Core OTA.
