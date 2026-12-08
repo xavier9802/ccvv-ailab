@@ -26,7 +26,7 @@ export function dispatchService(store,{controllerPrivateKey,clock=Date.now}){
    const x=p.payload;let transition;try{
     if(p.action==='claim')transition=claimDispatch(s.dispatch,s.fleetNodes,p.nodeId,now);
     else if(p.action==='start')transition=startDispatch(s.dispatch,s.fleetNodes,p.nodeId,x.jobId,x.fence,now);
-    else if(p.action==='renew')transition=renewDispatch(s.dispatch,s.fleetNodes,p.nodeId,x.jobId,x.fence,now);
+    else if(p.action==='renew')transition=renewDispatch(s.dispatch,s.fleetNodes,p.nodeId,x.jobId,x.fence,now,x.step);
     else if(p.action==='finish')transition=finishDispatch(s.dispatch,p.nodeId,x.jobId,x.fence,x.result,now);
     else transition=acknowledgeRelease(s.dispatch,p.nodeId,x.jobId,x.fence,x.receipt,now)
    }catch(e){if(!/^DISPATCH_[A-Z_]+$/.test(e.code??''))throw e;bounded(s);return {value:{error:e.code}}}
