@@ -47,7 +47,7 @@ def legacy_route(host,platform,bridge,cidrs,resolver='le'):
         'ailab-deploy-no-cookie':{'headers':{'customRequestHeaders':{'Cookie':''},'customResponseHeaders':{'Set-Cookie':''}}}
     },'services':{'ailab-deploy-ui':{'loadBalancer':{'passHostHeader':True,'servers':[{'url':'http://'+bridge+':8788'}]}}}}}
 def access_policy(cidrs):return 'password-session-v1;ip-restricted' if cidrs else 'password-session-v1;public'
-def make_route(host,platform,bridge,cidrs,resolver='le')
+def make_route(host,platform,bridge,cidrs,resolver='le'):
     route=legacy_route(host,platform,bridge,cidrs,resolver)
     http=route['http']
     # New host-only session cookie must traverse the gateway. The backend ignores
