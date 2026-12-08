@@ -2,7 +2,7 @@ name: CCVV OTA private candidate build
 on:
   push:
     branches: [main]
-    paths: ['release/ota-request.json']
+    paths: ['release/ota-request.json', 'release/direct-deploy.json']
   workflow_dispatch:
 
 permissions: {}
@@ -161,9 +161,11 @@ jobs:
           cp release-output/test-evidence/{performance.json,security-evidence.json} release-output/candidate/
       - name: Run exact Core and Worker image smoke against isolated synthetic state
         run: |
+          args=()
+          if test -f release/direct-deploy.json; then args+=(--baseline release/direct-deploy.json); fi
           python3 infra/release-toolkit/platform-image-smoke.py \
             --candidate release-output/candidate/candidate.json \
-            --output release-output/platform-smoke/report.json
+            --output release-output/platform-smoke/report.json "${args[@]}"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
@@ -202,6 +204,61 @@ jobs:
           retention-days: 14
 
 
+
+  direct-package:
+    needs: [preflight, tests, candidate]
+    if: github.repository == 'xavier9802/ccvv-ailab' && github.ref == 'refs/heads/main' && github.ref_protected && !github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Detect direct deployment request
+        id: direct
+        run: |
+          if test -f release/direct-deploy.json; then echo 'ready=true' >> "$GITHUB_OUTPUT"; else echo 'ready=false' >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        if: steps.direct.outputs.ready == 'true'
+        with:
+          name: private-release-candidate
+          path: direct-candidate
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        if: steps.direct.outputs.ready == 'true'
+        with:
+          name: private-platform-image-smoke
+          path: direct-smoke
+      - name: Create exact zero-waiver direct deployment descriptor
+        if: steps.direct.outputs.ready == 'true'
+        run: python3 infra/deployment-center/build-descriptor.py --candidate direct-candidate --smoke direct-smoke/report.json --baseline release/direct-deploy.json --output direct-output/deployment.json
+      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be
+        id: attest
+        if: steps.direct.outputs.ready == 'true'
+        with:
+          subject-path: direct-output/deployment.json
+      - name: Verify and assemble direct deployment package
+        if: steps.direct.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          gh attestation verify direct-output/deployment.json --repo "$GITHUB_REPOSITORY" --bundle "$BUNDLE" --source-ref refs/heads/main --source-digest "$GITHUB_SHA" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/ota-release.yml" --deny-self-hosted-runners
+          cp "$BUNDLE" direct-output/attestation.jsonl
+          test "$(wc -c < direct-output/attestation.jsonl)" -le 131072
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: steps.direct.outputs.ready == 'true'
+        with:
+          name: ailab-deploy
+          path: |
+            direct-output/deployment.json
+            direct-output/attestation.jsonl
+          if-no-files-found: error
+          retention-days: 30
 
   repair-diagnostics:
     needs: [preflight, tests, candidate]

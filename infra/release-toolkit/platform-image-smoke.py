@@ -62,14 +62,18 @@ def wait_core(container,version):
         time.sleep(2)
     raise Blocked('CORE_NOT_READY')
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--candidate',required=True);p.add_argument('--output',required=True);a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--candidate',required=True);p.add_argument('--output',required=True);p.add_argument('--baseline');a=p.parse_args()
     require(os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('RUNNER_ENVIRONMENT')=='github-hosted','DISPOSABLE_GITHUB_RUNNER_REQUIRED')
     raw=Path(a.candidate).read_bytes();candidate=json.loads(raw)
-    require(candidate.get('sourceCommit')==os.environ.get('GITHUB_SHA') and candidate.get('version')=='0.5.0','CANDIDATE_IDENTITY')
+    require(candidate.get('sourceCommit')==os.environ.get('GITHUB_SHA') and isinstance(candidate.get('version'),str) and re.fullmatch(r'\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?',candidate['version']),'CANDIDATE_IDENTITY')
+    base,base_version=BASE,BASE_VERSION
+    baseline=None
+    if a.baseline:
+        baseline=json.loads(Path(a.baseline).read_bytes());require(set(baseline)=={'version','core','worker'} and re.fullmatch(r'\d+\.\d+\.\d+',baseline['version']) and all(REF.fullmatch(baseline[k]) and REF.fullmatch(baseline[k]).group(1)==k for k in ('core','worker')),'BASELINE_IDENTITY');base,base_version=baseline['core'],baseline['version']
     components=candidate['components']
     require(set(components)=={'core','worker'} and all(REF.fullmatch(v) and REF.fullmatch(v).group(1)==k for k,v in components.items()),'CANDIDATE_IMAGES')
     report={'format':1,'sourceCommit':candidate['sourceCommit'],'candidateSha256':hashlib.sha256(raw).hexdigest(),
-        'run':candidate['run'],'components':components,'baseline':BASE,'status':'BLOCKED','checks':{},
+        'run':candidate['run'],'components':components,'baseline':base,'baselineVersion':base_version,'baselineWorker':baseline['worker'] if baseline else None,'status':'BLOCKED','checks':{},
         'scope':'disposable synthetic direct image replacement; not signed OTA agent, production HTTPS, V5 activation or whole-host capacity'}
     out=Path(a.output);out.parent.mkdir(parents=True,exist_ok=True)
     tag='ccvv-ota-ci-'+secrets.token_hex(6);network=tag+'-net';created=[];net_created=False
@@ -99,7 +103,7 @@ def main():
         return data
     try:
         docker('network','create','--label','ccvv.ota.fixture='+tag,network);net_created=True
-        docker('pull','--platform','linux/amd64',BASE);docker('pull','--platform','linux/amd64','postgres:16-bookworm')
+        docker('pull','--platform','linux/amd64',base);docker('pull','--platform','linux/amd64','postgres:16-bookworm')
         postgres=json.loads(docker('image','inspect','postgres:16-bookworm'))[0]
         dbref=next((v for v in postgres.get('RepoDigests',[]) if v.split('@')[0].endswith('postgres')),None)
         require(dbref and '@sha256:' in dbref,'POSTGRES_DIGEST')
@@ -110,7 +114,7 @@ def main():
             '--mount','type=bind,src='+str(root/'infra/selfhost/002-role.sh')+',dst=/docker-entrypoint-initdb.d/002-role.sh,readonly',
             dbref,'postgres','-c','shared_buffers=64MB','-c','max_connections=20','-c','work_mem=2MB','-c','maintenance_work_mem=32MB')
         wait_db(db);require(psql(db,"SELECT count(*) FROM np_catalog WHERE id=1")=='1','CATALOG_INIT')
-        port=boot(BASE,BASE_VERSION)
+        port=boot(base,base_version)
         status,body,setcookie=post(port,'login',{'name':'admin','password':password})
         cookie=setcookie.split(';',1)[0]
         require(status==200 and body.get('ok') is True and cookie.startswith('np_session='),'BASELINE_LOGIN')
@@ -141,7 +145,7 @@ def main():
             require(psql(db,query)==psql(restored,query),'RESTORED_DATA_MISMATCH')
         report['checks']['syntheticCatalogRestoreSeparateDatabaseInstance']='PASS'
         report['backupSha256']=hashlib.sha256(backup).hexdigest();remove(restored);remove(core)
-        port=boot(BASE,BASE_VERSION)
+        port=boot(base,base_version)
         require(app in logged(port,cookie)['apps'],'DIRECT_ROLLBACK_CATALOG')
         report['checks']['directCoreRollbackSessionAndCatalog']='PASS';remove(core)
         report['status']='PASS'
