@@ -5,7 +5,7 @@ This is incremental evidence: direct container replacement/rollback, API session
 and catalog continuity, worker once, and a separate synthetic database restore.
 It is NOT an updater-agent, production HTTPS, V5 activation or whole-host test.
 """
-import argparse, base64, hashlib, json, os, re, secrets, subprocess, sys, time
+import argparse, base64, hashlib, json, os, re, secrets, subprocess, sys, time, tempfile, shutil
 import urllib.parse
 import urllib.request, urllib.error
 from pathlib import Path
@@ -92,6 +92,8 @@ def main():
     env={**os.environ,'POSTGRES_PASSWORD':adminpass,'NP_DB_PASSWORD':dbpass,'NP_ADMIN_PASSWORD_HASH':pw,
         'NP_SESSION_SECRET':secrets.token_hex(48),'DATABASE_URL':'postgresql://np_core:'+dbpass+'@db:5432/next_platform'}
     root=Path(__file__).resolve().parents[2]
+    factory_root=Path(tempfile.mkdtemp(prefix='ailab-factory-smoke-'));factory_root.chmod(0o755)
+    factory_dir=factory_root/'app-factory';factory_dir.mkdir(mode=0o755)
     def run(name,*args):
         docker('run','-d','--name',name,'--label','ccvv.ota.fixture='+tag,*args,env=env);created.append(name)
     def remove(name):
@@ -101,6 +103,7 @@ def main():
             '--memory','384m','--memory-swap','384m','--cpus','0.7','--pids-limit','100',
             '--user','1000:1000','--read-only','--cap-drop','ALL','--security-opt','no-new-privileges:true',
             '--tmpfs','/tmp:rw,nosuid,noexec,size=32m','--tmpfs','/app/apps/platform-web/.next/cache:rw,nosuid,noexec,size=32m,uid=1000,gid=1000',
+            '--mount','type=bind,src='+str(factory_root)+',dst=/run/release-app,readonly',
             '-e','NP_STORAGE=postgres','-e','DATABASE_URL','-e','NP_ADMIN_NAME=admin','-e','NP_ADMIN_PASSWORD_HASH','-e','NP_SESSION_SECRET',
             '-e','NP_PUBLIC_ORIGIN='+ORIGIN,'-e','NP_MANAGED_ENABLED=false','-e','NP_UPDATE_ENABLED=false','-e','NP_INSTALLER_ENABLED='+('true' if tuple(map(int,version.split('-')[0].split('.')))>=(0,5,4) else 'false'),ref)
         return wait_core(core,version)
@@ -190,6 +193,43 @@ def main():
             require(market({'action':'begin','id':row['id'],'confirmed':True})[0]==404,'MARKET_WITHDRAWN')
             report['marketplaceSmoke']='PASS'
             print('PASS: real Core/PostgreSQL marketplace publication, immutable version, serialized installer job and withdrawal.')
+        if tuple(map(int,candidate['version'].split('-')[0].split('.')))>=(0,7,0):
+            endpoint='/api/app-factory/'
+            require(request(port,endpoint+'admin',cookie=cookie)[0]==503,'FACTORY_DEFAULT_DISABLED')
+            priv=subprocess.run(['openssl','genpkey','-algorithm','ED25519'],check=True,capture_output=True).stdout
+            pub=subprocess.run(['openssl','pkey','-pubout'],input=priv,check=True,capture_output=True).stdout.decode()
+            aid='com.fixture.factory'
+            profile={'format':1,'controlRepo':'fixture/control','controlRepoId':1,'controlCommit':'a'*40,
+                'apps':[{'appId':aid,'slug':'factory','keyId':'fixture','repository':'fixture/source','repositoryId':2}],
+                'trust':{'keys':[{'id':'fixture','publicKey':pub,'appIds':[aid]}],'runtimes':{'ailab-node22-v1':'registry.example/runtime@sha256:'+'a'*64}}}
+            (factory_dir/'profile.json').write_text(json.dumps(profile))
+            (factory_dir/'enabled').write_text('true\n')
+            require(request(port,endpoint+'admin',origin=None)[0]==403,'FACTORY_ADMIN_AUTH')
+            require(request(port,endpoint+'admin',cookie=cookie)[0]==200,'FACTORY_LEGACY_MOUNT')
+            require(request(port,endpoint+'admin',{'action':'grant','userId':'root','appId':aid},cookie)[0]==200,'FACTORY_GRANT')
+            verifier=secrets.token_urlsafe(32)
+            challenge=base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip('=')
+            status,pair,_=request(port,endpoint+'device',{'challenge':challenge},origin=None)
+            require(status==200,'FACTORY_DEVICE')
+            require(request(port,endpoint+'exchange',{'device':pair['device'],'verifier':verifier},origin=None)[1]['status']=='PENDING','FACTORY_PENDING')
+            form={'action':'approve','device':pair['device'],'code':pair['userCode']}
+            req=urllib.request.Request('http://127.0.0.1:'+str(port)+endpoint+'authorize',data=urllib.parse.urlencode(form).encode(),headers={'Origin':ORIGIN,'Cookie':cookie,'Content-Type':'application/x-www-form-urlencoded'})
+            with urllib.request.urlopen(req,timeout=8) as response:require(response.status==200,'FACTORY_AUTHORIZE')
+            status,session,_=request(port,endpoint+'exchange',{'device':pair['device'],'verifier':verifier},origin=None)
+            require(status==200 and session['status']=='AUTHORIZED','FACTORY_EXCHANGE')
+            def device_call(op):
+                req=urllib.request.Request('http://127.0.0.1:'+str(port)+endpoint+op,data=b'{}',headers={'Authorization':'Bearer '+session['accessToken'],'Content-Type':'application/json'})
+                try:
+                    with urllib.request.urlopen(req,timeout=8) as response:return response.status,json.load(response)
+                except urllib.error.HTTPError as e:return e.code,json.load(e)
+            require(device_call('profile')[1]['apps']==profile['apps'],'FACTORY_PROFILE')
+            require(request(port,endpoint+'exchange',{'device':pair['device'],'verifier':verifier},origin=None)[0]==401,'FACTORY_REPLAY')
+            require(request(port,endpoint+'admin',{'action':'revoke','userId':'root','appId':aid},cookie)[0]==200,'FACTORY_REVOKE')
+            require(device_call('profile')[0]==401,'FACTORY_REVOKED')
+            (factory_dir/'enabled').unlink()
+            require(request(port,endpoint+'admin',cookie=cookie)[0]==503,'FACTORY_DISABLED_AGAIN')
+            report['factoryGatewaySmoke']='PASS'
+            print('PASS: real Core/PostgreSQL App Factory device login, grant and revocation via preexisting read-only mount; provider not configured.')
         report['checks']['candidateCoreSessionAndCatalog']='PASS'
         docker('run','--rm','--name',worker,'--label','ccvv.ota.fixture='+tag,'--pull','never','--network',network,
             '--memory','128m','--memory-swap','128m','--cpus','0.25','--cap-drop','ALL','--security-opt','no-new-privileges:true',
@@ -224,6 +264,7 @@ def main():
         if net_created:
             try:docker('network','rm',network)
             except (Blocked,OSError,subprocess.SubprocessError):report['status']='BLOCKED';report['cleanupError']='NETWORK_CLEANUP'
+        shutil.rmtree(factory_root)
         out.write_text(json.dumps(report,sort_keys=True,indent=2)+'\n')
         print(json.dumps({'status':report['status'],'checks':report['checks'],'error':report.get('error'),'cleanupError':report.get('cleanupError')},sort_keys=True))
     return 0 if report['status']=='PASS' else 1
