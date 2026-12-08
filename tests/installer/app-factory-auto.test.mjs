@@ -82,3 +82,13 @@ test('administrator bootstrap fails closed before remote writes for unapproved k
  await assert.rejects(bootstrap({repository:'fixture/private-control',autoPolicyFile,trustPolicyFile,keyFile,sourceTokenFile,output,apply:true}),/TRUST_MISMATCH/);
  await assert.rejects(readFile(output),/ENOENT/);
 });
+
+test('private license review is exact, expires and cannot reuse fixture or unknown evidence',()=>{
+ const doc={spdxVersion:'SPDX-2.3',documentDescribes:['SPDXRef-root'],packages:[{SPDXID:'SPDXRef-root',name:'app',versionInfo:'1.0.0',licenseDeclared:'UNLICENSED'},{SPDXID:'SPDXRef-dep',name:'libvips',versionInfo:'1.3.5',licenseDeclared:'LGPL-3.0-or-later'}]};
+ const review={appId:m.id,evidence:'independent reviewed obligation record',expires:'2027-01-01',license:'LGPL-3.0-or-later',name:'libvips',reason:'private use only; independently reviewed',reviewer:'fixture-admin',scope:'private-first-party',version:'1.3.5'};
+ const opts={appId:m.id,reviews:[review],now:new Date('2026-12-08T00:00:00Z')};
+ assert.equal(checkSbom(doc,opts).reviewed.length,1);
+ for(const r of [{...review,version:'1.3.6'},{...review,appId:'com.fixture.other'},{...review,expires:'2026-12-01'}])assert.throws(()=>checkSbom(doc,{...opts,reviews:[r]}),/LICENSE_REVIEW_REQUIRED/);
+ assert.throws(()=>checkSbom(doc,{...opts,reviews:[{...review,scope:'fixture-only'}]}),/LICENSE_POLICY_INVALID/);
+ assert.throws(()=>checkSbom({...doc,packages:[doc.packages[0],{...doc.packages[1],licenseDeclared:'NOASSERTION'}]},{...opts,reviews:[{...review,license:'NOASSERTION'}]}),/LICENSE_REVIEW_REQUIRED/);
+});
