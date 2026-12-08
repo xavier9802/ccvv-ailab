@@ -70,3 +70,49 @@ test('remote preflight validates actual signed NPKG3 and denies unknown runtime'
  const verified=await prepareRemotePackage(args);assert.equal(verified.info.packageDigest,spec.packageDigest);assert.equal(await readFile(join(verified.prepared,'payload/server.js'),'utf8'),'// fixture');
  console.log('PASS: restricted signed NPKG3 remote package preflight and extraction.');
 });
+
+import {fleetAgent} from '../../packages/contracts/fleet-agent-cycle.mjs';
+
+async function agentFixture(t){
+ const dir=await mkdtemp(join(tmpdir(),'fleet-agent-cycle-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const store=localStore(join(dir,'catalog.json')),nodeId=randomUUID(),node=keys(),controller=keys();
+ let now=T;
+ const spec={appId:'com.test.agent',nodeId,operation:'install',version:'1.0.0',stateless:true,packageDigest:'a'.repeat(64),artifactDigest:'b'.repeat(64),baselineDigest:null,resources:{cpuMilli:300,memoryMiB:256,diskMiB:512}};
+ await store.transact(s=>{s.fleetNodes=[{id:nodeId,enabled:true,publicKey:node.publicKey.export({type:'spki',format:'der'}).toString('base64'),receivedAt:now,report:{nodeId,sentAt:now,arch:'x64',cpuCount:4,load1Milli:100,memoryAvailableMiB:4096,diskFreeMiB:30000}}];return {value:true}});
+ const service=dispatchService(store,{controllerPrivateKey:controller.privateKey,clock:()=>now});
+ await service.queueReviewed(spec,'fixture-admin');
+ const journal={directory:join(dir,'journal'),nodeId,pinnedKey:controller.publicKey.export({type:'spki',format:'pem'})};
+ await provisionJournal(journal);
+ let applied=0,lose=null,crash=false;
+ const runtime={prepare:async p=>{assert.deepEqual(p,spec);return 'prepared'},apply:async ({prepared})=>{assert.equal(prepared,'prepared');applied++;if(crash)throw Error('fixture crash')},observe:async()=>({outcome:'applied',observedDigest:spec.packageDigest})};
+ const transport=async e=>{now++;const response=await service.nodeRequest(e);if(e.request.action===lose){lose=null;throw Error('fixture response lost')}return response};
+ return {store,journal,agent:()=>fleetAgent({journal,privateKey:node.privateKey,transport,runtime,clock:()=>now}),applied:()=>applied,lose:action=>{lose=action},crash:()=>{crash=true}};
+}
+test('agent resumes observed result after committed finish response is lost',async t=>{
+ const f=await agentFixture(t);f.lose('finish');
+ await assert.rejects(f.agent().cycle(),/response lost/);
+ assert.equal((await inspectExecution(f.journal)).active.status,'OBSERVED');
+ assert.equal((await f.store.read()).dispatch.jobs[0].status,'SUCCEEDED');
+ assert.equal((await f.agent().cycle()).status,'RELEASED');assert.equal(f.applied(),1);
+ assert.ok((await f.store.read()).dispatch.jobs[0].releasedAt);
+});
+test('agent resends durable terminal receipt after release response is lost',async t=>{
+ const f=await agentFixture(t);f.lose('release');
+ await assert.rejects(f.agent().cycle(),/response lost/);
+ assert.equal((await inspectExecution(f.journal)).active,null);
+ assert.equal((await f.agent().cycle()).status,'IDLE');assert.equal(f.applied(),1);
+});
+test('agent never repeats uncertain host mutation after crash',async t=>{
+ const f=await agentFixture(t);f.crash();
+ await assert.rejects(f.agent().cycle(),/fixture crash/);
+ assert.equal((await inspectExecution(f.journal)).active.status,'INTENT');
+ assert.equal((await f.agent().cycle()).status,'RECONCILIATION_REQUIRED');assert.equal(f.applied(),1);
+ assert.equal(localInstallerBlocked(await f.store.read()),true);
+});
+test('agent losing start response cannot execute without signed grant',async t=>{
+ const f=await agentFixture(t);f.lose('start');
+ await assert.rejects(f.agent().cycle(),/response lost/);
+ assert.equal((await inspectExecution(f.journal)).active,null);
+ assert.equal((await f.agent().cycle()).status,'IDLE');assert.equal(f.applied(),0);
+ assert.equal((await f.store.read()).dispatch.jobs[0].status,'EXECUTING');
+});
