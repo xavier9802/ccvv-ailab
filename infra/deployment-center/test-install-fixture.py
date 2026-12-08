@@ -12,7 +12,7 @@ def run(*args,check=True,timeout=150):
     return r
 def write(p,b,mode=0o600):
     p.write_bytes(b);p.chmod(mode)
-def gateway_fixture(project,package,auth,version):
+def gateway_fixture(project,package,auth,version,legacy):
     # Actual disposable Traefik with a locally trusted synthetic certificate.
     platform='fixture.invalid';host='deploy.fixture.invalid'
     trust=Path('/usr/local/share/ca-certificates/ailab-deploy-fixture.crt')
@@ -61,27 +61,73 @@ networks:
         m.wait_probe(platform,'/',{200})
         cfg=json.loads(Path('/var/lib/ailab-updater/config.json').read_text());bridge,peer,_=m.live_gateway(project,cfg)
         prior=run(*compose,'ps','-q','gateway').stdout
-        args=('python3',str(package/'enable-subdomain.py'),'--hostname',host,'--admin-cidr','127.0.0.1/32','--admin-cidr',bridge+'/32')
+        args=('python3',str(package/'enable-subdomain.py'),'--hostname',host)
         r=run(*args,timeout=120,check=False);need(r.returncode==0,'GATEWAY_PRECHECK_'+r.stderr.decode().strip()[:180])
         r=run(*args,'--apply',timeout=240,check=False);need(r.returncode==0,'GATEWAY_APPLY_'+r.stderr.decode().strip()[:180])
         need(run(*compose,'ps','-q','gateway').stdout==prior,'GATEWAY_RECREATED')
         code,headers,_=m.probe(platform,'/deploy/');need(code in (302,307) and headers.get('Location')=='https://'+host+'/','REDIRECT')
-        code,_,body=m.probe(host,'/api/status',headers={'Authorization':auth});need(code==200 and json.loads(body)==version,'PROXY_REAL_AUTH_STATUS')
-        need(m.probe(host,'/',headers={'Authorization':auth})[0]==200 and m.probe(host,'/app.js',headers={'Authorization':auth})[0]==200,'PROXY_UI')
+        token=Path('/etc/ailab-deployment-center/admin-token').read_text().strip()
+        def login():
+            body=json.dumps({'username':'admin','password':token}).encode()
+            status,headers,_=m.probe(host,'/api/login',{'Origin':'https://'+host,'X-AILAB-Deploy':'1','Content-Type':'application/json','Content-Length':str(len(body))},body,'POST')
+            need(status==200,'PUBLIC_LOGIN')
+            cookie=headers['Set-Cookie'];need(cookie.startswith('__Host-ailab-deploy=') and 'Secure' in cookie and 'HttpOnly' in cookie and 'SameSite=Strict' in cookie,'SECURE_COOKIE')
+            return {'Cookie':cookie.split(';',1)[0]}
+        need(m.probe(host,'/api/status',headers={'Authorization':auth})[0]==401,'PUBLIC_BASIC_REJECTED')
+        status,_,body=m.probe(host,'/');need(status==200 and b'id="login"' in body,'LOGIN_UI')
+        session=login()
+        code,_,body=m.probe(host,'/api/status',headers=session);need(code==200 and json.loads(body)==version,'PROXY_REAL_AUTH_STATUS')
+        need(m.probe(host,'/app.js',headers=session)[0]==200,'PROXY_UI')
         need(m.probe(host,'/api/status')[0]==401,'PROXY_AUTH_REQUIRED')
-        need(m.probe(host,'/api/check/ota',headers={'Authorization':auth,'Origin':'https://'+platform,'X-AILAB-Deploy':'1','Content-Type':'application/json','Content-Length':'2'},body=b'{}',method='POST')[0]==403,'SHARED_ORIGIN_DENIED')
+        need(m.probe(host,'/api/check/ota',headers={**session,'Origin':'https://'+platform,'X-AILAB-Deploy':'1','Content-Type':'application/json','Content-Length':'2'},body=b'{}',method='POST')[0]==403,'SHARED_ORIGIN_DENIED')
         with socket.create_connection((bridge,8788),timeout=5) as sock:
             sock.sendall(('GET /api/status HTTP/1.1\r\nHost: '+host+'\r\nX-Forwarded-Proto: https\r\nAuthorization: '+auth+'\r\nConnection: close\r\n\r\n').encode())
             resp=http.client.HTTPResponse(sock);resp.begin();need(resp.status==403,'DIRECT_BACKEND_DENIED')
         run(*compose,'stop','core')
-        code,_,body=m.probe(host,'/api/status',headers={'Authorization':auth});need(code==200 and json.loads(body)==version,'CORE_DOWN_INDEPENDENT')
+        code,_,body=m.probe(host,'/api/status',headers=session);need(code==200 and json.loads(body)==version,'CORE_DOWN_INDEPENDENT')
         need(m.probe(platform,'/deploy/')[0] in (302,307),'CORE_DOWN_ENTRY')
         saved=(routes/m.ROUTE).read_bytes()
         m.atomic(routes/m.ROUTE,(json.dumps(m.make_route(host,platform,bridge,['192.0.2.1/32']))+'\n').encode(),0o644)
-        m.wait_probe(host,'/api/status',{403},headers={'Authorization':auth})
+        m.wait_probe(host,'/api/status',{403},headers=session)
         m.atomic(routes/m.ROUTE,saved,0o644)
+        m.wait_probe(host,'/api/status',{200},headers=session)
+        status,_,_=m.probe(host,'/api/logout',headers={**session,'Origin':'https://'+host,'X-AILAB-Deploy':'1','Content-Type':'application/json','Content-Length':'2'},body=b'{}',method='POST')
+        need(status==200 and m.probe(host,'/api/status',headers=session)[0]==401,'PUBLIC_LOGOUT')
+        # Reproduce the previously shipped gateway and actual old Go binary,
+        # then exercise the supported binary and access-route upgrade.
+        run(*compose,'start','core')
+        m.atomic(routes/m.ROUTE,(json.dumps(m.legacy_route(host,platform,bridge,['127.0.0.1/32',bridge+'/32']))+'\n').encode(),0o644)
+        run('systemctl','stop','ailab-deployment-center.service')
+        binary=Path('/usr/local/bin/ailab-deployment-center')
+        m.atomic(binary,legacy.read_bytes(),0o755)
+        run('systemctl','start','ailab-deployment-center.service')
         m.wait_probe(host,'/api/status',{200},headers={'Authorization':auth})
-        print('PASS: distinct HTTPS management hostname, actual Traefik hot reload without recreation, isolated authenticated API, peer pinning, administrator allowlist and Core stopped independence (local fixture TLS; not public ACME).')
+        # Old binary must not allow the new public route setup.
+        r=run(*args,'--update-access','--apply',timeout=90,check=False)
+        need(r.returncode!=0,'OLD_BINARY_PUBLIC_ACCESS_BLOCKED')
+        trustfile=Path('/var/lib/ailab-updater/direct-trusted-root.jsonl')
+        before_trust=trustfile.read_bytes()
+        old_agent=Path('/usr/local/lib/ailab-updater/agent.py').read_bytes()
+        updater_pid=run('systemctl','show','ailab-updater.service','--property=MainPID','--value').stdout
+        r=run('python3',str(package/'install.py'),'--upgrade',timeout=90,check=False);need(r.returncode==0,'UPGRADE_PRECHECK_'+r.stderr.decode().strip()[:180])
+        r=run('python3',str(package/'install.py'),'--upgrade','--install',timeout=90,check=False);need(r.returncode==0,'UPGRADE_'+r.stderr.decode().strip()[:180])
+        need(Path('/etc/ailab-deployment-center/admin-token').read_text().strip()==token and trustfile.read_bytes()==before_trust and Path('/usr/local/lib/ailab-updater/agent.py').read_bytes()==old_agent,'UPGRADE_STATE_PRESERVED')
+        need(run('systemctl','show','ailab-updater.service','--property=MainPID','--value').stdout==updater_pid,'UPDATER_RESTARTED')
+        r=run(*args,'--update-access','--apply',timeout=240,check=False);need(r.returncode==0,'ACCESS_UPGRADE_'+r.stderr.decode().strip()[:180])
+        session=login();need(m.probe(host,'/api/status',headers=session)[0]==200,'UPGRADED_PUBLIC_LOGIN')
+        need(run(*compose,'ps','-q','gateway').stdout==prior,'GATEWAY_RECREATED')
+        # Real gateway must discard spoofed client IP headers. Requests with
+        # distinct fake IPs from the same client still share a login limit.
+        for i in range(5):
+            bad=json.dumps({'username':'admin','password':'invalid'}).encode()
+            code,_,_=m.probe(host,'/api/login',{'Origin':'https://'+host,'X-AILAB-Deploy':'1','Content-Type':'application/json','Content-Length':str(len(bad)),'X-Forwarded-For':'203.0.113.'+str(i+1)},bad,'POST')
+            need(code==401,'GATEWAY_WRONG_PASSWORD')
+        good=json.dumps({'username':'admin','password':token}).encode()
+        code,_,_=m.probe(host,'/api/login',{'Origin':'https://'+host,'X-AILAB-Deploy':'1','Content-Type':'application/json','Content-Length':str(len(good)),'X-Forwarded-For':'203.0.113.200'},good,'POST')
+        need(code==429,'GATEWAY_SPOOFED_IP_RATE_LIMIT')
+        need(m.probe(host,'/api/status',headers=session)[0]==200,'ACTIVE_SESSION_UNAFFECTED_BY_LOGIN_LIMIT')
+        print('PASS: old gateway and binary upgraded; original password, agent, trust and updater PID preserved; public login without CIDR and forwarded-IP spoof rejection.')
+        print('PASS: distinct HTTPS management hostname, actual Traefik hot reload without recreation, isolated authenticated API, peer pinning, optional administrator allowlist and Core stopped independence (local fixture TLS; not public ACME).')
     finally:
         run(*compose,'down','--remove-orphans',check=False,timeout=120)
         hosts.write_bytes(original_hosts);trust.unlink(missing_ok=True);run('update-ca-certificates','--fresh',check=False)
@@ -126,7 +172,7 @@ def main():
         need(req('/api/check/ota','POST',b'{}',{'Authorization':auth,'Content-Type':'application/json','Origin':'https://wrong.invalid','X-AILAB-Deploy':'1'})[0]==403,'CSRF_REJECTION')
         need(req('/api/check/zip','POST',b'not a zip',{'Authorization':auth,'Content-Type':'application/zip','Origin':'http://127.0.0.1:8787','X-AILAB-Deploy':'1'})[0]==400,'INVALID_ZIP')
         need(req('/',headers={'Authorization':auth})[0]==200 and req('/app.js',headers={'Authorization':auth})[0]==200,'WEB_UI_ASSETS')
-        gateway_fixture(project,package,auth,version)
+        gateway_fixture(project,package,auth,version,Path(sys.argv[2]).resolve())
         need((up/'state.json').read_bytes()==before,'STATE_CHANGED_AFTER_GATEWAY')
         print('PASS: actual systemd bootstrap, independent non-root HTTP UI, real Unix HMAC updater status with no Core process, unauthorized/CSRF/invalid ZIP rejection, exact old state preserved.')
     finally:
