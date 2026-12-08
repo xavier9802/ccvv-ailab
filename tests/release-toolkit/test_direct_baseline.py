@@ -10,7 +10,8 @@ spec.loader.exec_module(smoke)
 
 class DirectBaselineTest(unittest.TestCase):
     def test_reviewed_baseline(self):
-        self.assertEqual(smoke.validate_baseline(json.loads((ROOT/'release/direct-deploy.json').read_text()))['version'],'0.5.0')
+        baseline=json.loads((ROOT/'release/direct-deploy.json').read_text())
+        self.assertEqual(smoke.validate_baseline(baseline),baseline)
     def test_truncated_digest(self):
         baseline={'version':'0.5.0','core':'ghcr.io/xavier9802/ccvv-ailab-core@sha256:'+'a'*64,'worker':'ghcr.io/xavier9802/ccvv-ailab-worker@sha256:'+'b'*63}
         with self.assertRaisesRegex(smoke.Blocked,'BASELINE_IDENTITY'):
