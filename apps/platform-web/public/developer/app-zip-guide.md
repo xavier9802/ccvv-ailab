@@ -1,38 +1,58 @@
-# CCVV AILAB V0.7.0 · ZIP-first App Builder
+# AILAB V0.7.0 应用开发与 ZIP 打包快速指南
 
-AILAB 0.7.0 introduces **App ZIP 1.0** for administrator-admitted, unsigned Next.js standalone applications. ZIP is an import format, not a publisher identity or signature. The administrator reviews and explicitly accepts the app before upload. Existing signed NPKG2/NPKG3 remains supported.
+**默认路线：App ZIP 1.0。** 适用于管理员直接审核安装的无状态 Next.js standalone 应用，不需要逐应用发行者签名。ZIP 不是免审核包；管理员仍须审查源码、依赖、权限、SBOM、许可证并确认信任。
 
-## Supported profile
-- Next.js standalone, Linux AMD64, Node.js 22 pinned runtime `ailab-node22-v1`
-- App-scoped `basePath=/apps/<slug>`, PWA manifest and service worker
-- Stateless applications only; configuration declarations are supported and values are entered through the existing encrypted admin configuration flow
-- Database, persistent storage, stateful migrations and publisher-delegated capabilities remain on signed NPKG3
-- Package limits: 200 MiB ZIP, 384 MiB expanded, 96 MiB per file, 12,000 ZIP entries
-- ZIP must contain `manifest.json` as its first local file entry, `payload/`, `licenses/` and a non-empty reviewed SPDX `sbom.spdx.json`
+完整专业规范：[CCVV AILAB 应用开发规范 V0.7.0](https://github.com/xavier9802/ccvv-ailab/blob/main/docs/APP-DEVELOPMENT-STANDARD-V0.7.0.md)。
 
-## Build workflow
-1. Develop with the repository's Next.js Runtime SDK. Keep the app standalone, app-scoped and PWA-ready. Never put production credentials or secrets in source, build output, ZIP or SBOM.
-2. Prepare the native stage with the existing trusted external builder. Run on Linux AMD64 / Node.js 22, non-root, in a disposable build environment with no production secrets:
-   ```bash
-   node scripts/native-builder.mjs doctor /path/to/workspace apps/web manifest.json
-   node scripts/native-builder.mjs prepare /path/to/workspace apps/web manifest.json reviewed-sbom.json /tmp/ailab-prepared --build --install
-   ```
-3. Pack the stage as ZIP. This converts the reviewed NPKG3 native manifest to the App ZIP 1.0 profile and refuses database/storage profiles:
-   ```bash
-   node scripts/app-zip.mjs pack /tmp/ailab-prepared/stage /tmp/ailab-prepared/manifest.json /tmp/myapp.zip
-   node scripts/app-zip.mjs inspect /tmp/myapp.zip
-   ```
-4. Inspect the ZIP, manifest, SBOM, licenses and app behavior. Keep the exact SHA-256 of the ZIP with the release record. Do not treat a non-empty SBOM as proof of license review.
-5. In AILAB Admin → 应用安装与发行中心, select the ZIP, review it, acknowledge the administrator trust prompt and upload. The server re-parses the central directory, rejects traversal, symlinks, special files, duplicate/colliding paths, ZIP64/encryption and oversized expansion; verifies CRC/size, PWA scope, manifest, SPDX presence and approved runtime; extracts into a private staging area; then uses the existing isolated runtime, route ownership, capacity checks and health-gated activation.
-6. For an update, select the existing app's update action and upload a higher semantic version of the same app ID/slug/base path. Keep the previous release for rollback. No unattended ZIP marketplace installation is allowed.
+## 适用范围
 
-## App ZIP manifest
-Use `apps/platform-web/public/developer/app-zip-manifest.example.json`. Replace every example value, especially `runtimeDigest`, with the exact digest already approved in the host's read-only installer policy. Do not guess a digest. The PWA paths must exactly match `basePath`.
+- Next.js standalone，Linux AMD64，Node.js 22 已批准共享运行时。
+- basePath 固定为 /apps/<slug>，应用有自己的 PWA Manifest 和 Service Worker。
+- 无状态应用；可选声明服务端配置变量，配置值由管理员通过加密入口录入。
+- 不包含 PostgreSQL、持久化文件、数据库迁移或发行者能力授权。
+- ZIP 不支持公开市场的已签名发行流程。
 
-## Trust and security boundary
-Unsigned ZIP is accepted only through an authenticated administrator upload and an explicit human trust acknowledgement. It does not grant an external publisher identity. The app still executes code, so review its source, dependencies, SBOM, licenses and permissions before import. Runtime image digest remains platform-approved; application containers retain read-only rootfs, non-root UID, no capabilities, no host ports, bounded CPU/RAM/PIDs, no Docker socket and no platform database network unless a separately approved signed profile provides it. ZIP does not bypass server-side checks.
+需要数据库、持久化文件或迁移时，使用签名 NPKG3；不要把业务数据放进容器临时目录。
 
-Do not use ZIP for untrusted public uploads, multi-tenant publisher distribution, database/storage-bearing apps or packages that require publisher-scoped capabilities. Use signed NPKG3 for those profiles. Never run builds on the 2 GiB production host.
+## 构建前检查
 
-## Agent workflow
-Read `AGENTS.md`, this guide, `docs/APP-ZIP-1.0.md`, `docs/INSTALLER-RUNBOOK.md` and `docs/QUALITY_STANDARD.md` before changing an app package. Agents must inspect the existing code and actual SDK before coding, preserve current app behavior, implement real PWA and health paths, add tests, build outside production, package with App ZIP, inspect the resulting artifact and report exact tests. Do not claim deployment or acceptance from a successful compile alone.
+- 使用受控、一次性的 Linux AMD64 / Node.js 22 / 非 root 构建环境。
+- 工作区只保留一个锁文件：npm package-lock.json 或 pnpm pnpm-lock.yaml；pnpm 根 package.json 固定精确版本。
+- Next 配置 output: standalone、正确的 basePath；Monorepo 设置工作区内的 outputFileTracingRoot。
+- 应用目录提供 public/manifest.webmanifest、public/sw.js、本地 PWA 图标、licenses/。
+- 准备真实 SPDX 2.2/2.3 SBOM。Builder 不会自动生成 SBOM，也不会代替许可证审核。
+- runtimeDigest 必须从服务器只读信任策略中取得，不能使用示例中的全零摘要。
+
+## 标准命令
+
+从 AILAB 源码工具仓库根目录执行。OUT 必须是一个不存在的新目录。
+
+~~~bash
+node scripts/native-builder.mjs doctor "$WORKSPACE" "$PROJECT" "$NPKG3_MANIFEST"
+
+node scripts/native-builder.mjs prepare \
+  "$WORKSPACE" "$PROJECT" "$NPKG3_MANIFEST" \
+  "$REVIEWED_SBOM" "$OUT" --build --install
+
+node scripts/app-zip.mjs pack \
+  "$OUT/stage" "$OUT/manifest.json" "$OUT/app.zip"
+
+node scripts/app-zip.mjs inspect "$OUT/app.zip"
+sha256sum "$OUT/app.zip"
+~~~
+
+doctor 只做静态预检；prepare 才会执行锁定依赖安装、真实 Next 构建和 standalone staging。--install 必须与 --build 一起使用。构建过程会执行项目脚本，不是沙箱；不得提供生产密钥、OTA 私钥或 Docker Socket。
+
+## ZIP 结构与安全边界
+
+~~~text
+app.zip
+├── manifest.json
+├── payload/
+├── licenses/
+└── sbom.spdx.json
+~~~
+
+上限：压缩包 200 MiB、解压总量 384 MiB、单文件 96 MiB、最多 12,000 个条目。安装端还会校验路径、ZIP 结构、CRC、PWA、SPDX 和已批准运行时。
+
+App ZIP 是 unsigned admin-admitted package：包摘要用于完整性识别，不代表发行者身份。管理员必须审核后上传。数据库、持久化存储、迁移和发行者能力仍使用签名 NPKG3。平台 Core/Worker OTA 与普通应用 ZIP 是两套独立机制。
