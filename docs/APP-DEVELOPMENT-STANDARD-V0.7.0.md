@@ -61,7 +61,7 @@ App ZIP 的 Manifest 使用 format=1、platform=0.7.x：
 | name | 非空，最多 80 字符 |
 | description | 字符串，最多 500 字符 |
 | kind | 固定 native |
-| basePath | 必须精确等于 /apps/<slug>，不带末尾斜杠 |
+| basePath | 必须精确等于 /apps/{slug}，不带末尾斜杠 |
 | runtime | 固定 ailab-node22-v1 |
 | runtimeDigest | 64 位小写 SHA-256；必须来自服务器已批准的不可变运行时策略，不能猜测或使用示例值 |
 | arch | 固定 linux/amd64 |
@@ -69,7 +69,7 @@ App ZIP 的 Manifest 使用 format=1、platform=0.7.x：
 | memoryMiB | 128–320 MiB |
 | cpu | 0.1–0.5 |
 | stateless | 固定 true |
-| pwa | manifest 与 serviceWorker 必须分别为 <basePath>/manifest.webmanifest 和 <basePath>/sw.js |
+| pwa | manifest 与 serviceWorker 必须分别为 /apps/{slug}/manifest.webmanifest 和 /apps/{slug}/sw.js |
 | configuration | 可选；最多 32 项，每项只能包含 name、required、secret |
 
 应用身份在首次发行后保持稳定。更新必须保持 id、slug、basePath 和 kind 不变，并使用更高的三段式版本号。不得通过改 slug 绕开升级兼容检查。
@@ -93,7 +93,7 @@ App ZIP 的 Manifest 使用 format=1、platform=0.7.x：
 ### 5.1 必备工程条件
 
 - Next.js 应用使用 Node.js Runtime，输出 standalone。
-- 配置正确的 basePath：/apps/<slug>。
+- 配置正确的 basePath：/apps/{slug}。
 - Monorepo 必须设置正确的 outputFileTracingRoot，并确保 tracing root 位于工作区内。
 - next.config.js、next.config.mjs、next.config.ts 三者只能存在一个。
 - 工作区根目录必须只有一个锁文件：npm package-lock.json（lockfile v2/v3）或 pnpm pnpm-lock.yaml。
@@ -145,7 +145,7 @@ Monorepo 还必须按实际目录结构配置 outputFileTracingRoot，不得指�
 
 ### 6.2 健康检查
 
-每个 Native 应用必须提供 /api/health（对外完整路径为 /apps/<slug>/api/health）。
+每个 Native 应用必须提供 /api/health（对外完整路径为 /apps/{slug}/api/health）。
 
 - 返回 status=ok、appId、version、basePath 等运行身份。
 - 设置 Cache-Control: no-store，不得缓存健康结果。
@@ -165,8 +165,8 @@ Monorepo 还必须按实际目录结构配置 outputFileTracingRoot，不得指�
 
 所有用户界面默认实现 PWA：
 
-1. Web Manifest 的 id 与 scope 必须精确为 /apps/<slug>/；start_url 必须在同一范围内。
-2. Service Worker 地址固定为 /apps/<slug>/sw.js，注册 scope 固定为 /apps/<slug>/。
+1. Web Manifest 的 id 与 scope 必须精确为 /apps/{slug}/；start_url 必须在同一范围内。
+2. Service Worker 地址固定为 /apps/{slug}/sw.js，注册 scope 固定为 /apps/{slug}/。
 3. 至少提供 192×192 与 512×512 图标，或满足验证器要求的 any 图标；所有图标必须是应用本地路径。
 4. 不得使用 Service-Worker-Allowed: / 扩大作用范围；不得拦截或缓存其他应用、主站和平台 API。
 5. 默认只缓存明确允许的公开静态资源。认证响应、Cookie、Token、用户/业务数据、健康接口、API 写操作和个性化响应不进入 CacheStorage。
