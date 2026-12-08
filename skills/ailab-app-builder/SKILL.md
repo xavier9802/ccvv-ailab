@@ -7,6 +7,9 @@ description: Build, adapt, test, package and upgrade CCVV AILAB V0.6.0 applicati
 
 Goal: deliver the requested working application, not a plan, screenshot or mock UI. Ask the user only for product decisions or unavoidable permissions. Do not require them to type commands. Work in the current session; never claim asynchronous work.
 
+## Preferred cloud gateway (when enabled and accepted)
+Use the trusted AILAB HTTPS origin and node scripts/app-factory-cloud.mjs login ORIGIN SESSION_FILE. Present the exact browser URL and pairing code; user enters password only in browser. Never ask for their password or GitHub release token. Fetch profile SESSION_FILE and use the approved app identity/runtime and public trust. After actual reviewed source is committed to the authorized repository, run release SESSION_FILE APP_ID COMMIT VERSION NEW_OUTPUT; on pending resume SESSION_FILE OUTPUT. Session expiry requires browser reauthorization. This replaces agent-side signing-controller GitHub credentials only; source editing/push requires the agent's existing authorized GitHub connection. If gateway disabled or unaccepted, use existing controlled fallback and report blockers. See apps/platform-web/public/developer/app-factory-gateway.md.
+
 ## Workflow
 
 1. Read the user's requirements and existing source if any. Decide Static First vs Native vs stateful; identify core workflows, actual data/permissions, mobile UX and measurable acceptance. Record assumptions. For upgrades preserve app ID, slug, kind, publisher, data and previous signed package; bump SemVer and run upgrade-check.
