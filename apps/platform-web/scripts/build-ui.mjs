@@ -14,3 +14,5 @@ writeFileSync(new URL('app/ui.generated.css',root),compiler.build(candidates));
 // Serve exact reviewed SDK files, not a separately maintained duplicate.
 copyFileSync(new URL('../../sdk/native/cache-handler.cjs',root),new URL('public/developer/native-cache-handler.cjs',root));
 copyFileSync(new URL('../../sdk/native/runtime.mjs',root),new URL('public/developer/native-sdk.mjs',root));
+
+copyFileSync(new URL('../../sdk/native/identity.mjs',root),new URL('public/developer/identity-sdk.mjs',root));

@@ -6,3 +6,7 @@ Build externally with output:'standalone', appropriate basePath and tracing root
 ## Cache Components and PPR
 
 Enable `cacheComponents: true` and retain a small positive `cacheMaxMemorySize` (8 MiB is the Lite fixture profile) for Next's own `use cache` LRU. The singular `cacheHandler` above is not the plural `cacheHandlers` API. Keep the single process and container resource limits. The SDK does not implement distributed or persistent Cache Components handlers. Use `cacheLife`, `cacheTag`, `Suspense` and `connection()` as documented by Next; Cache Components cannot be combined with the Edge runtime. The app must still pass the signed NPKG3 and scoped PWA gates. Tests are in `tests/runtime-compat`; local fixture TLS is not public ACME or production acceptance.
+
+## Identity & Services (V5.3)
+
+Use server-only identity.mjs for explicit platform app grants, authorization-code + PKCE, short-lived profile and revocation. identitySession provides a bounded single-process session adapter. Existing runtime.mjs still supplies app runtime identity, database URL and storage access. See Developer Center identity-guide.md for exact callbacks, trusted-origin caveats and the single-route Next example.

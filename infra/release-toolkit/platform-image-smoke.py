@@ -5,7 +5,8 @@ This is incremental evidence: direct container replacement/rollback, API session
 and catalog continuity, worker once, and a separate synthetic database restore.
 It is NOT an updater-agent, production HTTPS, V5 activation or whole-host test.
 """
-import argparse, hashlib, json, os, re, secrets, subprocess, sys, time
+import argparse, base64, hashlib, json, os, re, secrets, subprocess, sys, time
+import urllib.parse
 import urllib.request, urllib.error
 from pathlib import Path
 
@@ -41,7 +42,8 @@ def wait_db(db):
 def psql(db,query):
     return docker('exec',db,'psql','-X','-U','postgres','-d','next_platform','-At','-v','ON_ERROR_STOP=1','-c',query).decode().strip()
 def request(port,path,body=None,cookie=None,origin=ORIGIN):
-    headers={'Accept':'application/json','Origin':origin}
+    headers={'Accept':'application/json'}
+    if origin is not None:headers['Origin']=origin
     if body is not None:headers['Content-Type']='application/json'
     if cookie:headers['Cookie']=cookie
     req=urllib.request.Request('http://127.0.0.1:'+str(port)+path,headers=headers,
@@ -132,6 +134,39 @@ def main():
         port=boot(components['core'],candidate['version'])
         require(app in logged(port,cookie)['apps'],'CATALOG_CONTINUITY')
         require(post(port,'register',{'name':'rejected','url':'https://example.invalid/'},cookie,'https://wrong.invalid')[0]==403,'ORIGIN_REJECTION')
+        if tuple(map(int,candidate['version'].split('-')[0].split('.')))>=(0,5,3):
+            require(post(port,'register',{'name':'Identity fixture','url':'https://identity-fixture.invalid/','version':'1.0.0'},cookie)[0]==200,'IDENTITY_REGISTER')
+            identity_app=next(x for x in logged(port,cookie)['apps'] if x['name']=='Identity fixture')
+            require(post(port,'visibility',{'id':identity_app['id'],'visible':True},cookie)[0]==200,'IDENTITY_PUBLISH')
+            def manage(data):return request(port,'/api/identity/admin',data,cookie)
+            status,client,_=manage({'action':'create','appId':identity_app['id']})
+            require(status==200 and client['redirectUri']=='https://identity-fixture.invalid/api/ailab/callback','IDENTITY_CLIENT')
+            require(manage({'action':'grant','clientId':client['clientId'],'userId':'root','role':'member'})[0]==200,'IDENTITY_GRANT')
+            verifier=secrets.token_urlsafe(32);state=secrets.token_urlsafe(32)
+            challenge=base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip('=')
+            fields={'action':'approve','clientId':client['clientId'],'redirectUri':client['redirectUri'],'state':state,'challenge':challenge}
+            class NoRedirect(urllib.request.HTTPRedirectHandler):
+                def redirect_request(self,*args,**kwargs):return None
+            req=urllib.request.Request('http://127.0.0.1:'+str(port)+'/api/identity/authorize',data=urllib.parse.urlencode(fields).encode(),headers={'Origin':ORIGIN,'Cookie':cookie,'Content-Type':'application/x-www-form-urlencoded'})
+            try:
+                urllib.request.build_opener(NoRedirect()).open(req,timeout=8)
+                raise Blocked('IDENTITY_REDIRECT_MISSING')
+            except urllib.error.HTTPError as e:
+                require(e.code==303,'IDENTITY_AUTHORIZE')
+                url=urllib.parse.urlsplit(e.headers['Location']);q=urllib.parse.parse_qs(url.query)
+                require(url.scheme+'://'+url.netloc+url.path==client['redirectUri'] and q['state']==[state],'IDENTITY_CALLBACK')
+                code=q['code'][0]
+            credentials={'clientId':client['clientId'],'clientSecret':client['clientSecret']}
+            payload={**credentials,'code':code,'verifier':verifier,'redirectUri':client['redirectUri']}
+            status,tokens,_=request(port,'/api/identity/token',payload,origin=None)
+            require(status==200 and tokens['profile']=={'sub':'root','name':'admin','appId':identity_app['id'],'role':'member'},'IDENTITY_EXCHANGE')
+            require(request(port,'/api/identity/token',payload,origin=None)[0]==400,'IDENTITY_REPLAY')
+            profile={**credentials,'accessToken':tokens['accessToken']}
+            require(request(port,'/api/identity/profile',profile,origin=None)[0]==200,'IDENTITY_PROFILE')
+            require(manage({'action':'revoke','clientId':client['clientId'],'userId':'root'})[0]==200,'IDENTITY_REVOKE')
+            require(request(port,'/api/identity/profile',profile,origin=None)[0]==401,'IDENTITY_REVOKED')
+            report['identitySmoke']='PASS'
+            print('PASS: real Core/PostgreSQL identity client, grant, one-time code exchange, role isolation and revocation.')
         report['checks']['candidateCoreSessionAndCatalog']='PASS'
         docker('run','--rm','--name',worker,'--label','ccvv.ota.fixture='+tag,'--pull','never','--network',network,
             '--memory','128m','--memory-swap','128m','--cpus','0.25','--cap-drop','ALL','--security-opt','no-new-privileges:true',

@@ -11,6 +11,7 @@ on:
       - 'apps/platform-web/lib/**'
       - 'packages/contracts/**'
       - 'tests/unit/product.test.mjs'
+      - 'tests/unit/identity.test.mjs'
       - 'tests/unit/routing.test.mjs'
       - 'tests/selfhost/**'
       - 'tests/installer/**'
@@ -40,7 +41,7 @@ jobs:
       - name: Build web application
         run: pnpm build
       - name: App management regression tests
-        run: pnpm test:product && node --test tests/unit/routing.test.mjs
+        run: pnpm test:product && node --test tests/unit/routing.test.mjs tests/unit/identity.test.mjs
       - name: Self-host regression tests
         run: pnpm test:selfhost
       - name: Installer regression tests

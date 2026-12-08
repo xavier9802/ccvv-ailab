@@ -24,3 +24,5 @@ __pycache__/
 
 /apps/platform-web/public/developer/native-cache-handler.cjs
 /apps/platform-web/public/developer/native-sdk.mjs
+
+/apps/platform-web/public/developer/identity-sdk.mjs
