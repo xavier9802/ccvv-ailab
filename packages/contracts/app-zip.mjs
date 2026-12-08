@@ -35,7 +35,7 @@ function manifestCheck(m){
  const entry=nativeLayout(m.entrypoint||'server.js').entrypoint;
  if(entry!==m.entrypoint)fail('APP_ZIP_ENTRYPOINT_INVALID');
  pwaProfile(m.pwa,m.basePath);
- if(m.configuration!==undefined)configurationSchema(m.configuration);
+ if(m.configuration!==undefined&&!configurationSchema(m.configuration).length)fail('APP_ZIP_CONFIGURATION_EMPTY');
  return m;
 }
 function parseExtra(b,start,length){let p=start,end=start+length;while(p<end){if(p+4>end)fail('APP_ZIP_EXTRA_INVALID');const id=b.readUInt16LE(p),n=b.readUInt16LE(p+2);p+=4;if(p+n>end||id===1)fail('APP_ZIP_EXTRA_INVALID');p+=n;}}
