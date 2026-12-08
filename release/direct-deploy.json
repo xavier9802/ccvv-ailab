@@ -1,5 +1,5 @@
 {
-  "version": "0.4.0-alpha.3",
-  "core": "ghcr.io/xavier9802/ccvv-ailab-core@sha256:8de01e7d178334c2e1fb11b42c528e901e3ed3d35b1ea782c05155e79189e5ea",
-  "worker": "ghcr.io/xavier9802/ccvv-ailab-worker@sha256:6cc55e88c9e9dabbf2065c685a0fb2a2ac72be4d4eef842f64ce4d5d16e329c0"
+  "version": "0.6.0",
+  "core": "ghcr.io/xavier9802/ccvv-ailab-core@sha256:19eedf0df71db3c6ff2e1f4701a28c0ecaad9e2d39da382618eec725759b2312",
+  "worker": "ghcr.io/xavier9802/ccvv-ailab-worker@sha256:cc03f3eb9b7e1b02bb1f6a110e8072428a0227db72444320a711c6da41cf44ac"
 }
