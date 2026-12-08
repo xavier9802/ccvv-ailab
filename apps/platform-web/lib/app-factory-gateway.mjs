@@ -43,6 +43,17 @@ async function body(req,form=false){
  const raw=Buffer.concat(parts).toString();if(form){const p=new URLSearchParams(raw);if(new Set(p.keys()).size!==[...p.keys()].length)die('FACTORY_DUPLICATE_FIELD');return Object.fromEntries(p)}
  let p;try{p=JSON.parse(raw)}catch{die('FACTORY_BODY')}if(!p||typeof p!=='object'||Array.isArray(p))die('FACTORY_BODY');return p;
 }
+// Image-only upgrades retain the existing Core read-only release-app mount.
+// An independent subdirectory and explicit enable marker are required.
+const defaultRoot='/run/release-app/app-factory';
+async function effectiveEnv(env){
+ if(env.NP_FACTORY_ENABLED==='false')die('FACTORY_NOT_CONFIGURED',503);
+ if(env.NP_FACTORY_ENABLED==='true')return env;
+ const marker=defaultRoot+'/enabled';let st;
+ try{st=await lstat(marker)}catch(e){if(e.code==='ENOENT')die('FACTORY_NOT_CONFIGURED',503);throw e}
+ if(!st.isFile()||st.isSymbolicLink()||st.size>16||(await readFile(marker,'utf8')).trim()!=='true')die('FACTORY_NOT_CONFIGURED',503);
+ return {...env,NP_FACTORY_ENABLED:'true',NP_FACTORY_PROFILE_FILE:defaultRoot+'/profile.json',NP_FACTORY_GITHUB_TOKEN_FILE:defaultRoot+'/controller.token'};
+}
 async function config(env){
  if(env.NP_FACTORY_ENABLED!=='true'||!env.NP_FACTORY_PROFILE_FILE)die('FACTORY_NOT_CONFIGURED',503);
  const st=await lstat(env.NP_FACTORY_PROFILE_FILE);if(!st.isFile()||st.isSymbolicLink()||st.size>131072)die('FACTORY_PROFILE_INVALID',503);
@@ -76,6 +87,7 @@ function matching(rows,j,p){const r=rows.filter(x=>x.display_title==='app-sign '
 export async function factoryGateway(req,store,op,env=process.env,fetcher=fetch){
  try{
   origin(env);if(!env.NP_SESSION_SECRET||env.NP_SESSION_SECRET.length<32||!env.NP_ADMIN_PASSWORD_HASH)die('AUTH_NOT_CONFIGURED',503);
+  env=await effectiveEnv(env);
   const p=await config(env),t=Date.now();
   if(op==='admin'){
    if(req.method==='GET'){const s=await store.read();admin(s,req,env);const d=state(s);return json({apps:p.apps,grants:d.grants,devices:d.tokens.filter(x=>x.exp>t).map(({id,userId,exp})=>({id,userId,exp})),users:[{id:'root',name:bootstrap(env).name},...s.users.map(({id,name})=>({id,name}))]})}
@@ -102,17 +114,23 @@ export async function factoryGateway(req,store,op,env=process.env,fetcher=fetch)
   const s=await store.read(),d=state(s),{u,rec}=authenticate(s,d,req,env,t);
   if(op==='profile'){const apps=p.apps.filter(a=>allowed(d,u.id).some(g=>g.appId===a.appId));return json({user:{id:u.id,name:u.name},expiresAt:rec.exp,apps,trust:{runtimes:p.trust.runtimes,keys:p.trust.keys.filter(k=>apps.some(a=>a.keyId===k.id)).map(k=>({id:k.id,publicKey:k.publicKey,appIds:k.appIds.filter(id=>apps.some(a=>a.appId===id)),idPrefixes:[],allowConfiguration:k.allowConfiguration===true,allowDatabase:k.allowDatabase===true,allowDbSchema:k.allowDbSchema===true,allowStatefulUpgrade:k.allowStatefulUpgrade===true,allowStorage:k.allowStorage===true}))}})}
   if(op==='logout'){await store.transact(s=>{const d=state(s);authenticate(s,d,req,env,t);d.tokens=d.tokens.filter(x=>x.id!==rec.id);return {value:true,audit:audit(u,'factory-device-logout',rec.id)}});return json({ok:true})}
+  if(op==='jobs'){if(!exact(b,''))die('FACTORY_ACTION_INVALID');return json({jobs:d.jobs.filter(j=>j.userId===u.id&&j.createdAt>t-30*86400000&&p.apps.some(a=>a.appId===j.request.appId)&&allowed(d,u.id).some(g=>g.appId===j.request.appId)).map(jobView)})}
   if(op==='release'){
-   const r=releaseRequest(b);const a=grant(d,u,p,r.appId);if(a.repository!==r.repository)die('FACTORY_SOURCE_FORBIDDEN',403);
-   const existing=await store.transact(s=>{const d=state(s);authenticate(s,d,req,env,t);grant(d,u,p,r.appId);prune(d,t);const old=d.jobs.find(x=>x.request.requestId===r.requestId);if(old){if(old.userId!==u.id||Object.keys(r).some(k=>old.request[k]!==r[k]))die('FACTORY_REQUEST_CONFLICT',409);return {value:jobView(old)}}if(d.jobs.length>=80||d.jobs.filter(x=>x.userId===u.id&&['DISPATCHING','REQUESTED','DISPATCH_UNKNOWN'].includes(x.status)).length>=3)die('FACTORY_JOB_LIMIT',429);d.jobs.push({request:r,userId:u.id,controlCommit:p.controlCommit,createdAt:t,status:'DISPATCHING'});size(s);return {value:null,audit:audit(u,'factory-release-request',r.requestId)}});
+   let r;try{r=releaseRequest(b)}catch{die('FACTORY_RELEASE_REQUEST_INVALID')};const a=grant(d,u,p,r.appId);if(a.repository!==r.repository)die('FACTORY_SOURCE_FORBIDDEN',403);
+   // Check provider and immutable controller identity before allocating a new task.
+   // Replays of persisted requests return their existing record without dispatch.
+   const prior=d.jobs.find(x=>x.request.requestId===r.requestId);
+   if(prior){if(prior.userId!==u.id||Object.keys(r).some(k=>prior.request[k]!==r[k]))die('FACTORY_REQUEST_CONFLICT',409);return json(jobView(prior))}
+   const provider=await github(p,env,fetcher,true);
+   const existing=await store.transact(s=>{const d=state(s);authenticate(s,d,req,env,t);grant(d,u,p,r.appId);prune(d,t);const old=d.jobs.find(x=>x.request.requestId===r.requestId);if(old){if(old.userId!==u.id||Object.keys(r).some(k=>old.request[k]!==r[k]))die('FACTORY_REQUEST_CONFLICT',409);return {value:jobView(old)}}if(d.jobs.length>=80||d.jobs.filter(x=>x.userId===u.id&&['DISPATCHING','REQUESTED','DISPATCH_UNKNOWN','RUNNING'].includes(x.status)).length>=3)die('FACTORY_JOB_LIMIT',429);d.jobs.push({request:r,userId:u.id,controlCommit:p.controlCommit,createdAt:t,status:'DISPATCHING'});size(s);return {value:null,audit:audit(u,'factory-release-request',r.requestId)}});
    if(existing)return json(existing);
-   let status='REQUESTED';try{const {call}=await github(p,env,fetcher,true);await call('/repos/'+p.controlRepo+'/actions/workflows/app-sign.yml/dispatches',{method:'POST',body:{ref:'main',inputs:{request_id:r.requestId,source_repo:r.repository,source_commit:r.commit,app_id:r.appId,version:r.version}}})}catch{status='DISPATCH_UNKNOWN'}
-   return json(await store.transact(s=>{const j=state(s).jobs.find(x=>x.request.requestId===r.requestId);j.status=status;return {value:jobView(j)}}),202);
+   let status='REQUESTED';try{await provider.call('/repos/'+p.controlRepo+'/actions/workflows/app-sign.yml/dispatches',{method:'POST',body:{ref:'main',inputs:{request_id:r.requestId,source_repo:r.repository,source_commit:r.commit,app_id:r.appId,version:r.version}}})}catch{status='DISPATCH_UNKNOWN'}
+   return json(await store.transact(s=>{const j=state(s).jobs.find(x=>x.request.requestId===r.requestId);if(j.status==='DISPATCHING')j.status=status;return {value:jobView(j)}}),202);
   }
   if(!['status','download'].includes(op)||!exact(b,'requestId')||!uuid(b.requestId))die('FACTORY_ACTION_INVALID');
   const j=d.jobs.find(x=>x.request.requestId===b.requestId&&x.userId===u.id);if(!j)die('FACTORY_JOB_NOT_FOUND',404);grant(d,u,p,j.request.appId);if(j.controlCommit!==p.controlCommit)die('FACTORY_CONTROLLER_CHANGED',409);
   const {call,token}=await github(p,env,fetcher);
-  const rows=await call('/repos/'+p.controlRepo+'/actions/workflows/app-sign.yml/runs?branch=main&event=workflow_dispatch&per_page=100'),run=matching(rows.workflow_runs??[],j,p);
+  const run=j.runId?matching([await call('/repos/'+p.controlRepo+'/actions/runs/'+j.runId)],j,p):matching((await call('/repos/'+p.controlRepo+'/actions/workflows/app-sign.yml/runs?branch=main&event=workflow_dispatch&per_page=100')).workflow_runs??[],j,p);
   if(!run)return json(jobView(j));
   const v=await store.transact(s=>{const d=state(s);authenticate(s,d,req,env,t);grant(d,u,p,j.request.appId);const x=d.jobs.find(x=>x.request.requestId===b.requestId&&x.userId===u.id);x.runId=run.id;x.status=run.status==='completed'?'COMPLETED':'RUNNING';x.conclusion=run.conclusion;return {value:jobView(x)}});
   if(op==='status')return json(v);
