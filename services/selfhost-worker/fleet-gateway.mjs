@@ -48,10 +48,10 @@ export async function publishFleetRoute({plan,previous=null,dir='/routes',revali
   catch{
    if(await read(path)!==next)fail('FLEET_GATEWAY_RECONCILIATION_REQUIRED');
    if(prior===null)await unlink(path);else{tmp=await stage(dir,prior);await rename(tmp,path);tmp=null}
-   await sync(dir);changed=false;
+   await sync(dir);
    if(previous){await probe(previous.spec,previous.publicOrigin,{attempts:5});await pwaProbe(previous.spec,previous.publicOrigin)}
    else await probe(plan.spec,plan.publicOrigin,{closed:true,attempts:5});
-   fail('FLEET_GATEWAY_RESTORED');
+   changed=false;fail('FLEET_GATEWAY_RESTORED');
   }
   await unlink(lock);await sync(dir);return {status:'PUBLISHED',appId:plan.appId,nodeId:plan.nodeId,fence:plan.fence};
  }catch(e){
