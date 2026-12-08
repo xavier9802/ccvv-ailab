@@ -9,7 +9,7 @@ import {createServer} from 'node:net';
 import {generateKeyPairSync} from 'node:crypto';
 import {createNativeStarter} from '../../scripts/app-factory-starter.mjs';
 import {runFactory} from '../../scripts/app-factory.mjs';
-import {signApproved} from '../../scripts/app-factory-sign.mjs';
+import {autoSign} from '../../scripts/app-factory-auto-sign.mjs';
 import {inspectPackage,extractPackage} from '../../packages/contracts/npkg2.mjs';
 const root=await mkdtemp(join(await realpath(tmpdir()),'ailab-factory-smoke-'));
 let child;
@@ -26,11 +26,12 @@ try{
  const prepared=join(root,'prepared'),review=await runFactory(['build',app,'.',join(app,'manifest.json'),sbom,prepared]);assert.equal(review.status,'PREPARED_NOT_SIGNED');
  // The test simulates a trusted reviewer and separate signer. Production must
  // physically isolate this process and never reuse this synthetic evidence.
- const control=join(root,'intent.json'),policyFile=join(root,'policy.json'),keyFile=join(root,'test.pem'),out=join(root,'test.npkg');
+ const policyFile=join(root,'policy.json'),keyFile=join(root,'test.pem'),out=join(root,'test.npkg');
  await writeFile(policyFile,JSON.stringify(policy));await writeFile(keyFile,privateKey.export({type:'pkcs8',format:'pem'}),{mode:0o600});
- const now=Math.floor(Date.now()/1000),intent={format:1,appId:id,version:m.version,keyId:'fixture',reviewSha256:review.reviewSha256,issuedAt:now,expiresAt:now+600};
- await writeFile(control,JSON.stringify(intent),{mode:0o600});
- const signed=await signApproved({prepared,intentFile:control,policyFile,keyFile,out});assert.equal(signed.status,'SIGNED_NOT_DEPLOYED');
+ const request={appId:id,version:m.version,repository:'fixture/factory',commit:'b'.repeat(40),requestId:'00000000-0000-4000-8000-000000000001'};
+ const source={id:123,full_name:request.repository,default_branch:'main',commit:request.commit};
+ const autoPolicy={format:1,grants:[{appId:id,repository:request.repository,repositoryId:123,slug,keyId:'fixture',capabilities:{allowConfiguration:false,allowDatabase:false,allowDbSchema:false,allowStatefulUpgrade:false,allowStorage:false}}]};
+ const signed=await autoSign({request,source,autoPolicy,trustPolicy:policy,trustPolicyFile:policyFile,prepared,keyFile,out});assert.equal(signed.status,'SIGNED_NOT_DEPLOYED');
  assert.equal((await runFactory(['inspect',out,policyFile])).sha256,signed.sha256);
  const descriptor=await runFactory(['describe',out,'fixture/factory',policyFile,join(root,'ailab-release.json')]);assert.equal(descriptor.descriptor.appId,id);
  const info=await inspectPackage(out,policy),dest=join(root,'extracted');await extractPackage(out,info,dest);
