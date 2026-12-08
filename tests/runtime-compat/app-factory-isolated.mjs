@@ -21,7 +21,13 @@ const source={id:123,full_name:request.repository,default_branch:'main',commit:r
 const autoPolicy={format:1,grants:[{appId:id,repository:request.repository,repositoryId:123,slug,keyId:'fixture',capabilities:{allowConfiguration:false,allowDatabase:false,allowDbSchema:false,allowStatefulUpgrade:false,allowStorage:false}}]};
 function cmd(exe,args,cwd){const r=spawnSync(exe,args,{cwd,encoding:'utf8',timeout:600000,maxBuffer:16*1024*1024});if(r.status!==0)throw Error(exe+' '+args[0]+' failed: '+r.stderr?.slice(-2000));return r.stdout}
 // Test-only scoped exception; never exported into the production policy.
-const fixtureReviews=doc=>doc.packages.filter(p=>p.name==='@img/sharp-libvips-linux-x64'&&p.licenseDeclared==='LGPL-3.0-or-later').map(p=>({appId:id,name:p.name,version:p.versionInfo,license:p.licenseDeclared,reviewer:'fixture-acceptance',reason:'Exercise exact exception machinery on non-distributed test fixture',evidence:'npm SPDX declaration; test only, no production rights approval',scope:'fixture-only',expires:'2099-12-31'}));
+const reviewedFixtureDependencies=new Set([
+ '@img/sharp-libvips-linux-x64@1.3.5|LGPL-3.0-or-later',
+ '@img/sharp-libvips-linuxmusl-x64@1.3.5|LGPL-3.0-or-later',
+ '@img/sharp-wasm32@0.35.6|Apache-2.0 AND LGPL-3.0-or-later AND MIT',
+ 'caniuse-lite@1.0.30001832|CC-BY-4.0'
+]);
+const fixtureReviews=doc=>doc.packages.filter(p=>reviewedFixtureDependencies.has(p.name+'@'+p.versionInfo+'|'+p.licenseDeclared)).map(p=>({appId:id,name:p.name,version:p.versionInfo,license:p.licenseDeclared,reviewer:'fixture-acceptance',reason:'Exercise exact exception machinery on non-distributed test fixture',evidence:'npm SPDX declaration; test only, no production rights approval',scope:'fixture-only',expires:'2099-12-31'}));
 const checkFixtureSbom=doc=>checkSbom(doc,{appId:id,reviews:fixtureReviews(doc),fixture:true});
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 if(op==='build'){
