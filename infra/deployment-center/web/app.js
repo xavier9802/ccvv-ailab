@@ -12,7 +12,7 @@ function controls(){
 }
 async function api(path,data){
  const options=data===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json','X-AILAB-Deploy':'1'},body:typeof data==='string'?data:JSON.stringify(data)};
- const r=await fetch(path,options);const result=await r.json();
+ const r=await fetch(path.replace(/^\//,''),options);const result=await r.json();
  if(!r.ok)throw Error(result.error||'REQUEST_FAILED');return result;
 }
 async function refresh(){
@@ -24,7 +24,7 @@ async function refresh(){
 async function perform(fn){if(busy)return;busy=true;controls();try{await fn()}catch(e){message(e.message)}finally{busy=false;await refresh();controls()}}
 function resetPlan(){plan=null;$('plan').textContent='正在校验版本…';$('details').hidden=true;controls()}
 async function check(path,data){
- resetPlan();let p;if(data instanceof ArrayBuffer){const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/zip','X-AILAB-Deploy':'1'},body:data});p=await r.json();if(!r.ok)throw Error(p.error||'REQUEST_FAILED')}else{p=await api(path,data)};
+ resetPlan();let p;if(data instanceof ArrayBuffer){const r=await fetch(path.replace(/^\//,''),{method:'POST',headers:{'Content-Type':'application/zip','X-AILAB-Deploy':'1'},body:data});p=await r.json();if(!r.ok)throw Error(p.error||'REQUEST_FAILED')}else{p=await api(path,data)};
  if(!p.release||typeof p.digest!=='string')throw Error('INVALID_PLAN');
  plan=p;$('plan').textContent='目标版本 '+p.release.version+' · 已通过来源认证及服务器预检';
  $('details').textContent=JSON.stringify({mode:p.mode||'ota',sourceCommit:p.sourceCommit||null,baseline:p.baseline||null,...p.release},null,2);$('details').hidden=false;message('请核对目标版本后确认部署。');
