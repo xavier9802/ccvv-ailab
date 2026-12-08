@@ -32,7 +32,8 @@
     "test:release": "python3 -m unittest discover -s tests/release-toolkit -v",
     "test:release-system": "node --test tests/release-system/*.test.mjs",
     "native:builder": "node scripts/native-builder.mjs",
-    "app:release": "node scripts/app-release.mjs"
+    "app:release": "node scripts/app-release.mjs",
+    "fleet:agent": "node scripts/node-agent.mjs"
   },
   "license": "UNLICENSED"
 }

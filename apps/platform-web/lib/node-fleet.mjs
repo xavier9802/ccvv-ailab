@@ -18,7 +18,7 @@ export async function fleetHandler(req,store,op,env=process.env){
     const p=await body(req),r=nodeReport(p.report),s=await store.read(),candidate=(s.fleetNodes??[]).find(n=>n.id===r.nodeId);
     // Reject unsigned, stale and excessive reports before opening a write transaction.
     acceptReport(candidate,p);
-    return json(await store.transact(s=>{const nodes=s.fleetNodes??[],i=nodes.findIndex(n=>n.id===r.nodeId);if(i<0)fail('FLEET_NODE_INACTIVE',403);nodes[i]=acceptReport(nodes[i],p);return {value:{ok:true,receivedAt:nodes[i].receivedAt}}}));
+    return json(await store.transact(s=>{const nodes=s.fleetNodes??[],i=nodes.findIndex(n=>n.id===r.nodeId);if(i<0)fail('FLEET_NODE_INACTIVE',403);nodes[i]=acceptReport(nodes[i],p);if(Buffer.byteLength(JSON.stringify(s))>480000)fail('CATALOG_STORAGE_LIMIT',409);return {value:{ok:true,receivedAt:nodes[i].receivedAt}}}));
    }finally{ingress--}
   }
   if(op!=='admin')fail('FLEET_OPERATION_INVALID',404);
@@ -35,7 +35,7 @@ export async function fleetHandler(req,store,op,env=process.env){
     const node={id:randomUUID(),name:p.name.trim(),...key,enabled:true,createdAt:new Date().toISOString()};nodes.push(node);target=node.id;
    }else{
     const i=nodes.findIndex(n=>n.id===p.id);if(i<0)fail('FLEET_NODE_NOT_FOUND',404);target=nodes[i].id;
-    if(p.action==='disable')nodes[i].enabled=false;
+    if(p.action==='disable'){nodes[i].enabled=false;delete nodes[i].report;delete nodes[i].receivedAt;}
     else if(p.action==='enable')nodes[i].enabled=true;
     else if(p.action==='remove'){if(nodes[i].enabled)fail('FLEET_DISABLE_FIRST',409);nodes.splice(i,1)}
     else fail('FLEET_ACTION_INVALID');

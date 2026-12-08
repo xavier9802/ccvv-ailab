@@ -44,3 +44,7 @@ Cache Components / PPR：使用 Next.js 16 的 cacheComponents:true，沿用上�
 ## 6. 应用独立发行（V5.4）
 
 开发者中心《应用发行规范》说明如何使用已签名 NPKG 和经审核的安装策略生成 GitHub Release 元数据。管理员审核后通过应用市场在线安装或更新。应用市场不自动授予发行者信任。
+
+## 7. V6.0 Fleet Foundation（开发里程碑）
+
+《节点接入规范》描述可选节点观测及容量评估；不改变 V5.4 本地应用安装机制。
