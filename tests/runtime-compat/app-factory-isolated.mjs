@@ -20,6 +20,9 @@ const request={appId:id,version:'1.0.0',repository:'fixture/estimate',commit:'b'
 const source={id:123,full_name:request.repository,default_branch:'main',commit:request.commit};
 const autoPolicy={format:1,grants:[{appId:id,repository:request.repository,repositoryId:123,slug,keyId:'fixture',capabilities:{allowConfiguration:false,allowDatabase:false,allowDbSchema:false,allowStatefulUpgrade:false,allowStorage:false}}]};
 function cmd(exe,args,cwd){const r=spawnSync(exe,args,{cwd,encoding:'utf8',timeout:600000,maxBuffer:16*1024*1024});if(r.status!==0)throw Error(exe+' '+args[0]+' failed: '+r.stderr?.slice(-2000));return r.stdout}
+// Test-only scoped exception; never exported into the production policy.
+const fixtureReviews=doc=>doc.packages.filter(p=>p.name==='@img/sharp-libvips-linux-x64'&&p.licenseDeclared==='LGPL-3.0-or-later').map(p=>({appId:id,name:p.name,version:p.versionInfo,license:p.licenseDeclared,reviewer:'fixture-acceptance',reason:'Exercise exact exception machinery on non-distributed test fixture',evidence:'npm SPDX declaration; test only, no production rights approval',scope:'fixture-only',expires:'2099-12-31'}));
+const checkFixtureSbom=doc=>checkSbom(doc,{appId:id,reviews:fixtureReviews(doc),fixture:true});
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 if(op==='build'){
  await mkdir(root);const app=join(root,'source'),prepared=join(root,'prepared');
@@ -33,7 +36,7 @@ if(op==='build'){
  cmd('npm',['install','--package-lock-only','--ignore-scripts','--no-audit','--no-fund'],app);
  cmd('npm',['ci','--no-audit','--no-fund'],app);cmd('npm',['run','typecheck'],app);cmd('npm',['test'],app);
  const sbom=join(root,'sbom.json'),raw=cmd('npm',['sbom','--omit=dev','--sbom-format=spdx'],app);
- await writeFile(sbom,raw);const checked=checkSbom(JSON.parse(raw));console.log('Actual npm SPDX gate:',checked);
+ await writeFile(sbom,raw);const checked=checkFixtureSbom(JSON.parse(raw));console.log('Actual npm SPDX gate:',checked);
  // This fixture has no distribution authorization. The actual SPDX is retained
  // for dependency validation; its notice is explicitly test-only.
  await writeFile(join(app,'licenses/NOTICE'),'FIXTURE ONLY - NOT APPROVED FOR DISTRIBUTION\n');
@@ -43,7 +46,7 @@ if(op==='build'){
  console.log('PASS: real application business tests and actual SPDX, prepared archive without signing key');
 }else if(op==='sign'){
  const prepared=join(root,'verified');cmd('python3',[join(repo,'infra/app-factory/unpack-prepared.py'),join(root,'prepared.tar.gz'),prepared],repo);
- checkSbom(JSON.parse(await readFile(join(prepared,'stage/sbom.spdx.json'),'utf8')));
+ checkFixtureSbom(JSON.parse(await readFile(join(prepared,'stage/sbom.spdx.json'),'utf8')));
  const manifest=JSON.parse(await readFile(join(root,'committed-manifest.json'),'utf8'));
  const {privateKey,publicKey}=generateKeyPairSync('ed25519'),policy={keys:[{id:'fixture',appIds:[id],publicKey:publicKey.export({type:'spki',format:'pem'})}],runtimes:runtime};
  const d=await mkdtemp(join(await realpath(tmpdir()),'factory-sign-fixture-'));let child;
