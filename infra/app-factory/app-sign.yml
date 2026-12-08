@@ -121,6 +121,7 @@ jobs:
           slug=$(node -p 'require(process.argv[1]).slug' "$RUNNER_TEMP/grant.json")
           gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/app-$slug-v" --jq '.[].ref' > "$RUNNER_TEMP/tags.txt"
           node scripts/app-factory-request.mjs version "$RUNNER_TEMP/grant.json" "$RUNNER_TEMP/tags.txt" "$APP_VERSION"
+          GH_TOKEN="$SOURCE_TOKEN" gh api -H 'Accept: application/vnd.github.raw+json' "repos/$SOURCE_REPO/contents/manifest.json?ref=$SOURCE_COMMIT" > "$RUNNER_TEMP/committed-manifest.json"
           python3 infra/app-factory/unpack-prepared.py "$RUNNER_TEMP/incoming/prepared.tar.gz" "$RUNNER_TEMP/verified"
           node scripts/app-factory-license.mjs "$RUNNER_TEMP/verified/stage/sbom.spdx.json"
       - name: Seal and verify exact package (never execute application code)
@@ -135,7 +136,7 @@ jobs:
           printf '%s\n' "$PUBLISHER_KEY" > "$key"
           unset PUBLISHER_KEY
           mkdir "$RUNNER_TEMP/signed"
-          node scripts/app-factory-auto-sign.mjs sign "$RUNNER_TEMP/request.json" "$RUNNER_TEMP/source.json" policy/auto-sign.json policy/installer-trust.json "$RUNNER_TEMP/verified" "$key" "$RUNNER_TEMP/signed/app.npkg" > "$RUNNER_TEMP/signed/sign-result.json"
+          node scripts/app-factory-auto-sign.mjs sign "$RUNNER_TEMP/request.json" "$RUNNER_TEMP/source.json" policy/auto-sign.json policy/installer-trust.json "$RUNNER_TEMP/verified" "$key" "$RUNNER_TEMP/signed/app.npkg" "$RUNNER_TEMP/committed-manifest.json" > "$RUNNER_TEMP/signed/sign-result.json"
           node scripts/app-factory.mjs inspect "$RUNNER_TEMP/signed/app.npkg" policy/installer-trust.json
           cd "$RUNNER_TEMP/signed"
           sha256sum app.npkg > app.npkg.sha256
