@@ -1,4 +1,4 @@
-import {nodeRemovalBlocked} from '../../../packages/contracts/fleet-dispatch.mjs';
+import {expireDispatch,nodeRemovalBlocked} from '../../../packages/contracts/fleet-dispatch.mjs';
 import {randomUUID} from 'node:crypto';
 import {actor,fail} from './catalog.mjs';
 import {nodeKey,nodeReport,acceptReport,fleetStatus,placementPreview,MAX_NODES} from '../../../packages/contracts/node-fleet.mjs';
@@ -7,7 +7,7 @@ const session=req=>req.headers.get('cookie')?.split(';').map(x=>x.trim()).find(x
 const admin=(s,req,env)=>{const u=actor(s,session(req),env);if(u?.role!=='admin')fail('FORBIDDEN',403);return u};
 async function body(req){if(req.headers.get('content-type')?.split(';')[0]!=='application/json')fail('FLEET_JSON_REQUIRED',415);const reader=req.body?.getReader();if(!reader)fail('FLEET_BODY_INVALID');let timer,n=0,parts=[];const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>reject(Object.assign(Error('FLEET_BODY_TIMEOUT'),{status:408})),5000)});try{while(true){const {done,value}=await Promise.race([reader.read(),timeout]);if(done)break;n+=value.length;if(n>8192)fail('FLEET_BODY_LIMIT',413);parts.push(value)}}finally{clearTimeout(timer);void reader.cancel().catch(()=>{})}let v;try{v=JSON.parse(Buffer.concat(parts).toString('utf8'))}catch{fail('FLEET_BODY_INVALID')}if(!v||typeof v!=='object'||Array.isArray(v))fail('FLEET_BODY_INVALID');return v}
 const audit=(u,action,target)=>({id:randomUUID(),actor:u.name,action,target,createdAt:new Date().toISOString()});
-const view=(s)=>({mode:'observe-only',nodes:(s.fleetNodes??[]).map(n=>({...n,status:fleetStatus(n)}))});
+const view=(s)=>{const d=s.dispatch?expireDispatch(s.dispatch,Math.max(Date.now(),s.dispatch.lastClock)):null;return {mode:'observe-only',nodes:(s.fleetNodes??[]).map(n=>({...n,status:fleetStatus(n)})),dispatch:{jobs:(d?.jobs??[]).map(j=>({id:j.id,appId:j.appId,nodeId:j.nodeId,operation:j.operation,version:j.version,status:j.status,createdAt:j.createdAt,claimedAt:j.claimedAt,startedAt:j.startedAt,completedAt:j.completedAt,releasedAt:j.releasedAt,leaseUntil:j.leaseUntil,progress:j.progress??null})),assignments:(d?.assignments??[]).map(a=>({appId:a.appId,nodeId:a.nodeId,version:a.version,fence:a.fence}))}}};
 let ingress=0;
 export async function fleetHandler(req,store,op,env=process.env){
  try{
