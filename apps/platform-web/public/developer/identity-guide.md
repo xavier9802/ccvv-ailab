@@ -23,3 +23,29 @@
 ## 轻量化和边界
 
 客户端 30、授权 300、待兑换码 100、短期凭证 200、未过期平台会话撤销记录 512；过期记录按需清理，使用现有 catalog 大小门禁。没有第三方 SDK 依赖。部署中心独立账号不参与 SSO。
+
+
+## 可直接使用的单实例 Next.js 会话适配器
+
+SDK 提供 identitySession，可在一个动态 Route Handler 中完成登录、回调、当前身份和退出，无须应用自己编写 PKCE 或保存 token 的逻辑。示例：app/api/ailab/[action]/route.ts（将 SDK 文件路径改为项目实际路径）。
+
+    import {identityClient,identitySession} from '@/lib/identity-sdk.mjs'
+    export const runtime = 'nodejs'
+    export const dynamic = 'force-dynamic'
+    const client = identityClient({
+      origin: process.env.APP_AILAB_ORIGIN!,
+      clientId: process.env.APP_AILAB_CLIENT_ID!,
+      clientSecret: process.env.APP_AILAB_CLIENT_SECRET!,
+      redirectUri: process.env.APP_AILAB_CALLBACK!,
+    })
+    const service = identitySession({
+      client, appOrigin: process.env.APP_PUBLIC_ORIGIN!,
+      basePath: process.env.AILAB_BASE_PATH || '',
+    })
+    async function route(req:Request,{params}:{params:Promise<{action:string}>}){
+      return service.handle(req,(await params).action)
+    }
+    export const GET = route
+    export const POST = route
+
+应用登录按钮使用同源 POST 表单提交到应用 basePath + /api/ailab/login；当前身份 GET /api/ailab/profile；退出 POST /api/ailab/logout。回调固定 GET /api/ailab/callback。适配器使用 HttpOnly、Secure、SameSite=Lax、路径限定的随机 Cookie，只在内存保存 PKCE 和 token；会话最多 128 个，进程重启即失效。受保护服务端业务请求应使用 service.current(req) 并结合业务权限。不要在不同 Next route bundle 中依赖该 Map 共享；多进程应用改用前述低层 SDK 和自有服务端会话存储。应用页面自身仍应处理 CSRF。

@@ -8,7 +8,7 @@ import {initial,passwordHash,signSession,bootstrap} from '../../apps/platform-we
 import {localStore} from '../../apps/platform-web/lib/store.mjs';
 import {identityHandler} from '../../apps/platform-web/lib/identity.mjs';
 import {handler} from '../../apps/platform-web/lib/http.mjs';
-import {identityClient} from '../../sdk/native/identity.mjs';
+import {identityClient,identitySession} from '../../sdk/native/identity.mjs';
 const origin='https://ailab.fixture.invalid',env={NP_STORAGE:'local',NODE_ENV:'production',NP_PUBLIC_ORIGIN:origin,NP_ADMIN_PASSWORD_HASH:passwordHash('fixture password 123'),NP_SESSION_SECRET:'fixture-session-secret-'.repeat(4)};
 const opaque=()=>randomBytes(32).toString('base64url');
 const reader={id:'fixture-reader',name:'reader',role:'viewer',password:passwordHash('reader password 123'),rev:'r1'};
@@ -80,4 +80,22 @@ test('SDK creates random PKCE and validates callback state before network',async
  const p=sdk.begin(),q=sdk.begin(),u=new URL(p.url);assert.notEqual(p.state,q.state);assert.notEqual(p.verifier,q.verifier);assert.equal(u.searchParams.get('challenge'),createHash('sha256').update(p.verifier).digest('base64url'));assert.ok(!p.url.includes(p.verifier));
  await assert.rejects(sdk.exchange({code:opaque(),state:q.state,pending:p}),/AILAB_IDENTITY_STATE/);
  console.log('PASS: scoped identity client, exact callback, PKCE, atomic code exchange, grant and token revocation tests.');
+});
+
+test('application session adapter binds pending cookie, consumes callback, protects logout and hides tokens',async()=>{
+ const origin='https://app.fixture.invalid',base='/apps/fixture',secret=opaque(),access=opaque();
+ let p,revoked=false;
+ const client={begin(){p={state:opaque(),verifier:opaque(),expiresAt:Date.now()+300000,url:'https://ailab.fixture.invalid/api/identity/authorize'};return p},async exchange({state,pending}){assert.equal(state,p.state);assert.equal(pending.verifier,p.verifier);return {accessToken:access,expiresIn:300,profile:{sub:'reader'}}},async profile(t){assert.equal(t,access);if(revoked)throw Error('revoked');return {profile:{sub:'reader',role:'member'},expiresIn:299}},async revoke(t){assert.equal(t,access);revoked=true}};
+ const s=identitySession({client,appOrigin:origin,basePath:base});
+ const req=(action,method='GET',cookie='',from=origin,query='')=>new Request(origin+base+'/api/ailab/'+action+query,{method,headers:{...(cookie?{cookie}:{}),...(method==='POST'?{origin:from}:{})}});
+ assert.equal((await s.handle(req('login','POST','','https://evil.invalid'),'login')).status,403);
+ const start=await s.handle(req('login','POST'),'login');assert.equal(start.status,303);const pc=start.headers.get('set-cookie').split(';')[0];assert.ok(!pc.includes(p.verifier));
+ const query='?code='+opaque()+'&state='+p.state;
+ assert.equal((await s.handle(req('callback','GET','','',query),'callback')).status,400);
+ const done=await s.handle(req('callback','GET',pc,'',query),'callback');assert.equal(done.status,303);assert.equal(done.headers.get('location'),base+'/');const sc=done.headers.getSetCookie().find(c=>c.includes('-session=')).split(';')[0];assert.ok(!sc.includes(access)&&!sc.includes(secret));
+ assert.equal((await s.handle(req('callback','GET',pc,'',query),'callback')).status,400);
+ const profile=await s.handle(req('profile','GET',sc),'profile');assert.deepEqual(await profile.json(),{profile:{sub:'reader',role:'member'}});
+ assert.equal((await s.handle(req('logout','POST',sc,'https://evil.invalid'),'logout')).status,403);
+ assert.equal((await s.handle(req('logout','POST',sc),'logout')).status,200);assert.ok(revoked);
+ assert.equal((await s.handle(req('profile','GET',sc),'profile')).status,401);
 });
