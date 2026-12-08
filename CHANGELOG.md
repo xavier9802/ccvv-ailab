@@ -1,3 +1,9 @@
+# 0.5.3 — Identity & Services
+- Opt-in platform account integration for published apps, exact HTTPS callback, confidential client and explicit per-user member/manager grants. Same-origin path apps require explicit trust; no platform admin privilege inheritance.
+- One-time 60-second PKCE authorization codes and opaque, app-bound access tokens up to five minutes, hashed at rest. Credential rotation, account removal, lifecycle revocation and bounded catalog storage. Platform logout revokes the current server-side session. Older Core on rollback does not understand the new revocation list; rotate session secret after rollback if revocation continuity is required.
+- Add identity admin panel, server-only SDK, bounded single-process Next.js session adapter and guide. Existing health, runtime identity, database and storage SDK remains. No OAuth/OIDC certification, external IdP federation, new infrastructure or general shared business-data access.
+- Require identity tests and real candidate Core/PostgreSQL identity smoke for direct package; exact V0.5.2 baseline.
+
 # 0.5.2 — Native Builder 3.0 (trusted external Next.js build and reviewed packaging)
 - Native builder diagnoses explicit workspaces, npm/pnpm lockfiles and manager pins; optional clean external locked install/build, validates actual Next standalone layout, PWA resources and bounded artifact inventory.
 - Separate prepare/seal phases bind review digest to exact manifest, SBOM, file index and publisher policy; verify every payload byte and internal link before creating NPKG3, never overwrite an existing package. No signing key on build host.

@@ -179,12 +179,14 @@ def main():
         and 'V5 PWA contract' in log,
         ['ci-tests.log'],'BROWSER_PWA_EVIDENCE_MISSING')
     security=load(root/'security-evidence.json')
+    identity_required=tuple(int(x) for x in version.split('.'))>=(0,5,3)
+    identity_ok=not identity_required or ('PASS: scoped identity client, exact callback, PKCE, atomic code exchange, grant and token revocation tests.' in log and 'application session adapter binds pending cookie, consumes callback, protects logout and hides tokens' in log)
     add('security',
         security.get('format')==1 and security.get('sourceCommit')==candidate['sourceCommit']
         and security.get('dependencyAudit')=='PASS' and security.get('unitIntegrationTests')=='PASS'
         and security.get('containerIsolation')=='PASS'
         and 'real non-root read-only Docker' in log
-        and 'scoped role, cross-database isolation' in log,
+        and 'scoped role, cross-database isolation' in log and identity_ok,
         ['ci-tests.log','security-evidence.json'],'SECURITY_EVIDENCE_MISSING')
     image_files=[k for k in files if k.endswith('.spdx.json')]
     image_files=[k for k in image_files if k!='sbom.spdx.json']

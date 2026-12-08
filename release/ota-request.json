@@ -1,9 +1,9 @@
 {
-  "version": "0.5.2",
+  "version": "0.5.3",
   "channel": "stable",
   "stage": "stable",
   "worker": true,
-  "notes": "CCVV AILAB V0.5.2 · Native Builder 3.0：通用 Next.js 可信构建机项目诊断、npm/pnpm 锁定构建、NPKG3 精确制品审核绑定、发行者策略校验及独立签名、完整解包验证；开发者中心提供通用打包操作说明。保持 NPKG3 0.5.x ABI 与 Native Runtime 3.0，生产服务器不执行任意 Git 源码，不新增数据库、网络服务或付费基础设施。",
+  "notes": "CCVV AILAB V0.5.3 · Identity & Services：统一账号、应用客户端登记、独立应用级角色、一次性 PKCE 授权码、短期身份凭证及撤销、服务端会话适配器和开发者 SDK。保留既有账号、NPKG3 ABI、应用数据隔离及部署安全门禁。现有 PostgreSQL catalog 兼容增量字段，无新数据库或收费服务。",
   "rollbackCompatible": true,
   "waivers": {},
   "catchupCompatibility": null
