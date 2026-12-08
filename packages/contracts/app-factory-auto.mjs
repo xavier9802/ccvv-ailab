@@ -12,7 +12,7 @@ const key=/^[A-Za-z0-9_-]{1,64}$/;
 const exact=(o,fields)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).sort().join(',')===fields;
 const bools=['allowConfiguration','allowDatabase','allowDbSchema','allowStatefulUpgrade','allowStorage'];
 export function releaseRequest(r){
- if(!exact(r,'appId,commit,requestId,repository,version')||!repo.test(r.repository??'')||!sha.test(r.commit??'')||!uuid.test(r.requestId??'')||!id.test(r.appId??'')||r.appId.length>100||!semver.test(r.version??'')||r.version.length>32)fail('FACTORY_RELEASE_REQUEST_INVALID');
+ if(!exact(r,'appId,commit,repository,requestId,version')||!repo.test(r.repository??'')||!sha.test(r.commit??'')||!uuid.test(r.requestId??'')||!id.test(r.appId??'')||r.appId.length>100||!semver.test(r.version??'')||r.version.length>32)fail('FACTORY_RELEASE_REQUEST_INVALID');
  return r;
 }
 export function autoGrant(policy,request){
