@@ -84,3 +84,11 @@ test('node CLI uses actual HTTPS with trusted CA, rejects untrusted TLS and repo
  const s=await store.read();assert.equal(s.fleetNodes.length,2);assert.ok(s.fleetNodes.every(n=>fleetStatus(n)==='online'));assert.notEqual(s.fleetNodes[0].fingerprint,s.fleetNodes[1].fingerprint);
  console.log('PASS: actual Node CLI processes, trusted fixture TLS and two independent signed node heartbeats; untrusted certificate rejected.');
 });
+
+test('node with remote ownership cannot be removed',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'ailab-fleet-owned-'));t.after(()=>rm(dir,{recursive:true,force:true}));const store=localStore(join(dir,'catalog.json')),cookie='np_session='+signSession(bootstrap(env),env.NP_SESSION_SECRET);
+ const id=randomUUID();
+ await store.transact(s=>{s.fleetNodes=[{id,enabled:false}];s.dispatch={jobs:[],assignments:[{nodeId:id,appId:'com.test.remote'}]};return {value:true}});
+ const req=new Request(origin+'/api/fleet/admin',{method:'POST',headers:{cookie,origin,'Content-Type':'application/json'},body:JSON.stringify({action:'remove',id})});
+ const res=await fleetHandler(req,store,'admin',env);assert.equal(res.status,409);assert.equal((await res.json()).error,'FLEET_NODE_OWNS_WORK');
+});

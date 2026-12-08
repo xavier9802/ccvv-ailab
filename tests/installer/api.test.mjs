@@ -23,3 +23,11 @@ test('all data-destructive restore operations require explicit server-side confi
  }
  const r=await c.call('lifecycle',{id:'com.test.sample',operation:'restore-data',confirmDataRestore:true});assert.equal(r.status,200);assert.equal((await r.json()).status,'QUEUED');
 });
+
+test('remote pending task blocks local installer begin before any upload',async t=>{
+ const c=await context(t);
+ await c.store.transact(s=>{s.dispatch={jobs:[{status:'UNCERTAIN',appId:'com.test.remote'}],assignments:[]};return {value:true}});
+ const denied=await c.call('begin',{size:32});assert.equal(denied.status,409);assert.equal((await denied.json()).error,'FLEET_INSTALLER_CONFLICT');
+ await c.store.transact(s=>{s.dispatch.jobs[0].status='SUCCEEDED';s.dispatch.jobs[0].releasedAt=1;s.dispatch.assignments=[{appId:'com.test.remote'}];return {value:true}});
+ assert.equal((await c.call('begin',{size:32})).status,200);
+});

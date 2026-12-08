@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {mkdtemp,rm,writeFile,readFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
 import {generateKeyPairSync,randomUUID} from 'node:crypto';
 import {initialDispatch,enqueueDispatch,claimDispatch,startDispatch,expireDispatch,finishDispatch,reconcileDispatch,terminalReceipt,acknowledgeRelease} from '../../packages/contracts/fleet-dispatch.mjs';
-import {provisionJournal,inspectExecution,reserveExecution,recordObservation,releaseExecution,signStartGrant,signTerminalReceipt} from '../../packages/contracts/fleet-execution-guard.mjs';
+import {provisionJournal,inspectExecution,reserveExecution,recordObservation,releaseExecution,signStartGrant,signTerminalReceipt,createNodeRequest} from '../../packages/contracts/fleet-execution-guard.mjs';
 const now=1700000000000;
 function setup(){
  const nodeId=randomUUID(),node={id:nodeId,enabled:true,receivedAt:now,report:{nodeId,arch:'x64',sentAt:now,memoryAvailableMiB:4096,diskFreeMiB:30000,cpuCount:4,load1Milli:100}};
@@ -75,4 +77,14 @@ test('missing or corrupt journal cannot be recreated by reserve',async t=>{
  await rm(join(opts.directory,'journal.json'));
  await assert.rejects(reserveExecution(request));
  await assert.rejects(provisionJournal(opts),/EEXIST/);
+});
+
+test('durable node counter is preserved across real process restart',async t=>{
+ const {opts,root}=await fixture(t),node=generateKeyPairSync('ed25519'),privateKey=node.privateKey.export({type:'pkcs8',format:'pem'});
+ const keyFile=join(root,'node.pem');await writeFile(keyFile,privateKey,{mode:0o600});
+ const first=await createNodeRequest(opts,{action:'claim',payload:{},privateKey,now});
+ assert.equal(first.request.counter,1);
+ const moduleURL=new URL('../../packages/contracts/fleet-execution-guard.mjs',import.meta.url).href;
+ const script="import {createNodeRequest} from "+JSON.stringify(moduleURL)+";import {readFile} from 'node:fs/promises';const o=JSON.parse(process.argv[1]);const k=await readFile(process.argv[2]);console.log(JSON.stringify(await createNodeRequest(o,{action:'claim',payload:{},privateKey:k,now:"+now+"})))";
+ const child=await promisify(execFile)(process.execPath,['--input-type=module','-e',script,JSON.stringify(opts),keyFile]);assert.equal(JSON.parse(child.stdout).request.counter,2);assert.equal((await inspectExecution(opts)).requestCounter,2);
 });

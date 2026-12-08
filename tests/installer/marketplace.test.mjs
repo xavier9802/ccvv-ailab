@@ -68,3 +68,11 @@ test('marketplace signed package descriptor, bounded streaming and exact signed 
  await assert.rejects(downloadRelease(d,out,{diskRoot:dir,fetcher:ok}),/EEXIST/);assert.deepEqual(await readFile(out),raw);
  console.log('PASS: marketplace immutable catalog, bounded GitHub download, signed package and exact release binding tests.');
 });
+
+test('marketplace cannot allocate local install for a remotely owned app',async t=>{
+ const dir=await context(t),store=localStore(join(dir,'catalog.json')),cookie='np_session='+signSession(bootstrap(env),env.NP_SESSION_SECRET);
+ const call=p=>marketplaceHandler(new Request(env.NP_PUBLIC_ORIGIN+'/api/marketplace',{method:'POST',headers:{cookie,origin:env.NP_PUBLIC_ORIGIN,'Content-Type':'application/json'},body:JSON.stringify(p)}),store,env);
+ const row=await (await call({action:'publish',release:descriptor,confirmed:true})).json();
+ await store.transact(s=>{s.dispatch={jobs:[],assignments:[{appId:descriptor.appId}]};return {value:true}});
+ const r=await call({action:'begin',id:row.id,confirmed:true});assert.equal(r.status,409);assert.equal((await r.json()).error,'FLEET_INSTALLER_CONFLICT');
+});
