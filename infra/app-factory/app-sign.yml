@@ -1,0 +1,155 @@
+# Install ONLY in a dedicated, private, administrator-controlled signing repo.
+# Business-source agents must not have Contents write in this control repository.
+name: AILAB App Signing
+run-name: app-sign ${{ inputs.request_id }}
+on:
+  workflow_dispatch:
+    inputs:
+      request_id: {required: true, type: string}
+      source_repo: {required: true, type: string}
+      source_commit: {required: true, type: string}
+      app_id: {required: true, type: string}
+      version: {required: true, type: string}
+permissions:
+  contents: read
+concurrency:
+  group: app-factory-private-release
+  cancel-in-progress: false
+env:
+  REQ_ID: ${{ inputs.request_id }}
+  SOURCE_REPO: ${{ inputs.source_repo }}
+  SOURCE_COMMIT: ${{ inputs.source_commit }}
+  APP_ID: ${{ inputs.app_id }}
+  APP_VERSION: ${{ inputs.version }}
+jobs:
+  authorize:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.gate.outputs.tag }}
+      key_id: ${{ steps.gate.outputs.key_id }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '22.16.0'}
+      - name: Authorize source, exact commit and immutable version
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_TOKEN: ${{ secrets.APP_FACTORY_SOURCE_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
+          node scripts/app-factory-request.mjs request "$RUNNER_TEMP/request.json"
+          node scripts/app-factory-request.mjs grant "$RUNNER_TEMP/request.json" policy/auto-sign.json > "$RUNNER_TEMP/grant.json"
+          test -n "$SOURCE_TOKEN"
+          GH_TOKEN="$SOURCE_TOKEN" gh api "repos/$SOURCE_REPO" > "$RUNNER_TEMP/repo.json"
+          GH_TOKEN="$SOURCE_TOKEN" gh api "repos/$SOURCE_REPO/commits/main" --jq .sha > "$RUNNER_TEMP/head.txt"
+          node scripts/app-factory-request.mjs source "$RUNNER_TEMP/repo.json" "$RUNNER_TEMP/head.txt" "$RUNNER_TEMP/source.json"
+          node scripts/app-factory-auto-sign.mjs authorize "$RUNNER_TEMP/request.json" policy/auto-sign.json "$RUNNER_TEMP/source.json"
+          slug=$(node -p 'require(process.argv[1]).slug' "$RUNNER_TEMP/grant.json")
+          gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/app-$slug-v" --jq '.[].ref' > "$RUNNER_TEMP/tags.txt"
+          node scripts/app-factory-request.mjs version "$RUNNER_TEMP/grant.json" "$RUNNER_TEMP/tags.txt" "$APP_VERSION"
+          echo "tag=app-$slug-v$APP_VERSION" >> "$GITHUB_OUTPUT"
+          echo "key_id=$(node -p 'require(process.argv[1]).keyId' "$RUNNER_TEMP/grant.json")" >> "$GITHUB_OUTPUT"
+  build:
+    needs: authorize
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: {persist-credentials: false, path: control}
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: ${{ inputs.source_repo }}
+          ref: ${{ inputs.source_commit }}
+          token: ${{ secrets.APP_FACTORY_SOURCE_READ_TOKEN }}
+          persist-credentials: false
+          path: source
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '22.16.0'}
+      - name: Test, audit and prepare locked native application (no signing secrets)
+        run: |
+          set -euo pipefail
+          cd source
+          test "$(git rev-parse HEAD)" = "$SOURCE_COMMIT"
+          test -f package-lock.json
+          test ! -e pnpm-lock.yaml
+          npm ci --no-audit --no-fund
+          npm run typecheck
+          npm test
+          npm audit --omit=dev --audit-level=high
+          npm sbom --omit=dev --sbom-format=spdx > "$RUNNER_TEMP/sbom.json"
+          node ../control/scripts/app-factory-license.mjs "$RUNNER_TEMP/sbom.json"
+          cd ../control
+          node scripts/app-factory.mjs build "$GITHUB_WORKSPACE/source" . "$GITHUB_WORKSPACE/source/manifest.json" "$RUNNER_TEMP/sbom.json" "$RUNNER_TEMP/prepared"
+          tar -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/prepared.tar.gz" prepared
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: prepared-native
+          path: ${{ runner.temp }}/prepared.tar.gz
+          if-no-files-found: error
+          retention-days: 2
+  sign:
+    needs: [authorize, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '22.16.0'}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with: {name: prepared-native, path: "${{ runner.temp }}/incoming"}
+      - name: Independently revalidate source and archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_TOKEN: ${{ secrets.APP_FACTORY_SOURCE_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
+          node scripts/app-factory-request.mjs request "$RUNNER_TEMP/request.json"
+          node scripts/app-factory-request.mjs grant "$RUNNER_TEMP/request.json" policy/auto-sign.json > "$RUNNER_TEMP/grant.json"
+          GH_TOKEN="$SOURCE_TOKEN" gh api "repos/$SOURCE_REPO" > "$RUNNER_TEMP/repo.json"
+          GH_TOKEN="$SOURCE_TOKEN" gh api "repos/$SOURCE_REPO/commits/main" --jq .sha > "$RUNNER_TEMP/head.txt"
+          node scripts/app-factory-request.mjs source "$RUNNER_TEMP/repo.json" "$RUNNER_TEMP/head.txt" "$RUNNER_TEMP/source.json"
+          node scripts/app-factory-auto-sign.mjs authorize "$RUNNER_TEMP/request.json" policy/auto-sign.json "$RUNNER_TEMP/source.json"
+          slug=$(node -p 'require(process.argv[1]).slug' "$RUNNER_TEMP/grant.json")
+          gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/app-$slug-v" --jq '.[].ref' > "$RUNNER_TEMP/tags.txt"
+          node scripts/app-factory-request.mjs version "$RUNNER_TEMP/grant.json" "$RUNNER_TEMP/tags.txt" "$APP_VERSION"
+          python3 infra/app-factory/unpack-prepared.py "$RUNNER_TEMP/incoming/prepared.tar.gz" "$RUNNER_TEMP/verified"
+          node scripts/app-factory-license.mjs "$RUNNER_TEMP/verified/stage/sbom.spdx.json"
+      - name: Seal and verify exact package (never execute application code)
+        env:
+          PUBLISHER_KEY: ${{ secrets.APP_FACTORY_PUBLISHER_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$PUBLISHER_KEY"
+          key="$RUNNER_TEMP/publisher.pem"
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$PUBLISHER_KEY" > "$key"
+          unset PUBLISHER_KEY
+          mkdir "$RUNNER_TEMP/signed"
+          node scripts/app-factory-auto-sign.mjs sign "$RUNNER_TEMP/request.json" "$RUNNER_TEMP/source.json" policy/auto-sign.json policy/installer-trust.json "$RUNNER_TEMP/verified" "$key" "$RUNNER_TEMP/signed/app.npkg" > "$RUNNER_TEMP/signed/sign-result.json"
+          node scripts/app-factory.mjs inspect "$RUNNER_TEMP/signed/app.npkg" policy/installer-trust.json
+          cd "$RUNNER_TEMP/signed"
+          sha256sum app.npkg > app.npkg.sha256
+      - name: Publish immutable private release (never replace existing tags/assets)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.authorize.outputs.tag }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/signed"
+          gh release create "$RELEASE_TAG" app.npkg app.npkg.sha256 sign-result.json --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$RELEASE_TAG" --notes "Reviewed first-party auto-sign; source $SOURCE_REPO@$SOURCE_COMMIT; request $REQ_ID. Not production deployment evidence." --latest=false
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ailab-signed-app
+          path: ${{ runner.temp }}/signed/
+          if-no-files-found: error
+          retention-days: 14
