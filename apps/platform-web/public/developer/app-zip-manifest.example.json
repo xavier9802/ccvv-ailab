@@ -1,0 +1,22 @@
+{
+  "format": 1,
+  "id": "com.example.demo",
+  "slug": "demo",
+  "version": "1.0.0",
+  "name": "Demo App",
+  "description": "Replace with the reviewed application description.",
+  "kind": "native",
+  "basePath": "/apps/demo",
+  "platform": "0.7.x",
+  "runtime": "ailab-node22-v1",
+  "runtimeDigest": "0000000000000000000000000000000000000000000000000000000000000000",
+  "entrypoint": "server.js",
+  "arch": "linux/amd64",
+  "memoryMiB": 256,
+  "cpu": 0.25,
+  "stateless": true,
+  "pwa": {
+    "manifest": "/apps/demo/manifest.webmanifest",
+    "serviceWorker": "/apps/demo/sw.js"
+  }
+}
