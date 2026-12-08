@@ -1,10 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {generateKeyPairSync,randomUUID} from 'node:crypto';
-import {mkdtemp,rm} from 'node:fs/promises';
+import {mkdtemp,rm,writeFile,readFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createServer} from 'node:http';
+import {createServer as tlsServer} from 'node:https';
+import {spawnSync,execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {fileURLToPath} from 'node:url';
 import {signReport,verifyReport,acceptReport,fleetStatus,placementPreview} from '../../packages/contracts/node-fleet.mjs';
 import {fleetHandler} from '../../apps/platform-web/lib/node-fleet.mjs';
 import {bootstrap,signSession} from '../../apps/platform-web/lib/catalog.mjs';
@@ -52,4 +56,31 @@ test('two independent node agents report, probe, isolate keys and support admin 
  assert.equal((await store.read()).fleetNodes.length,1);assert.throws(()=>validateConfig({...config(br.target),probes:[{id:'evil',url:'http://169.254.169.254:8080/private'}]}),/LOOPBACK/);
  const pub=await initKey(join(dir,'private.pem'));assert.ok(pub.publicKey);await assert.rejects(initKey(join(dir,'private.pem')),/EEXIST/);
  console.log('PASS: two independently signed node reports, real loopback probes, replay rejection and administrative lifecycle. Core transport fixture only.');
+});
+
+test('node CLI uses actual HTTPS with trusted CA, rejects untrusted TLS and reports across independent keys',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'ailab-fleet-tls-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const cert=join(dir,'cert.pem'),key=join(dir,'tls.pem');
+ const openssl=spawnSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-keyout',key,'-out',cert,'-subj','/CN=ailab-fixture','-addext','subjectAltName=IP:127.0.0.1','-addext','basicConstraints=critical,CA:TRUE','-days','1'],{encoding:'utf8',timeout:15000});assert.equal(openssl.status,0,openssl.stderr);
+ const store=localStore(join(dir,'catalog.json'));let tlsOrigin;
+ const server=tlsServer({key:await readFile(key),cert:await readFile(cert)},async(req,res)=>{
+  try{let size=0,parts=[];for await(const b of req){size+=b.length;if(size>8192)throw Error('fixture body limit');parts.push(b)}
+   const request=new Request(tlsOrigin+req.url,{method:req.method,headers:req.headers,body:Buffer.concat(parts)});
+   const r=await fleetHandler(request,store,'report',{...env,NP_PUBLIC_ORIGIN:tlsOrigin});res.writeHead(r.status,Object.fromEntries(r.headers));res.end(await r.text());
+  }catch{res.writeHead(500);res.end()}
+ });
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>server.close(r)));tlsOrigin='https://127.0.0.1:'+server.address().port;
+ const cookie='np_session='+signSession(bootstrap(env),env.NP_SESSION_SECRET);
+ const agent=fileURLToPath(new URL('../../scripts/node-agent.mjs',import.meta.url)),exec=promisify(execFile);
+ for(let i=0;i<2;i++){
+  const path=join(dir,'node-'+i+'.pem'),cfg=join(dir,'node-'+i+'.json'),{publicKey}=await initKey(path);
+  const reg=await fleetHandler(new Request(tlsOrigin+'/api/fleet/admin',{method:'POST',headers:{cookie,Origin:tlsOrigin,'Content-Type':'application/json'},body:JSON.stringify({action:'register',name:'TLS node '+i,publicKey})}),store,'admin',{...env,NP_PUBLIC_ORIGIN:tlsOrigin});
+  assert.equal(reg.status,200);const {target}=await reg.json();await writeFile(cfg,JSON.stringify({origin:tlsOrigin,nodeId:target,diskPath:dir,probes:[]}),{mode:0o600});
+  const childEnv={PATH:process.env.PATH,HOME:process.env.HOME||dir};
+  await assert.rejects(exec(process.execPath,[agent,'once',cfg,path],{env:childEnv,timeout:15000}),e=>e.code!==0);
+  const out=await exec(process.execPath,[agent,'once',cfg,path],{env:{...childEnv,NODE_EXTRA_CA_CERTS:cert},timeout:15000});
+  assert.equal(JSON.parse(out.stdout).ok,true);
+ }
+ const s=await store.read();assert.equal(s.fleetNodes.length,2);assert.ok(s.fleetNodes.every(n=>fleetStatus(n)==='online'));assert.notEqual(s.fleetNodes[0].fingerprint,s.fleetNodes[1].fingerprint);
+ console.log('PASS: actual Node CLI processes, trusted fixture TLS and two independent signed node heartbeats; untrusted certificate rejected.');
 });
