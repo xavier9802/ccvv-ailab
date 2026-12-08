@@ -7,6 +7,7 @@ on:
       - '.github/workflows/ota-release.yml'
       - '.github/workflows/ota-readiness.yml'
       - 'release/ota-request*.json'
+      - 'release/direct-deploy.json'
       - '.github/workflows/publish-signed-release.yml'
       - '.github/workflows/release-system-checks.yml'
       - 'apps/platform-web/app/console.tsx'
@@ -75,7 +76,7 @@ jobs:
           node --check "$RUNNER_TEMP/ota-public-control/infra/release-toolkit/publish-release.mjs"
       - name: Verify exact production Direct Deploy baseline images
         env:
-          GH_TOKEN: ${'{'}{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
