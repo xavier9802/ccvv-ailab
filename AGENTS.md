@@ -1,35 +1,45 @@
-# V0.4.0-alpha override
+# CCVV AILAB Repository Agent Instructions — V0.7.0
 
-Read docs/NPKG2.md and docs/INSTALLER-RUNBOOK.md first. Preserve current branding, data and V1 registration. Never enable installer or public publication without actual acceptance and license review. Do not add arbitrary host commands, database admin credentials or Docker socket to Core.
+**Current production baseline: CCVV AILAB V0.7.0.** The current application delivery default is App ZIP 1.0. Historical V0.3/V0.4/V0.5 documents describe older behavior and must not override the current V0.7.0 contract.
 
-# Next Platform 0.3.2-alpha — Current instructions
+## Mandatory reading
 
-Self-Hosted First / Lite. Read README.md, DEVELOPMENT.md, infra/selfhost/README.md, VALIDATION.md. Earlier CloudBase-first documents under docs/history and docs/spikes are historical; do not treat them as current deployment requirements.
+For application development, read in this order:
 
-- Preserve actual product, existing account/catalog/release/config/audit semantics; no synthetic success data.
-- Minimum target 2 vCPU / 2 GiB / 40 GB; not a measured capacity. Keep Redis, MinIO, Kubernetes and builds off target. PostgreSQL shares one instance, each future business application needs its own DB/role, never platform credentials.
-- Core and gateway must never mount Docker socket. Only explicitly enabled independent privileged Worker can access it. Host-equivalent authority, trusted operator only. No third-party code, shell commands or arbitrary volume/port/entrypoint passed from package. Exact approved digest + manifest identity. No public Docker/PG API.
-- Retain bounded PostgreSQL catalog JSONB migration model; row-lock mutation/audit; no long external effects in DB row transaction. Single Worker advisory lock, uncertain results NEEDS_ATTENTION; no blind replay. Managed mode default false. Stop/remove allowed for previously owned resources even if image approval revoked.
-- Route by Host + segment Path/PathPrefix; preserve base path, no arbitrary upstream URL. Only trusted apps share Origin. No claim that Cookie path creates isolation.
-- Change canonical schema, validator, samples, DevKit and Starter together. Manifest 1.0 additive extensions docker/postgresql; registered legacy declarations remain importable. Managed scope explicitly stateless; no database auto-provision, upgrades or rollback until implemented and verified.
-- Keep secrets out of logs, builds, archives and Git. Require explicit authorization before changes to live cloud data, DNS, server firewall, credential scope, purchase or external publication. Export old catalogue read-only; import only empty destination with digest confirmation; old route claims discarded and revalidated. Preserve business data.
-- Report actual tests, blockers and deployment acceptance separately. Do not call a candidate production-ready before real Docker/PG/TLS/memory checks.
+1. docs/APP-DEVELOPMENT-STANDARD-V0.7.0.md
+2. docs/APP-ZIP-1.0.md
+3. .agents/skills/ailab-app-builder/SKILL.md
+4. apps/platform-web/public/developer/app-zip-guide.md
+5. apps/platform-web/public/developer/native-builder-guide.md
+6. sdk/native/README.md
+7. docs/QUALITY_STANDARD.md
 
-- UI baseline: docs/ui/DESIGN_SYSTEM.md. Homepage consumes only public catalog projection; sample data must be explicitly marked, never invent metrics. Preserve relative /apps paths and actual backend interactions.
+For platform installer/runtime/release code, inspect the current implementation and relevant tests before editing. Do not rely on old runbooks without checking their version and applicability.
 
+## Current application delivery rules
 
-## CCVV AILAB / 开源合规
-对外品牌固定为 CCVV AILAB；保留 next-platform 内部标识。新增依赖先核查来源、版本及许可，保留上游声明。完整安装后执行许可门禁；未通过扫描、容器审计、权属确认不得标记为公开发行。不得自动授予项目 MIT 或 Apache 许可证。
+- Default new stateless Next.js applications to unsigned App ZIP 1.0, administrator-admitted through the authenticated installer UI and explicit trust acknowledgement.
+- Do not claim ZIP is publisher-signed, publisher-authenticated, or suitable for public marketplace release.
+- Keep PostgreSQL, persistent storage, schema migrations, stateful lifecycle and publisher-delegated capabilities on the existing signed NPKG3 route with exact approved policy.
+- Preserve NPKG2/NPKG3 backward compatibility. Do not weaken package validation to make an app install.
+- Keep App ZIP manifest (format 1, platform 0.7.x), NPKG3 manifest (platform 0.5.x), PWA manifest.webmanifest, catalog Manifest 1.0 and platform deployment.json distinct.
+- Runtime digest must come from the real read-only host installer policy. Never invent or reuse placeholder digests.
+- Build outside production on disposable non-root Linux AMD64 / Node.js 22. Do not expose production credentials, signing keys, or Docker Socket to app build scripts.
+- Preserve app-scoped basePath and PWA scope; do not share Service Worker caches or sensitive data across apps.
+- Keep secrets out of source, client bundles, logs, package archives and SBOM. App ZIP configuration values are entered through the encrypted admin ingress; protect the host-side config files and backups.
+- Preserve non-root, read-only-rootfs, no-capability, no-new-privileges, bounded CPU/RAM/PIDs, no host ports, no arbitrary host mounts and no platform DB access for app containers.
+- Preserve platform OTA signing and Direct Deploy trust. App ZIP unsigned admission does not change the platform's own update verification.
 
-## NPAS V2.1-alpha 强制质量约束（优先于旧版描述）
-- MUST Performance First：开发前定量预算，迁移先测旧系统同条件基线；生产构建、核心业务、弱网和资源压测，性能回退先修复再验收。
-- MUST PWA by Default：新建及迁移用户界面默认独立可安装 PWA，按 app 子路径配置 Web Manifest 和 SW，安全离线、更新、缓存隔离、多设备验证；豁免须审批。
-- 详细门禁见 docs/QUALITY_STANDARD.md。正式发布须执行 应用工程内的 `pnpm quality:check` 并人工审核真实证据；候选测试包可先构建用于验收。不得将报告结构检查视为实际性能/PWA 测试通过。
+## General engineering rules
 
+- Inspect existing source, contracts, SDK, tests, package manager and deployment behavior before changing code.
+- Preserve real app IDs, routes, business data, existing behavior and UI design language. Never fabricate data or success states.
+- Keep changes minimal, typed, tested and backward compatible. Update schema, docs, examples, Skill and tests together when contracts change.
+- Performance First and PWA by Default: follow docs/QUALITY_STANDARD.md; record budgets and evidence.
+- Do not label fixture tests as real production acceptance. Report PASS / FAIL / BLOCKED / NOT_RUN accurately.
+- Do not modify live production data, DNS, firewall, trust roots, OTA keys, external publication or paid services without explicit authorization.
+- Deployment-center update packages are for the AILAB platform; application ZIPs are for business apps. Do not substitute one for the other.
 
-## CCVV AILAB V0.7.0 App Builder
-- Default application delivery is App ZIP 1.0 for admin-reviewed, stateless Next.js standalone apps. Read `docs/APP-ZIP-1.0.md` and `apps/platform-web/public/developer/app-zip-guide.md`.
-- ZIP is unsigned and is admitted only by authenticated administrator upload plus explicit trust acknowledgement. Do not describe it as publisher-signed or use it for marketplace distribution.
-- Database, persistent storage, migrations and publisher-delegated capabilities remain on signed NPKG3. Keep the approved runtime digest, PWA path isolation, resource caps and existing container hardening.
-- Build outside production on disposable Linux AMD64 / Node.js 22; never place production secrets or signing keys in a build job. Run the actual tests, inspect the final ZIP and report exact SHA-256 and acceptance gaps.
-- Preserve OTA platform signing and its trust chain. Ordinary ZIP app import does not change platform self-update verification.
+## Versioned documentation
+
+docs/APP-DEVELOPMENT-STANDARD-V0.7.0.md is the canonical V0.7.0 developer contract. When implementation changes, update this file, public developer guides, the App Builder Skill, examples and relevant tests in the same change.
