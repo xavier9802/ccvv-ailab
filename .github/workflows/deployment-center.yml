@@ -28,6 +28,7 @@ jobs:
           python3 -m unittest discover -s tests/updater -p 'test_agent.py'
           python3 -m py_compile infra/deployment-center/install.py infra/deployment-center/enable-subdomain.py infra/deployment-center/build-descriptor.py infra/release-toolkit/platform-image-smoke.py
           node --check infra/deployment-center/web/app.js
+          node --test infra/deployment-center/web/progress.test.cjs
           node --check infra/deployment-center/web/login.js
       - name: Assemble standalone installation archive
         run: |
