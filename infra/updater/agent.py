@@ -146,27 +146,34 @@ class Host:
     def pull(self,ref,offline):
         if not offline: self.run(['docker','pull','--platform','linux/amd64',ref],timeout=900)
         return self.image(ref)
-    def preflight(self,m):
+    def preflight(self,m,*,allow_stopped_core=False):
         require(shutil.disk_usage(self.root).free>=5*1024**3,'DISK_LOW')
         require(shutil.disk_usage('/var/lib/ailab-updater').free>=5*1024**3,'BACKUP_DISK_LOW')
         docker_root=self.run(['docker','info','--format','{{.DockerRootDir}}']).decode().strip()
         require(shutil.disk_usage(docker_root).free>=5*1024**3,'DOCKER_DISK_LOW')
-        self.compose('config','--quiet'); require(self.running('core') and self.running('db'),'CORE_OR_DB_DOWN')
-        cid=self.compose('ps','-q','core').decode().strip(); info=parse(self.run(['docker','inspect',cid]))[0]; labels=info['Config']['Labels']; actual=labels.get('com.docker.compose.project.config_files','').split(',')
+        self.compose('config','--quiet'); require((self.running('core') or allow_stopped_core) and self.running('db'),'CORE_OR_DB_DOWN')
+        # Recovery may inspect the exact stopped Core; never create a missing or unidentified service.
+        ids=self.compose('ps','--all','-q','core').decode().splitlines()
+        require(len(ids)==1 and re.fullmatch(r'[a-f0-9]{12,64}',ids[0]),'CORE_CONTAINER_IDENTITY')
+        cid=ids[0]; info=parse(self.run(['docker','inspect',cid]))[0]; labels=info['Config']['Labels']; actual=labels.get('com.docker.compose.project.config_files','').split(',')
         require([str(Path(p).resolve()) for p in actual]==[str(f) for f in self.files],'COMPOSE_OVERLAY_MISMATCH')
         mounts=info.get('Mounts',[]); require(any(v.get('Destination')=='/updater-ipc' and v.get('Source')==str(self.root/'runtime/updater-ipc') and v.get('RW') is False for v in mounts),'CORE_IPC_MOUNT_INVALID')
         require(not any(v.get('Destination')=='/var/run/docker.sock' or v.get('Source')=='/var/run/docker.sock' for v in mounts),'CORE_DOCKER_SOCKET_FORBIDDEN')
         require('NP_UPDATE_ENABLED=true' in info['Config'].get('Env',[]),'CORE_UPDATE_DISABLED')
         c=self.idle(); _,v=self.envdata(); require(info['Image']==self.image(v.get('NP_CORE_IMAGE','')),'BASELINE_IMAGE_MISMATCH')
-        require(not (self.running('worker') and self.running('installer')),'WORKER_CONFLICT')
+        active=[s for s in ('worker','installer') if self.running(s)]
+        require(len(active)<=1,'WORKER_CONFLICT')
         for k in ['NP_CORE_IMAGE','NP_WORKER_IMAGE']:
-            if k=='NP_CORE_IMAGE' or k in v:
-                require(IMAGE.fullmatch(v.get(k,'')),'BASELINE_DIGEST_REQUIRED')
-                if k=='NP_CORE_IMAGE' or self.running('worker') or self.running('installer'): self.image(v[k])
+            if k=='NP_CORE_IMAGE' or k in v:require(IMAGE.fullmatch(v.get(k,'')),'BASELINE_DIGEST_REQUIRED')
+        for service in active:
+            ids=self.compose('ps','-q',service).decode().splitlines()
+            require(len(ids)==1 and re.fullmatch(r'[a-f0-9]{12,64}',ids[0]),'WORKER_CONTAINER_IDENTITY')
+            current=parse(self.run(['docker','inspect',ids[0]]))[0]
+            require(current['Image']==self.image(v.get('NP_WORKER_IMAGE','')),'BASELINE_WORKER_MISMATCH')
         if 'runtime' in m['components']:
             require(self.policy.is_file(),'RUNTIME_POLICY_MISSING')
             self.runtime_plan(m['components']['runtime'],c)
-        return [s for s in ['core','worker','installer'] if self.running(s)]
+        return ['core']+active
     def backup(self,d,services):
         d.mkdir(mode=0o700)
         for p,n in [(self.env,'.env'),(self.files[0],'compose.yaml')]+([(self.files[1],'compose.database.yaml')] if len(self.files)>1 else [])+([(self.policy,'installer-trust.json')] if self.policy.is_file() else []):
@@ -261,9 +268,87 @@ class Host:
         if restore_runtime and (d/'installer-trust.json').exists(): atomic(self.policy,(d/'installer-trust.json').read_bytes())
         return images
 
+
+# Direct deployment is an independent, operator-approved local channel.
+# Only the fixed protected-main hosted workflow may attest a deployment plan.
+DIRECT_REPO='xavier9802/ccvv-ailab'
+DIRECT_REPO_ID='1485355549'
+DIRECT_WORKFLOW=DIRECT_REPO+'/.github/workflows/ota-release.yml'
+DIRECT_GATES={'stagingUpgrade','rollbackCompatibility','performance','pwa','security','imageLicenses','backupRestore'}
+DIRECT_SMOKE={'baselineCoreAndSyntheticRegistration','candidateCoreSessionAndCatalog','candidateWorkerOnceNoHostSocket','directCoreRollbackSessionAndCatalog','syntheticCatalogRestoreSeparateDatabaseInstance'}
+HEX64=re.compile(r'[a-f0-9]{64}\Z')
+COMMIT=re.compile(r'[a-f0-9]{40}\Z')
+STABLE=re.compile(r'(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\Z')
+
+def direct_version(v):
+    require(isinstance(v,str) and STABLE.fullmatch(v),'DIRECT_STABLE_VERSION_REQUIRED')
+    return tuple(map(int,v.split('.')))
+
+def direct_descriptor(raw):
+    d=parse(raw)
+    fields={'format','product','repository','sourceCommit','run','version','baseline','components','candidateSha256','gateSha256','smokeSha256','checks','smokeChecks','rollbackCompatible'}
+    require(isinstance(d,dict) and set(d)==fields and type(d['format']) is int and d['format']==1 and d['product']=='ccvv-ailab' and d['repository']==DIRECT_REPO,'DIRECT_DESCRIPTOR_FIELDS')
+    require(isinstance(d['sourceCommit'],str) and COMMIT.fullmatch(d['sourceCommit']) and isinstance(d['run'],str) and re.fullmatch(r'[1-9]\d{0,19}-[1-9]\d{0,5}',d['run']),'DIRECT_SOURCE_IDENTITY')
+    direct_version(d['version'])
+    b=d['baseline'];require(isinstance(b,dict) and set(b)=={'version','core','worker'} and direct_version(b['version'])<direct_version(d['version']),'DIRECT_BASELINE')
+    for k in ('candidateSha256','gateSha256','smokeSha256'):
+        require(isinstance(d[k],str) and HEX64.fullmatch(d[k]),'DIRECT_EVIDENCE_DIGEST')
+    c=d['components'];require(isinstance(c,dict) and set(c)=={'core','worker'},'DIRECT_COMPONENTS')
+    for k in ('core','worker'):
+        for ref in (b[k],c[k]):
+            require(isinstance(ref,str) and re.fullmatch(r'ghcr\.io/xavier9802/ccvv-ailab-'+k+r'@sha256:[a-f0-9]{64}',ref) and not ref.endswith('0'*64),'DIRECT_IMAGE_IDENTITY')
+    require(d['rollbackCompatible'] is True,'DIRECT_ROLLBACK_COMPATIBILITY')
+    require(d['checks']==dict.fromkeys(DIRECT_GATES,'PASS') and d['smokeChecks']==dict.fromkeys(DIRECT_SMOKE,'PASS'),'DIRECT_GATES_BLOCKED')
+    return d
+
+def root_file(p):
+    import stat
+    st=p.lstat()
+    return stat.S_ISREG(st.st_mode) and st.st_uid==0 and not st.st_mode&0o022 and not p.is_symlink()
+
+def verify_direct_attestation(raw,bundle,descriptor,home):
+    # CLI and trusted root installed by operator once; no executable from archive.
+    cli=Path('/usr/bin/gh');root=Path(home)/'direct-trusted-root.jsonl'
+    require(cli.is_file() and root.is_file() and root_file(cli) and root_file(root),'DIRECT_TRUST_NOT_CONFIGURED')
+    require(0<len(bundle)<=128*1024,'DIRECT_BUNDLE_SIZE')
+    # Both bundle and trusted root supplied: verification uses trusted local roots.
+    with tempfile.TemporaryDirectory(prefix='ailab-direct-') as temp:
+        p=Path(temp);artifact=p/'deployment.json';proof=p/'attestation.jsonl'
+        artifact.write_bytes(raw);proof.write_bytes(bundle)
+        r=subprocess.run([str(cli),'attestation','verify',str(artifact),'--repo',DIRECT_REPO,
+            '--bundle',str(proof),'--custom-trusted-root',str(root),'--source-digest',descriptor['sourceCommit'],
+            '--source-ref','refs/heads/main',
+            '--cert-identity','https://github.com/'+DIRECT_WORKFLOW+'@refs/heads/main',
+            '--deny-self-hosted-runners','--predicate-type','https://slsa.dev/provenance/v1',
+            '--format','json','--jq','.[].verificationResult.signature.certificate.sourceRepositoryIdentifier'],
+            env={'PATH':'/usr/bin:/bin','HOME':str(p),'GH_PROMPT_DISABLED':'1','GH_NO_UPDATE_NOTIFIER':'1','GH_NO_EXTENSION_UPDATE_NOTIFIER':'1','LANG':'C.UTF-8'},
+            stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=25)
+        require(r.returncode==0,'DIRECT_ATTESTATION_INVALID')
+        ids=r.stdout.decode().splitlines()
+        require(bool(ids) and all(x.strip()==DIRECT_REPO_ID for x in ids),'DIRECT_REPOSITORY_IDENTITY')
+
+def direct_plan(package,home,cfg,state,host):
+    require(isinstance(package,dict) and set(package)=={'descriptor','attestation'},'DIRECT_PACKAGE_FIELDS')
+    try:
+        raw=base64.b64decode(package['descriptor'],validate=True);bundle=base64.b64decode(package['attestation'],validate=True)
+    except Exception:raise Reject('DIRECT_PACKAGE_ENCODING')
+    require(0<len(raw)<=32*1024 and 0<len(bundle)<=128*1024,'DIRECT_PACKAGE_SIZE')
+    d=direct_descriptor(raw)
+    verify_direct_attestation(raw,bundle,d,home)
+    require(d['baseline']['version']==state['version'],'DIRECT_BASELINE_VERSION')
+    _,v=host.envdata()
+    require(d['baseline']['core']==v.get('NP_CORE_IMAGE') and d['baseline']['worker']==v.get('NP_WORKER_IMAGE'),'DIRECT_BASELINE_IMAGE')
+    high=state.get('directHighestVersion')
+    require(high is None or direct_version(d['version'])>direct_version(high),'DIRECT_REPLAY')
+    for k,ref in d['components'].items():
+        require(ref.split('@')[0] in cfg['repositories'].get(k,[]),'IMAGE_NOT_APPROVED')
+    # Reuse the same execution contract. OTA sequence is NOT advanced by direct mode.
+    m={'version':d['version'],'components':d['components'],'migrations':[],'notes':'Protected-main attested direct deployment'}
+    return m,hashlib.sha256(raw).hexdigest(),d
+
 class Engine:
     def __init__(self,home,cfg,host=None):
-        self.home=Path(home); self.cfg=cfg; self.host=host or Host(cfg); self.lock=threading.RLock(); self.statepath=self.home/'state.json'; self.plan=None
+        self.home=Path(home); self.cfg=cfg; self.host=host or Host(cfg); self.lock=threading.RLock(); self.statepath=self.home/'state.json'; self.plan=None; self.direct=None; self.adoption=None
         self.state=parse(self.statepath.read_bytes())
         if self.state.get('job',{}).get('status')=='RUNNING':
             self.state['job']['status']='NEEDS_ATTENTION'; self.state['job']['error']='INTERRUPTED_RECONCILIATION_REQUIRED'; self.save()
@@ -274,37 +359,72 @@ class Engine:
         if self.state.get('coreImage'):
             _,values=self.host.envdata(); require(values.get('NP_CORE_IMAGE')==self.state['coreImage'],'BASELINE_STATE_MISMATCH')
     def available(self): require(self.state.get('job',{}).get('status') not in ['RUNNING','NEEDS_ATTENTION'],'UPDATE_BUSY_OR_REPAIR_REQUIRED')
-    def check(self,envelope=None):
+    def check(self,envelope=None,*,online_package=False):
         with self.lock:
-            self.available(); self.baseline(); offline=envelope is not None
-            if not offline: envelope=fetch_release(self.cfg,self.state)
+            self.available(); self.baseline(); self.plan=None; self.direct=None; self.adoption=None
+            require(self.state.get('deploymentMode','ota')=='ota','DIRECT_OTA_RECONCILIATION_REQUIRED')
+            require(not online_package or envelope is not None,'SIGNED_PACKAGE_REQUIRED')
+            offline=envelope is not None and not online_package
+            if envelope is None: envelope=fetch_release(self.cfg,self.state)
             m,h=verify(envelope,self.home/'release-public.pem',self.cfg,self.state); self.host.preflight(m)
             if offline:
                 for v in m['components'].values(): self.host.image(v)
             self.plan=(envelope,h,offline); return {'release':m,'digest':h,'offline':offline}
+    def adoption_manifest(self,envelope):
+        require(self.state.get('deploymentMode','ota')=='direct','DIRECT_MODE_REQUIRED')
+        m,h=verify(envelope,self.home/'release-public.pem',self.cfg,self.state)
+        _,values=self.host.envdata()
+        require(m['version']==self.state['version'] and set(m['components'])=={'core','worker'} and not m['migrations']
+                and m['components']['core']==values.get('NP_CORE_IMAGE') and m['components']['worker']==values.get('NP_WORKER_IMAGE'),'DIRECT_OTA_IDENTITY_MISMATCH')
+        self.host.preflight(m);return m,h
+    def check_adoption(self):
+        with self.lock:
+            self.available();self.baseline();self.plan=None;self.direct=None;self.adoption=None
+            envelope=fetch_release(self.cfg,self.state)
+            m,h=self.adoption_manifest(envelope);self.adoption=(envelope,h)
+            return {'release':m,'digest':h,'offline':False,'mode':'adopt'}
+    def check_direct(self,package):
+        with self.lock:
+            self.available(); self.baseline(); self.plan=None; self.direct=None; self.adoption=None
+            m,h,d=direct_plan(package,self.home,self.cfg,self.state,self.host);self.host.preflight(m)
+            self.direct=(package,h)
+            return {'release':m,'digest':h,'offline':False,'mode':'direct','sourceCommit':d['sourceCommit'],'baseline':d['baseline']}
     def queue(self,hash_,actor,rollback=False):
         with self.lock:
             self.available(); self.baseline()
+            direct=None
+            if not rollback and isinstance(hash_,str) and self.adoption and hash_==self.adoption[1]:
+                m,h=self.adoption_manifest(self.adoption[0]);require(h==hash_,'PLAN_CHANGED')
+                j={'id':str(uuid.uuid4()),'status':'RUNNING','step':'ADOPT_OTA','actor':actor[:100],'target':m['version'],'mode':'adopt','startedAt':int(time.time())}
+                self.state['job']=j;self.plan=None;self.direct=None;self.adoption=None
+                self.finish('SUCCEEDED',deploymentMode='ota',directCommit=None,sequence=m['sequence'],highest=m['sequence'])
+                return dict(self.state['job'])
             if rollback:
                 prev=self.state.get('previous'); require(prev is not None and not self.state.get('rolledBack'),'NO_ROLLBACK')
                 # No manual runtime-policy rollback: new apps may have been installed since update.
                 require(not prev.get('runtimeChanged'),'RUNTIME_ROLLBACK_REQUIRES_OPERATOR')
-                self.host.preflight({'components':{}}); guard_legacy_rollback(self.host.idle(),prev['version']); require((self.home/'backups'/prev['backup']/'metadata.json').is_file(),'BACKUP_REQUIRED'); m=None; offline=True
+                self.host.preflight({'components':{}},allow_stopped_core=True); guard_legacy_rollback(self.host.idle(),prev['version']); require((self.home/'backups'/prev['backup']/'metadata.json').is_file(),'BACKUP_REQUIRED'); m=None; offline=True
+            elif isinstance(hash_,str) and self.direct and hash_==self.direct[1]:
+                m,h,direct=direct_plan(self.direct[0],self.home,self.cfg,self.state,self.host)
+                require(h==hash_,'PLAN_CHANGED');self.host.preflight(m);offline=False
             else:
+                require(self.state.get('deploymentMode','ota')=='ota','DIRECT_OTA_RECONCILIATION_REQUIRED')
                 require(isinstance(hash_,str) and self.plan and hash_==self.plan[1],'CHECK_REQUIRED'); envelope,_,offline=self.plan
                 m,h=verify(envelope,self.home/'release-public.pem',self.cfg,self.state); require(h==hash_,'PLAN_CHANGED'); self.host.preflight(m)
-            j={'id':str(uuid.uuid4()),'status':'RUNNING','step':'QUEUED','actor':actor[:100],'target':m['version'] if m else prev['version'],'startedAt':int(time.time())}; self.state['job']=j; self.save(); self.plan=None
-            threading.Thread(target=self.execute,args=(j,m,offline,rollback),daemon=True).start(); return j
+            j={'id':str(uuid.uuid4()),'status':'RUNNING','step':'QUEUED','actor':actor[:100],'target':m['version'] if m else prev['version'],'startedAt':int(time.time())}; j['mode']='rollback' if rollback else 'direct' if direct else 'ota'
+            if direct:j['sourceCommit']=direct['sourceCommit']
+            self.state['job']=j; self.save(); self.plan=None; self.direct=None; self.adoption=None
+            threading.Thread(target=self.execute,args=(j,m,offline,rollback,direct),daemon=True).start(); return j
     def step(self,step,**kw):
         with self.lock: self.state['job'].update(step=step,**kw); self.save()
     def finish(self,status,error=None,**kw):
         with self.lock:
             self.state.update(kw); self.state['job'].update(status=status,finishedAt=int(time.time()),error=error)
             self.state['history']=[dict(self.state['job']),*self.state.get('history',[])][:30]; self.save()
-    def execute(self,j,m,offline,rollback):
+    def execute(self,j,m,offline,rollback,direct=None):
         h=self.host; backup=self.home/'backups'/j['id']; stopped=[]; mutation=False; complete=False; services=[]; gated=False
         try:
-            self.step('PREFLIGHT'); self.baseline(); services=h.preflight(m or {'components':{}})
+            self.step('PREFLIGHT'); self.baseline(); services=h.preflight(m or {'components':{}},allow_stopped_core=rollback)
             if m:
                 self.step('PULL');
                 for ref in m['components'].values(): h.pull(ref,offline)
@@ -323,10 +443,17 @@ class Engine:
             self.step('HEALTH'); _,actual=h.envdata(); h.start(services); h.health(services,{'core':actual['NP_CORE_IMAGE'],'worker':actual.get('NP_WORKER_IMAGE')})
             h.maintenance(False); gated=False
             if rollback:
-                self.finish('SUCCEEDED',version=prev['version'],sequence=prev['sequence'],coreImage=actual['NP_CORE_IMAGE'],rolledBack=True)
+                self.finish('SUCCEEDED',version=prev['version'],sequence=prev['sequence'],coreImage=actual['NP_CORE_IMAGE'],rolledBack=True,
+                    deploymentMode=prev.get('deploymentMode','ota'),directCommit=prev.get('directCommit'))
             else:
-                old={'version':self.state['version'],'sequence':self.state['sequence'],'backup':j['id'],'runtimeChanged':'runtime' in images}
-                self.finish('SUCCEEDED',version=m['version'],sequence=m['sequence'],highest=m['sequence'],coreImage=actual['NP_CORE_IMAGE'],previous=old,rolledBack=False)
+                old={'version':self.state['version'],'sequence':self.state['sequence'],'backup':j['id'],'runtimeChanged':'runtime' in images,
+                     'deploymentMode':self.state.get('deploymentMode','ota'),'directCommit':self.state.get('directCommit')}
+                if direct:
+                    self.finish('SUCCEEDED',version=m['version'],coreImage=actual['NP_CORE_IMAGE'],previous=old,rolledBack=False,
+                        deploymentMode='direct',directCommit=direct['sourceCommit'],directHighestVersion=m['version'])
+                else:
+                    self.finish('SUCCEEDED',version=m['version'],sequence=m['sequence'],highest=m['sequence'],coreImage=actual['NP_CORE_IMAGE'],previous=old,rolledBack=False,
+                        deploymentMode='ota',directCommit=None)
         except Exception as e:
             code=str(e) if isinstance(e,Reject) else 'UPDATE_EXECUTION_FAILED'
             try:
@@ -365,6 +492,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             req=parse(raw); op=req.get('op'); actor=req.get('actor'); require(isinstance(actor,str) and actor,'ACTOR_REQUIRED'); e=self.server.engine
             if op=='status': data=e.status()
             elif op=='check': data=e.check(req.get('envelope'))
+            elif op=='check-package': data=e.check(req.get('envelope'),online_package=True)
+            elif op=='check-direct': data=e.check_direct(req.get('package'))
+            elif op=='check-adoption': data=e.check_adoption()
             elif op=='apply': data=e.queue(req.get('digest'),actor)
             elif op=='rollback': data=e.queue(None,actor,True)
             else: raise Reject('OPERATION_UNSUPPORTED')

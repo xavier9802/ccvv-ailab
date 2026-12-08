@@ -6,7 +6,7 @@ REF='registry.example.com/ailab/core@sha256:'+'a'*64
 OLD='registry.example.com/ailab/core@sha256:'+'b'*64
 class FakeHost:
  def __init__(self,fail=False): self.ref=OLD;self.fail=fail;self.calls=[]
- def preflight(self,m): self.calls.append('preflight');return ['core','installer']
+ def preflight(self,m,**kwargs): self.calls.append('preflight');return ['core','installer']
  def pull(self,ref,offline):self.calls.append('pull')
  def idle(self):return {'apps':[]}
  def maintenance(self,enabled):self.calls.append('maintenance:'+str(enabled))
@@ -112,4 +112,56 @@ class Test(unittest.TestCase):
  def test_check_required(self):self.assertRaises(Reject,self.engine(FakeHost()).queue,'a'*64,'admin')
  def test_preload_missing(self):
   h=FakeHost();h.image=lambda r: (_ for _ in ()).throw(Reject('IMAGE_IDENTITY'));e=self.engine(h);self.assertRaises(Reject,e.check,self.signed(self.manifest()))
+ def test_signed_package_permits_registry_pull_but_still_verifies(self):
+  h=FakeHost();h.image=lambda r: (_ for _ in ()).throw(Reject('IMAGE_IDENTITY'));e=self.engine(h)
+  env=self.signed(self.manifest())
+  self.assertRaisesRegex(Reject,'IMAGE_IDENTITY',e.check,env)
+  plan=e.check(env,online_package=True);self.assertFalse(plan['offline'])
+  self.assertRaisesRegex(Reject,'SIGNED_PACKAGE_REQUIRED',e.check,None,online_package=True)
+  bad=copy.deepcopy(env);bad['signature']=base64.b64encode(bytes(64)).decode()
+  self.assertRaisesRegex(Reject,'SIGNATURE_INVALID',e.check,bad,online_package=True)
+  self.assertRaisesRegex(Reject,'RELEASE_SEQUENCE',e.check,self.signed(dict(self.manifest(),sequence=1)),online_package=True)
+ def test_direct_package_preserves_ota_sequence_and_rejects_replay(self):
+  from unittest.mock import patch
+  from agent import DIRECT_REPO,DIRECT_GATES,DIRECT_SMOKE,direct_descriptor
+  core='ghcr.io/xavier9802/ccvv-ailab-core@sha256:'
+  worker='ghcr.io/xavier9802/ccvv-ailab-worker@sha256:'
+  oldc,oldw=core+'a'*64,worker+'b'*64
+  newc,neww=core+'c'*64,worker+'d'*64
+  d={'format':1,'product':'ccvv-ailab','repository':DIRECT_REPO,'sourceCommit':'e'*40,'run':'1-1','version':'0.5.1','baseline':{'version':'0.5.0','core':oldc,'worker':oldw},'components':{'core':newc,'worker':neww},'candidateSha256':'f'*64,'gateSha256':'a'*64,'smokeSha256':'b'*64,'checks':dict.fromkeys(DIRECT_GATES,'PASS'),'smokeChecks':dict.fromkeys(DIRECT_SMOKE,'PASS'),'rollbackCompatible':True}
+  self.assertEqual(direct_descriptor(json.dumps(d).encode()),d)
+  def pack(m):return {'descriptor':base64.b64encode(json.dumps(m).encode()).decode(),'attestation':base64.b64encode(b'fixture').decode()}
+  h=FakeHost();h.ref=oldc
+  h.envdata=lambda:('',{'NP_CORE_IMAGE':h.ref,'NP_WORKER_IMAGE':oldw if h.ref==oldc else neww})
+  h.restore=lambda backup,restore_runtime=False:(setattr(h,'ref',oldc) or {'core':oldc,'worker':oldw})
+  e=self.engine(h);e.cfg=copy.deepcopy(e.cfg);e.cfg['repositories']={'core':[core.split('@')[0]],'worker':[worker.split('@')[0]]};e.state.update(version='0.5.0',sequence=6,highest=6)
+  with patch('agent.verify_direct_attestation'):
+   invalid=copy.deepcopy(d);invalid['checks']['security']='BLOCKED'
+   self.assertRaisesRegex(Reject,'DIRECT_GATES_BLOCKED',e.check_direct,pack(invalid))
+   invalid=copy.deepcopy(d);invalid['baseline']['core']=core+'0'*64
+   self.assertRaises(Reject,e.check_direct,pack(invalid))
+   p=e.check_direct(pack(d));self.assertEqual(p['mode'],'direct');e.queue(p['digest'],'admin')
+   end=time.monotonic()+5
+   while e.status()['job']['status']=='RUNNING' and time.monotonic()<end:time.sleep(.01)
+   s=e.status();self.assertEqual(s['job']['status'],'SUCCEEDED');self.assertEqual((s['version'],s['sequence'],s['highest'],s['deploymentMode']),('0.5.1',6,6,'direct'))
+   self.assertRaisesRegex(Reject,'DIRECT_OTA_RECONCILIATION_REQUIRED',e.check)
+   e.queue(None,'admin',True);end=time.monotonic()+5
+   while e.status()['job']['status']=='RUNNING' and time.monotonic()<end:time.sleep(.01)
+   s=e.status();self.assertEqual((s['version'],s['deploymentMode'],s['highest']),('0.5.0','ota',6))
+   self.assertRaisesRegex(Reject,'DIRECT_REPLAY',e.check_direct,pack(d))
+ def test_adoption_requires_exact_running_signed_images(self):
+  from unittest.mock import patch
+  h=FakeHost();e=self.engine(h);worker=REF.replace('/core@','/worker@')
+  e.cfg=copy.deepcopy(e.cfg);e.cfg['repositories']['worker']=[worker.split('@')[0]]
+  e.state.update(version='5.0.0-rc.2',deploymentMode='direct',directCommit='e'*40)
+  h.ref=REF;h.envdata=lambda:('',{'NP_CORE_IMAGE':REF,'NP_WORKER_IMAGE':worker})
+  m=self.manifest();m['components']['worker']=worker
+  with patch('agent.fetch_release',return_value=self.signed(dict(m,version='5.0.0-rc.3'))):
+   self.assertRaisesRegex(Reject,'DIRECT_OTA_IDENTITY_MISMATCH',e.check_adoption)
+  with patch('agent.fetch_release',return_value=self.signed(m)):
+   plan=e.check_adoption();self.assertEqual(plan['mode'],'adopt')
+   self.assertEqual(e.status()['sequence'],1)
+   e.queue(plan['digest'],'admin')
+   self.assertEqual((e.status()['deploymentMode'],e.status()['sequence'],e.status()['highest']),('ota',2,2))
+   self.assertNotIn('switch',h.calls)
 if __name__=='__main__':unittest.main()
