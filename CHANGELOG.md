@@ -1,3 +1,9 @@
+# 0.5.1 — Native Runtime 3.0 (single-instance Next.js compatibility)
+- Preserve the 0.5.x NPKG3 ABI, signed package admission and existing immutable Node 22 runtime.
+- Bounded tag invalidation journal for the opt-in legacy incremental cache; support known route tags and lookup-only soft tags, with atomic files and conservative eviction. Stateless cache uses the existing writable `.next/cache` mount.
+- Add actual Next build, signed NPKG3 install and synthetic TLS Traefik streaming checks for Cache Components / partial prerendering / tag revalidation; retain legacy Next/browser/database/rollback regression gates.
+- Developer Center serves reviewed Native SDK files and updated integration guide. No new host ports, Compose/database migration, cluster or paid service. V0.5.1 direct build targets the immutable V0.5.0 baseline; production compatibility and public TLS remain host acceptance tasks.
+
 # 0.4.0-alpha.2 — App Admin & Permanent Deletion
 - Wire the optional Manifest 1.0 `entrypoints.admin` declaration to an app-owned management link, preferring attested/managed gateway paths and falling back to the registered HTTPS origin.
 - Add an administrator-only hard-delete preflight and typed-ID confirmation; re-check blockers in the catalog transaction, unpublish before removal, clean app-linked catalog/job history, preserve shared OCI images and append-only audit, and make retries idempotent.

@@ -1,9 +1,9 @@
 {
-  "version": "0.5.0",
+  "version": "0.5.1",
   "channel": "stable",
   "stage": "stable",
   "worker": true,
-  "notes": "CCVV AILAB V0.5.0 · Next.js Native Runtime 2.0 + OTA Engine 3.0：GPT 开发提交后自动构建 Core / Worker、运行测试与七项证据门禁、独立可信签名并发布 OTA 更新源；AILAB 后台自动发现正式更新（无需人工下载候选包或上传签名），管理员点击一次即可执行备份、预检、部署、健康检查及失败恢复。兼容既有 NPKG V2；未知镜像许可证、证据缺失或安全门禁失败时自动阻断发行。 正式发行还须完成最终镜像及隔离平台验收，测试证据不足时保持阻断。 补充运行时二进制与上游版权声明的精确证据校验。",
+  "notes": "CCVV AILAB V0.5.1 · Native Runtime 3.0：改进单实例 ISR 缓存适配器、按需路径和标签失效、Cache Components/PPR 与真实 Traefik HTTPS 流式兼容验证；开发者中心提供对应 SDK 下载及构建指引。兼容 NPKG3（0.5.x）和 NPKG2，保留签名、PWA、安全、备份及回滚门禁；不增加数据库、Redis 或主机端口。",
   "rollbackCompatible": true,
   "waivers": {},
   "catchupCompatibility": null

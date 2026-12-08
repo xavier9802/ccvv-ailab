@@ -148,9 +148,17 @@ def main():
         if not ok: errors.append(name+':'+reason)
         material=''.join(k+':'+files[k]+'\n' for k in sorted(evidence_names))
         checks[name]={'status':'PASS' if ok else 'BLOCKED','evidenceSha256':hashlib.sha256(material.encode()).hexdigest()}
+    version=candidate['version'].split('-',1)[0]
+    runtime3_required=tuple(int(x) for x in version.split('.'))>=(0,5,1)
+    runtime3_ok=not runtime3_required or all(marker in log for marker in (
+        'on-demand revalidatePath and tagged data invalidation',
+        'real Cache Components build and partial-prerender manifest',
+        'actual TLS Traefik route streams partial-prerender shell before dynamic content',
+        'Cache Components use cache/cacheLife/cacheTag, immediate tag invalidation and re-cache',
+        'signed NPKG3 Cache Components app installed and removed'))
     add('stagingUpgrade',
-        'PASS: real combined PostgreSQL + filesystem upgrade' in log and 'PASS: actual shared runtime build' in log,
-        ['ci-tests.log'],'REAL_STAGING_UPGRADE_EVIDENCE_MISSING')
+        'PASS: real combined PostgreSQL + filesystem upgrade' in log and 'PASS: actual shared runtime build' in log and runtime3_ok,
+        ['ci-tests.log'],'REAL_STAGING_UPGRADE_OR_RUNTIME_COMPATIBILITY_EVIDENCE_MISSING')
     add('rollbackCompatibility',
         'failed-health rollback' in log and 'explicit version-and-state rollback' in log,
         ['ci-tests.log'],'REAL_ROLLBACK_EVIDENCE_MISSING')
