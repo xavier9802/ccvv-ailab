@@ -12,6 +12,17 @@
    {"format":1,"controlRepo":"OWNER/PRIVATE-CONTROL","controlRepoId":123,"controlCommit":"实际审核过的40位main提交"}
    控制工具升级时由管理员审核并更新 pin。用户不应逐版操作。
 
+### 一次性配置自动化（推荐 WorkBuddy 在可信管理员终端执行）
+
+工具提供本地管理员专用 bootstrap，不在智能体业务构建环境运行。先准备实际已批准的公开 trust policy、精确 auto policy、权限 0600 的应用发行者私钥与源码只读 token 文件。使用已登录管理员 gh CLI；不得将任何 secret 放入命令行参数值（文件路径除外）、聊天、Git 或日志。
+
+```bash
+node scripts/app-factory-bootstrap.mjs OWNER/PRIVATE-CONTROL AUTO_POLICY TRUST_POLICY APP_PRIVATE_KEY_FILE SOURCE_READ_TOKEN_FILE NEW_CONFIG
+node scripts/app-factory-bootstrap.mjs OWNER/PRIVATE-CONTROL AUTO_POLICY TRUST_POLICY APP_PRIVATE_KEY_FILE SOURCE_READ_TOKEN_FILE NEW_CONFIG --apply
+```
+
+不带 --apply 只校验策略、公私钥匹配和真实源码仓身份。带 --apply 创建新的私有仓、提交受审控制文件、设置两个 Actions Secrets、生成绑定远程真实提交的 client config。不会覆盖既有仓、不会修改生产信任策略；部分失败必须由管理员核查已创建仓及 Secrets 后继续，不盲目重跑。首次配置和生产公钥信任必须由管理员确认，不应复用 OTA 私钥。独立控制仓的写权限隔离及实际 release 验收仍必须完成。
+
 ## 智能体自动发行
 
 业务源码仓 main 固定提交，必须是真实完成的应用，含 package-lock.json、manifest.json、实际 npm test、typecheck、licenses/NOTICE。初版自动流水线仅支持 npm Native 单项目；pnpm、static 仍走已有手动审核工具。流水线执行真实 npm ci/typecheck/test/audit/npm sbom、保守 SPDX allowlist、Native Builder prepare。无法自动确认许可、功能、数据安全或质量时 fail closed，不得改测试规避。质量证据与真正的发行权利仍需遵循 docs/QUALITY_STANDARD.md，自动签名并非代码审计。
