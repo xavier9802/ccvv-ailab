@@ -42,7 +42,7 @@ type ipc interface { call(context.Context, map[string]any) (int, []byte, error) 
 type agentClient struct { socket string; token []byte; client *http.Client }
 func newAgent(socket string, token []byte) *agentClient {
  t:=&http.Transport{DialContext:func(ctx context.Context, _, _ string)(net.Conn,error){return (&net.Dialer{Timeout:3*time.Second}).DialContext(ctx,"unix",socket)},DisableKeepAlives:true}
- return &agentClient{socket,token,&http.Client{Transport:t,Timeout:35*time.Second,CheckRedirect:func(*http.Request,[]*http.Request)error{return errors.New("IPC redirect")}}}
+ return &agentClient{socket,token,&http.Client{Transport:t,Timeout:80*time.Second,CheckRedirect:func(*http.Request,[]*http.Request)error{return errors.New("IPC redirect")}}}
 }
 func (a *agentClient) call(ctx context.Context, fields map[string]any)(int,[]byte,error){
  fields["actor"]="deployment-center"
@@ -190,6 +190,8 @@ func (a *app) ServeHTTP(w http.ResponseWriter,r *http.Request){
  switch r.URL.Path{
  case "/api/check/ota":
   if string(raw)!="{}"{reply(w,400,"INVALID_REQUEST");return};a.forward(w,r,map[string]any{"op":"check"})
+ case "/api/check/adopt":
+  if string(raw)!="{}"{reply(w,400,"INVALID_REQUEST");return};a.forward(w,r,map[string]any{"op":"check-adoption"})
  case "/api/check/package":
   if !validEnvelope(raw){reply(w,400,"SIGNED_PACKAGE_INVALID");return};a.forward(w,r,map[string]any{"op":"check-package","envelope":json.RawMessage(raw)})
  case "/api/check/repository":
@@ -223,7 +225,7 @@ func main(){
   publicOrigin=configured;allowedHost=u.Host;cert=filepath.Join(credentials,"tls-cert");key=filepath.Join(credentials,"tls-key")
  }
  a:=&app{sha256.Sum256([]byte(value)),newAgent(socket,token),newRepositoryClient(repoToken),publicOrigin,allowedHost}
- server:=&http.Server{Addr:listen,Handler:a,ReadHeaderTimeout:5*time.Second,ReadTimeout:15*time.Second,WriteTimeout:100*time.Second,IdleTimeout:30*time.Second,MaxHeaderBytes:8192}
+ server:=&http.Server{Addr:listen,Handler:a,ReadHeaderTimeout:5*time.Second,ReadTimeout:15*time.Second,WriteTimeout:125*time.Second,IdleTimeout:30*time.Second,MaxHeaderBytes:8192}
  if cert!=""{fmt.Println("AILAB Deployment Center listening with TLS");log.Fatal(server.ListenAndServeTLS(cert,key))}
  fmt.Println("AILAB Deployment Center listening on loopback");log.Fatal(server.ListenAndServe())
 }

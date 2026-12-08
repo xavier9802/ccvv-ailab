@@ -114,6 +114,7 @@ def main():
             '--mount','type=bind,src='+str(root/'infra/selfhost/002-role.sh')+',dst=/docker-entrypoint-initdb.d/002-role.sh,readonly',
             dbref,'postgres','-c','shared_buffers=64MB','-c','max_connections=20','-c','work_mem=2MB','-c','maintenance_work_mem=32MB')
         wait_db(db);require(psql(db,"SELECT count(*) FROM np_catalog WHERE id=1")=='1','CATALOG_INIT')
+        if baseline:docker('pull','--platform','linux/amd64',baseline['worker'])
         port=boot(base,base_version)
         status,body,setcookie=post(port,'login',{'name':'admin','password':password})
         cookie=setcookie.split(';',1)[0]
@@ -121,6 +122,12 @@ def main():
         require(post(port,'register',{'name':'OTA fixture','url':'https://example.invalid/','version':'1.0.0'},cookie)[0]==200,'FIXTURE_REGISTER')
         apps=[x for x in logged(port,cookie)['apps'] if x.get('name')=='OTA fixture']
         require(len(apps)==1,'FIXTURE_APP_MISSING');app=apps[0]
+        if baseline:
+            docker('run','--rm','--name',worker,'--label','ccvv.ota.fixture='+tag,'--pull','never','--network',network,
+                '--memory','128m','--memory-swap','128m','--cpus','0.25','--cap-drop','ALL','--security-opt','no-new-privileges:true',
+                '-e','NP_STORAGE=postgres','-e','DATABASE_URL','-e','NP_MANAGED_ENABLED=true','-e','NP_PUBLIC_ORIGIN='+ORIGIN,
+                '-e','NP_INSTANCE_ID='+secrets.token_hex(16),baseline['worker'],'node','services/selfhost-worker/index.mjs','once',env=env,timeout=90)
+            require(app in logged(port,cookie)['apps'],'BASE_WORKER_CONTINUITY')
         report['checks']['baselineCoreAndSyntheticRegistration']='PASS';remove(core)
         port=boot(components['core'],candidate['version'])
         require(app in logged(port,cookie)['apps'],'CATALOG_CONTINUITY')

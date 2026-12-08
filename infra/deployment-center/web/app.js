@@ -5,7 +5,8 @@ function message(s){$('message').textContent=s}
 function controls(){
  const j=serverState?.job;
  const blocked=!serverState||j?.status==='RUNNING'||j?.status==='NEEDS_ATTENTION';
- for(const id of ['package','repository','ota'])$(id).disabled=busy||blocked;
+ for(const id of ['package','repository','ota','adopt'])$(id).disabled=busy||blocked;
+ $('ota').hidden=serverState?.deploymentMode==='direct';$('adopt').hidden=serverState?.deploymentMode!=='direct';
  $('apply').disabled=busy||blocked||!plan;
  $('rollback').disabled=busy||blocked||!serverState?.previous||serverState?.rolledBack===true||serverState?.previous?.runtimeChanged===true;
 }
@@ -31,6 +32,7 @@ async function check(path,data){
 $('package').onclick=()=>perform(async()=>{const f=$('file').files[0];if(!f||f.size>240*1024)throw Error('请选择不超过 240 KiB 的部署 ZIP 或签名 JSON');if(f.name.toLowerCase().endsWith('.zip'))await check('/api/check/zip',await f.arrayBuffer());else await check('/api/check/package',await f.text())});
 $('repository').onclick=()=>perform(()=>check('/api/check/repository',{commit:$('commit').value.trim()||'main'}));
 $('ota').onclick=()=>perform(()=>check('/api/check/ota',{}));
-$('apply').onclick=()=>perform(async()=>{if(!plan)return;if(!confirm('确认部署 '+plan.release.version+'？服务可能短暂中断。'))return;await api('/api/apply',{digest:plan.digest});plan=null;$('plan').textContent='部署任务已提交，正在执行。';message('由独立 Updater 执行备份、镜像切换及健康检查。')});
+$('adopt').onclick=()=>perform(()=>check('/api/check/adopt',{}));
+$('apply').onclick=()=>perform(async()=>{if(!plan)return;if(!confirm(plan.mode==='adopt'?'确认同步当前运行版本的 OTA 序号？不会重启服务。':'确认部署 '+plan.release.version+'？服务可能短暂中断。'))return;await api('/api/apply',{digest:plan.digest});plan=null;$('plan').textContent='部署任务已提交，正在执行。';message('由独立 Updater 执行备份、镜像切换及健康检查。')});
 $('rollback').onclick=()=>perform(async()=>{if(!confirm('确认回滚上一版本？仅程序回滚，不回退业务数据库。'))return;await api('/api/rollback',{});plan=null;message('回滚任务已提交。')});
 $('refresh').onclick=refresh;controls();refresh();setInterval(refresh,5000);

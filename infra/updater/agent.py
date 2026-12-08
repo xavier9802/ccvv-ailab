@@ -341,7 +341,7 @@ def direct_plan(package,home,cfg,state,host):
 
 class Engine:
     def __init__(self,home,cfg,host=None):
-        self.home=Path(home); self.cfg=cfg; self.host=host or Host(cfg); self.lock=threading.RLock(); self.statepath=self.home/'state.json'; self.plan=None; self.direct=None
+        self.home=Path(home); self.cfg=cfg; self.host=host or Host(cfg); self.lock=threading.RLock(); self.statepath=self.home/'state.json'; self.plan=None; self.direct=None; self.adoption=None
         self.state=parse(self.statepath.read_bytes())
         if self.state.get('job',{}).get('status')=='RUNNING':
             self.state['job']['status']='NEEDS_ATTENTION'; self.state['job']['error']='INTERRUPTED_RECONCILIATION_REQUIRED'; self.save()
@@ -354,7 +354,7 @@ class Engine:
     def available(self): require(self.state.get('job',{}).get('status') not in ['RUNNING','NEEDS_ATTENTION'],'UPDATE_BUSY_OR_REPAIR_REQUIRED')
     def check(self,envelope=None,*,online_package=False):
         with self.lock:
-            self.available(); self.baseline(); self.plan=None; self.direct=None
+            self.available(); self.baseline(); self.plan=None; self.direct=None; self.adoption=None
             require(self.state.get('deploymentMode','ota')=='ota','DIRECT_OTA_RECONCILIATION_REQUIRED')
             require(not online_package or envelope is not None,'SIGNED_PACKAGE_REQUIRED')
             offline=envelope is not None and not online_package
@@ -363,9 +363,22 @@ class Engine:
             if offline:
                 for v in m['components'].values(): self.host.image(v)
             self.plan=(envelope,h,offline); return {'release':m,'digest':h,'offline':offline}
+    def adoption_manifest(self,envelope):
+        require(self.state.get('deploymentMode','ota')=='direct','DIRECT_MODE_REQUIRED')
+        m,h=verify(envelope,self.home/'release-public.pem',self.cfg,self.state)
+        _,values=self.host.envdata()
+        require(m['version']==self.state['version'] and set(m['components'])=={'core','worker'} and not m['migrations']
+                and m['components']['core']==values.get('NP_CORE_IMAGE') and m['components']['worker']==values.get('NP_WORKER_IMAGE'),'DIRECT_OTA_IDENTITY_MISMATCH')
+        self.host.preflight(m);return m,h
+    def check_adoption(self):
+        with self.lock:
+            self.available();self.baseline();self.plan=None;self.direct=None;self.adoption=None
+            envelope=fetch_release(self.cfg,self.state)
+            m,h=self.adoption_manifest(envelope);self.adoption=(envelope,h)
+            return {'release':m,'digest':h,'offline':False,'mode':'adopt'}
     def check_direct(self,package):
         with self.lock:
-            self.available(); self.baseline(); self.plan=None; self.direct=None
+            self.available(); self.baseline(); self.plan=None; self.direct=None; self.adoption=None
             m,h,d=direct_plan(package,self.home,self.cfg,self.state,self.host);self.host.preflight(m)
             self.direct=(package,h)
             return {'release':m,'digest':h,'offline':False,'mode':'direct','sourceCommit':d['sourceCommit'],'baseline':d['baseline']}
@@ -373,6 +386,12 @@ class Engine:
         with self.lock:
             self.available(); self.baseline()
             direct=None
+            if not rollback and isinstance(hash_,str) and self.adoption and hash_==self.adoption[1]:
+                m,h=self.adoption_manifest(self.adoption[0]);require(h==hash_,'PLAN_CHANGED')
+                j={'id':str(uuid.uuid4()),'status':'RUNNING','step':'ADOPT_OTA','actor':actor[:100],'target':m['version'],'mode':'adopt','startedAt':int(time.time())}
+                self.state['job']=j;self.plan=None;self.direct=None;self.adoption=None
+                self.finish('SUCCEEDED',deploymentMode='ota',directCommit=None,sequence=m['sequence'],highest=m['sequence'])
+                return dict(self.state['job'])
             if rollback:
                 prev=self.state.get('previous'); require(prev is not None and not self.state.get('rolledBack'),'NO_ROLLBACK')
                 # No manual runtime-policy rollback: new apps may have been installed since update.
@@ -387,7 +406,7 @@ class Engine:
                 m,h=verify(envelope,self.home/'release-public.pem',self.cfg,self.state); require(h==hash_,'PLAN_CHANGED'); self.host.preflight(m)
             j={'id':str(uuid.uuid4()),'status':'RUNNING','step':'QUEUED','actor':actor[:100],'target':m['version'] if m else prev['version'],'startedAt':int(time.time())}; j['mode']='rollback' if rollback else 'direct' if direct else 'ota'
             if direct:j['sourceCommit']=direct['sourceCommit']
-            self.state['job']=j; self.save(); self.plan=None; self.direct=None
+            self.state['job']=j; self.save(); self.plan=None; self.direct=None; self.adoption=None
             threading.Thread(target=self.execute,args=(j,m,offline,rollback,direct),daemon=True).start(); return j
     def step(self,step,**kw):
         with self.lock: self.state['job'].update(step=step,**kw); self.save()
@@ -468,6 +487,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif op=='check': data=e.check(req.get('envelope'))
             elif op=='check-package': data=e.check(req.get('envelope'),online_package=True)
             elif op=='check-direct': data=e.check_direct(req.get('package'))
+            elif op=='check-adoption': data=e.check_adoption()
             elif op=='apply': data=e.queue(req.get('digest'),actor)
             elif op=='rollback': data=e.queue(None,actor,True)
             else: raise Reject('OPERATION_UNSUPPORTED')
