@@ -1,3 +1,9 @@
+# 0.5.2 — Native Builder 3.0 (trusted external Next.js build and reviewed packaging)
+- Native builder diagnoses explicit workspaces, npm/pnpm lockfiles and manager pins; optional clean external locked install/build, validates actual Next standalone layout, PWA resources and bounded artifact inventory.
+- Separate prepare/seal phases bind review digest to exact manifest, SBOM, file index and publisher policy; verify every payload byte and internal link before creating NPKG3, never overwrite an existing package. No signing key on build host.
+- Developer center includes generic packaging guide. Preserve existing runtime, NPKG3 ABI, signatures, capacity and application isolation. No arbitrary remote Git execution on the production server; no auto-grant of trust or fake license evidence.
+- Add npm and pnpm workspace smoke tests as required V0.5.2 release evidence. Direct deployment baseline is exact attested V0.5.1; server upgrade not performed by the build.
+
 # 0.5.1 — Native Runtime 3.0 (single-instance Next.js compatibility)
 - Preserve the 0.5.x NPKG3 ABI, signed package admission and existing immutable Node 22 runtime.
 - Bounded tag invalidation journal for the opt-in legacy incremental cache; support known route tags and lookup-only soft tags, with atomic files and conservative eviction. Stateless cache uses the existing writable `.next/cache` mount.

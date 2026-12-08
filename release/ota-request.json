@@ -1,9 +1,9 @@
 {
-  "version": "0.5.1",
+  "version": "0.5.2",
   "channel": "stable",
   "stage": "stable",
   "worker": true,
-  "notes": "CCVV AILAB V0.5.1 · Native Runtime 3.0：改进单实例 ISR 缓存适配器、按需路径和标签失效、Cache Components/PPR 与真实 Traefik HTTPS 流式兼容验证；开发者中心提供对应 SDK 下载及构建指引。兼容 NPKG3（0.5.x）和 NPKG2，保留签名、PWA、安全、备份及回滚门禁；不增加数据库、Redis 或主机端口。",
+  "notes": "CCVV AILAB V0.5.2 · Native Builder 3.0：通用 Next.js 可信构建机项目诊断、npm/pnpm 锁定构建、NPKG3 精确制品审核绑定、发行者策略校验及独立签名、完整解包验证；开发者中心提供通用打包操作说明。保持 NPKG3 0.5.x ABI 与 Native Runtime 3.0，生产服务器不执行任意 Git 源码，不新增数据库、网络服务或付费基础设施。",
   "rollbackCompatible": true,
   "waivers": {},
   "catchupCompatibility": null
