@@ -42,7 +42,7 @@ Do not ask the user to fill a long form. Make safe, reversible assumptions and s
 
 Use for administrator-managed, stateless Next.js standalone apps:
 - Linux AMD64 / Node.js 22 approved shared runtime;
-- app-scoped basePath /apps/<slug>;
+- app-scoped basePath /apps/your-slug;
 - PWA manifest and service worker;
 - optional declared server configuration;
 - no database, persistent storage, schema migrations or publisher-scoped capabilities.
