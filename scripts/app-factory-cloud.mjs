@@ -67,10 +67,11 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).hr
  try{const [op,...a]=process.argv.slice(2);let r;
  if(op==='login'&&a.length===2)r=await deviceLogin(a[0],a[1]);
  else if(op==='profile'&&a.length===1)r=await cloudProfile(a[0]);
+ else if(op==='jobs'&&a.length===1)r=await call(await session(a[0]),'jobs',{});
  else if(op==='release'&&a.length===5){await cloudRequest(...a);r=await cloudResume(a[0],a[4])}
  else if(op==='resume'&&a.length===2)r=await cloudResume(a[0],a[1]);
  else if(op==='logout'&&a.length===1){const s=await session(a[0]);await call(s,'logout',{});await rm(a[0]);r={status:'LOGGED_OUT'}}
- else fail('USAGE: login ORIGIN SESSION | profile SESSION | release SESSION APP_ID COMMIT VERSION NEW_OUTPUT | resume SESSION OUTPUT | logout SESSION');
+ else fail('USAGE: login ORIGIN SESSION | profile SESSION | jobs SESSION | release SESSION APP_ID COMMIT VERSION NEW_OUTPUT | resume SESSION OUTPUT | logout SESSION');
  console.log(JSON.stringify(r,null,2));
  }catch(e){console.error(e.message);process.exitCode=1}
 }
