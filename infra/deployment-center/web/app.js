@@ -35,4 +35,4 @@ $('ota').onclick=()=>perform(()=>check('/api/check/ota',{}));
 $('adopt').onclick=()=>perform(()=>check('/api/check/adopt',{}));
 $('apply').onclick=()=>perform(async()=>{if(!plan)return;if(!confirm(plan.mode==='adopt'?'确认同步当前运行版本的 OTA 序号？不会重启服务。':'确认部署 '+plan.release.version+'？服务可能短暂中断。'))return;await api('/api/apply',{digest:plan.digest});plan=null;$('plan').textContent='部署任务已提交，正在执行。';message('由独立 Updater 执行备份、镜像切换及健康检查。')});
 $('rollback').onclick=()=>perform(async()=>{if(!confirm('确认回滚上一版本？仅程序回滚，不回退业务数据库。'))return;await api('/api/rollback',{});plan=null;message('回滚任务已提交。')});
-$('logout').hidden=location.protocol!=='https:';$('logout').onclick=()=>perform(async()=>{await api('/api/logout',{});location.replace('/')});$('refresh').onclick=refresh;controls();refresh();setInterval(refresh,5000);
+api('/api/access').then(r=>{$('logout').hidden=r.error!=='PUBLIC_PASSWORD_SESSION_V1'}).catch(()=>{});$('logout').onclick=()=>perform(async()=>{await api('/api/logout',{});location.replace('/')});$('refresh').onclick=refresh;controls();refresh();setInterval(refresh,5000);

@@ -191,7 +191,7 @@ func (a *app) ServeHTTP(w http.ResponseWriter,r *http.Request){
   case "/app.js":a.asset(w,"web/app.js","application/javascript")
   case "/style.css":a.asset(w,"web/style.css","text/css")
   case "/api/status":a.forward(w,r,map[string]any{"op":"status"})
-  case "/api/access":reply(w,200,"PASSWORD_SESSION_V1")
+  case "/api/access":if a.proxyPeer!=""{reply(w,200,"PUBLIC_PASSWORD_SESSION_V1")}else{reply(w,200,"PASSWORD_SESSION_V1")}
   default:http.NotFound(w,r)
   };return
  }

@@ -62,9 +62,50 @@ def health(origin,listen,token):
                     return
         except (OSError,ValueError,RuntimeError,http.client.HTTPException):time.sleep(1)
     raise RuntimeError('DEPLOYMENT_CENTER_HEALTH_FAILED')
+def upgrade(args):
+    # Only update the independent UI binary. The packaged agent must be
+    # byte-identical to the installed agent; do not touch running updater,
+    # trust roots, credentials, state, gateway or application containers.
+    need(not any((args.repo_token_file,args.https_origin,args.listen,args.tls_cert,args.tls_key)),'UPGRADE_CONFIG_CHANGE_FORBIDDEN')
+    need(CONF.is_dir() and not CONF.is_symlink() and CONF.stat().st_uid==0 and not CONF.stat().st_mode&0o077,'EXISTING_CONFIG_REQUIRED')
+    for p in (BIN,UNIT,AGENT,TRUST,UP/'config.json',CONF/'service.env',CONF/'admin-token'):need(owned(p),'EXISTING_INSTALL_INVALID')
+    need(read(AGENT,1024*1024)==read(BASE/'agent.py',1024*1024),'UPDATER_AGENT_MISMATCH')
+    need(run('systemctl','is-active','--quiet','ailab-updater.service',check=False).returncode==0,'UPDATER_NOT_ACTIVE')
+    need(run('systemctl','is-active','--quiet',SERVICE,check=False).returncode==0,'DEPLOYMENT_CENTER_NOT_ACTIVE')
+    for prop,expected in [('User',USER),('FragmentPath',str(UNIT)),('DropInPaths','')]:
+        need(run('systemctl','show',SERVICE,'--property='+prop,'--value').stdout.decode().strip()==expected,'EXISTING_UNIT_DRIFT')
+    need('ExecStart='+str(BIN)+'\n' in read(UNIT,32768).decode(),'EXISTING_EXECSTART_INVALID')
+    env=read(CONF/'service.env',32768).decode()
+    need('AILAB_DEPLOY_ORIGIN=' not in env,'STANDALONE_TLS_UPGRADE_REQUIRES_REVIEW')
+    old=state();admin=read(CONF/'admin-token',256).decode().strip()
+    need(re.fullmatch(r'[a-f0-9]{64}',admin),'ADMIN_CREDENTIAL_INVALID')
+    previous=read(BIN,64*1024*1024);target=read(BASE/'ailab-deployment-center',64*1024*1024)
+    print(json.dumps({'status':'UPGRADE_PRECHECK_PASS','version':old['version'],'otaSequence':old['sequence'],'binaryChanged':previous!=target,'apply':args.install}))
+    if not args.install:return
+    def verify():
+        health('http://127.0.0.1:8787','127.0.0.1:8787',admin)
+        import urllib.request
+        auth='Basic '+base64.b64encode(('admin:'+admin).encode()).decode()
+        with urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:8787/api/access',headers={'Authorization':auth}),timeout=5) as response:
+            need(json.load(response).get('error')=='PASSWORD_SESSION_V1','UPGRADE_ACCESS_HEALTH_FAILED')
+        need(state()==old,'UPDATER_STATE_CHANGED')
+    if previous==target:verify();print(json.dumps({'status':'ALREADY_CURRENT'}));return
+    backup=CONF/('binary-backup-'+hashlib.sha256(previous).hexdigest())
+    if backup.exists() or backup.is_symlink():need(read(backup,64*1024*1024)==previous,'BINARY_BACKUP_CONFLICT')
+    else:atomic(backup,previous,0o600)
+    try:
+        run('systemctl','stop',SERVICE)
+        need(state()==old,'UPDATER_STATE_CHANGED')
+        atomic(BIN,target,0o755);run('systemctl','start',SERVICE);verify()
+        print(json.dumps({'status':'UPGRADED','credentialPreserved':True,'updaterStatePreserved':True,'binaryBackup':str(backup)}))
+    except Exception:
+        run('systemctl','stop',SERVICE,check=False);atomic(BIN,previous,0o755);run('systemctl','start',SERVICE)
+        health('http://127.0.0.1:8787','127.0.0.1:8787',admin)
+        raise
 def main():
     p=argparse.ArgumentParser()
     p.add_argument('--install',action='store_true',help='otherwise read-only preflight')
+    p.add_argument('--upgrade',action='store_true',help='upgrade an existing deployment center without resetting credentials or updater')
     p.add_argument('--repo-token-file',type=Path)
     p.add_argument('--https-origin');p.add_argument('--listen');p.add_argument('--tls-cert',type=Path);p.add_argument('--tls-key',type=Path)
     args=p.parse_args()
@@ -75,6 +116,7 @@ def main():
         h,n=line.split('  ',1);need(n in REQUIRED and n not in manifest and re.fullmatch(r'[a-f0-9]{64}',h),'CHECKSUM_FILESET');manifest[n]=h
     need(set(manifest)==REQUIRED,'CHECKSUM_FILESET')
     for n,h in manifest.items():need(hashlib.sha256(read(BASE/n,64*1024*1024)).hexdigest()==h,'INSTALL_ARTIFACT_HASH')
+    if args.upgrade:upgrade(args);return
     need(all(not x.exists() and not x.is_symlink() for x in [BIN,CONF,UNIT,BACKUP,TRUST]),'ALREADY_INSTALLED_OR_BACKUP_PRESENT')
     need(owned(AGENT) and owned(UP/'config.json') and owned(GH),'EXISTING_AGENT_AND_GH_REQUIRED')
     cfg=json.loads(read(UP/'config.json',32768));old=state()
