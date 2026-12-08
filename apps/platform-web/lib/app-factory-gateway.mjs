@@ -5,6 +5,7 @@ import {actor,bootstrap,login,signSession,parseSession} from './catalog.mjs';
 import {readFile,lstat} from 'node:fs/promises';
 import {createInstallationToken,githubApi} from './github-app.mjs';
 import {releaseRequest} from '../../../packages/contracts/app-factory-auto.mjs';
+import {approvedRuntime} from '../../../packages/contracts/app-factory.mjs';
 const H=v=>createHash('sha256').update(v).digest('hex');
 const secret=()=>randomBytes(32).toString('base64url');
 const opaque=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{43}$/.test(v);
@@ -47,6 +48,7 @@ async function config(env){
  const st=await lstat(env.NP_FACTORY_PROFILE_FILE);if(!st.isFile()||st.isSymbolicLink()||st.size>131072)die('FACTORY_PROFILE_INVALID',503);
  const p=JSON.parse(await readFile(env.NP_FACTORY_PROFILE_FILE,'utf8'));
  if(!exact(p,'apps,controlCommit,controlRepo,controlRepoId,format,trust')||p.format!==1||!repo(p.controlRepo)||!hex(p.controlCommit)||!Number.isSafeInteger(p.controlRepoId)||p.controlRepoId<1||!Array.isArray(p.apps)||!p.apps.length||p.apps.length>60||!Array.isArray(p.trust?.keys)||!p.trust?.runtimes)die('FACTORY_PROFILE_INVALID',503);
+ approvedRuntime(p.trust);
  const ids=new Set();
  for(const a of p.apps){if(!exact(a,'appId,keyId,repository,repositoryId,slug')||!id(a.appId)||!repo(a.repository)||a.repository===p.controlRepo||!Number.isSafeInteger(a.repositoryId)||a.repositoryId<1||!(/^[a-z][a-z0-9-]{1,39}$/).test(a.slug)||!(/^[A-Za-z0-9_-]{1,64}$/).test(a.keyId)||ids.has(a.appId)||p.trust.keys.filter(k=>k.id===a.keyId&&k.appIds?.includes(a.appId)).length!==1)die('FACTORY_PROFILE_INVALID',503);ids.add(a.appId)}
  return p;
@@ -59,7 +61,12 @@ function page(device,u,message=''){
 }
 const providerEnv=e=>({NP_RELEASE_GITHUB_APP_ID:e.NP_FACTORY_GITHUB_APP_ID,NP_RELEASE_GITHUB_INSTALLATION_ID:e.NP_FACTORY_GITHUB_INSTALLATION_ID,NP_RELEASE_GITHUB_PRIVATE_KEY_FILE:e.NP_FACTORY_GITHUB_PRIVATE_KEY_FILE});
 async function github(p,env,fetcher,write=false){
- const token=await createInstallationToken(p.controlRepo,{actions:write?'write':'read',contents:'read'},providerEnv(env),fetcher);
+ let token;
+ if(env.NP_FACTORY_GITHUB_TOKEN_FILE){
+  if(env.NP_FACTORY_GITHUB_APP_ID||env.NP_FACTORY_GITHUB_INSTALLATION_ID)die('FACTORY_PROVIDER_CONFLICT',503);
+  const st=await lstat(env.NP_FACTORY_GITHUB_TOKEN_FILE);if(!st.isFile()||st.isSymbolicLink()||(st.mode&0o077)||st.size>4096)die('FACTORY_PROVIDER_SECRET_INVALID',503);
+  token=(await readFile(env.NP_FACTORY_GITHUB_TOKEN_FILE,'utf8')).trim();if(!/^github_pat_[A-Za-z0-9_]+$/.test(token))die('FACTORY_PROVIDER_SECRET_INVALID',503);
+ }else token=await createInstallationToken(p.controlRepo,{actions:write?'write':'read',contents:'read'},providerEnv(env),fetcher);
  const call=(path,opts)=>githubApi(token,path,opts,fetcher),r=await call('/repos/'+p.controlRepo),h=await call('/repos/'+p.controlRepo+'/commits/main');
  if(r.id!==p.controlRepoId||r.full_name!==p.controlRepo||r.private!==true||r.default_branch!=='main'||h.sha!==p.controlCommit)die('FACTORY_CONTROLLER_IDENTITY',503);
  return {call,token};
@@ -81,7 +88,7 @@ export async function factoryGateway(req,store,op,env=process.env,fetcher=fetch)
    if(b.action==='login'){const u=await store.transact(s=>{if(!state(s).devices.some(x=>x.device===b.device&&x.exp>t&&!x.approved))die('FACTORY_DEVICE_EXPIRED',410);return {value:login(s,b,env)}});if(!u)die('LOGIN_FAILED_OR_RATE_LIMITED',401);return new Response(null,{status:303,headers:{Location:'/api/app-factory/authorize?device='+b.device,'Cache-Control':'no-store','Set-Cookie':'np_session='+signSession(u,env.NP_SESSION_SECRET)+'; Path=/; HttpOnly; SameSite=Strict; Max-Age=28800'+(env.NODE_ENV==='production'?'; Secure':'')}})}
    if(b.action!=='approve')die('FACTORY_DEVICE_INVALID');
    const result=await store.transact(s=>{const d=state(s),u=actor(s,cookie(req),env),x=d.devices.find(x=>x.device===b.device&&x.exp>t&&!x.approved);if(!x)die('FACTORY_DEVICE_EXPIRED',410);if(!u||!allowed(d,u.id).length)die('FACTORY_GRANT_REQUIRED',403);if(!eq(x.codeHash,H(b.code??''))){x.attempts++;if(x.attempts>=5)d.devices=d.devices.filter(y=>y!==x);return {value:false}}const rec=user(s,u.id,env);x.approved={userId:u.id,rev:rec.rev,session:H(cookie(req)),sessionExp:parseSession(cookie(req),env.NP_SESSION_SECRET).exp};return {value:true,audit:audit(u,'factory-device-approve',x.device.slice(0,8))}});
-   return page(b.device,null,result?'授权完成，请返回智能体。':'配对码错误，请重试。');
+   return result?new Response('授权完成，请关闭此页面并返回智能体。',{headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'}}):page(b.device,actor(await store.read(),cookie(req),env),'配对码错误，请重试。');
   }
   if(req.method!=='POST')die('METHOD',405);serverOnly(req);const b=await body(req);
   if(op==='device'){
@@ -93,11 +100,11 @@ export async function factoryGateway(req,store,op,env=process.env,fetcher=fetch)
    return json(await store.transact(s=>{const d=state(s);prune(d,t);const x=d.devices.find(x=>x.device===b.device);if(!x||!eq(x.challenge,createHash('sha256').update(b.verifier).digest('base64url')))die('FACTORY_DEVICE_INVALID',401);if(!x.approved)return {value:{status:'PENDING'}};const a=x.approved,u=user(s,a.userId,env);if(!u||u.rev!==a.rev||a.sessionExp<=t||(s.revokedSessions??[]).some(y=>y.exp>t&&y.hash===a.session)||!allowed(d,u.id).length)die('FACTORY_GRANT_REQUIRED',403);if(d.tokens.length>=40)die('FACTORY_TOKEN_LIMIT',429);const token=secret(),exp=Math.min(t+8*3600000,a.sessionExp);d.tokens.push({id:randomUUID(),hash:H(token),userId:u.id,rev:u.rev,session:a.session,exp});d.devices=d.devices.filter(y=>y!==x);size(s);return {value:{status:'AUTHORIZED',accessToken:token,expiresAt:exp},audit:audit(u,'factory-device-exchange',u.id)}}));
   }
   const s=await store.read(),d=state(s),{u,rec}=authenticate(s,d,req,env,t);
-  if(op==='profile'){const apps=p.apps.filter(a=>allowed(d,u.id).some(g=>g.appId===a.appId));return json({user:{id:u.id,name:u.name},expiresAt:rec.exp,apps,trust:{runtimes:p.trust.runtimes,keys:p.trust.keys.filter(k=>apps.some(a=>a.keyId===k.id)).map(k=>({...k,appIds:k.appIds.filter(id=>apps.some(a=>a.appId===id)),idPrefixes:[]}))}})}
+  if(op==='profile'){const apps=p.apps.filter(a=>allowed(d,u.id).some(g=>g.appId===a.appId));return json({user:{id:u.id,name:u.name},expiresAt:rec.exp,apps,trust:{runtimes:p.trust.runtimes,keys:p.trust.keys.filter(k=>apps.some(a=>a.keyId===k.id)).map(k=>({id:k.id,publicKey:k.publicKey,appIds:k.appIds.filter(id=>apps.some(a=>a.appId===id)),idPrefixes:[],allowConfiguration:k.allowConfiguration===true,allowDatabase:k.allowDatabase===true,allowDbSchema:k.allowDbSchema===true,allowStatefulUpgrade:k.allowStatefulUpgrade===true,allowStorage:k.allowStorage===true}))}})}
   if(op==='logout'){await store.transact(s=>{const d=state(s);authenticate(s,d,req,env,t);d.tokens=d.tokens.filter(x=>x.id!==rec.id);return {value:true,audit:audit(u,'factory-device-logout',rec.id)}});return json({ok:true})}
   if(op==='release'){
    const r=releaseRequest(b);const a=grant(d,u,p,r.appId);if(a.repository!==r.repository)die('FACTORY_SOURCE_FORBIDDEN',403);
-   const existing=await store.transact(s=>{const d=state(s);authenticate(s,d,req,env,t);grant(d,u,p,r.appId);prune(d,t);const old=d.jobs.find(x=>x.request.requestId===r.requestId);if(old){if(old.userId!==u.id||JSON.stringify(old.request)!==JSON.stringify(r))die('FACTORY_REQUEST_CONFLICT',409);return {value:jobView(old)}}if(d.jobs.length>=80||d.jobs.filter(x=>x.userId===u.id&&['DISPATCHING','REQUESTED','DISPATCH_UNKNOWN'].includes(x.status)).length>=3)die('FACTORY_JOB_LIMIT',429);d.jobs.push({request:r,userId:u.id,controlCommit:p.controlCommit,createdAt:t,status:'DISPATCHING'});size(s);return {value:null,audit:audit(u,'factory-release-request',r.requestId)}});
+   const existing=await store.transact(s=>{const d=state(s);authenticate(s,d,req,env,t);grant(d,u,p,r.appId);prune(d,t);const old=d.jobs.find(x=>x.request.requestId===r.requestId);if(old){if(old.userId!==u.id||Object.keys(r).some(k=>old.request[k]!==r[k]))die('FACTORY_REQUEST_CONFLICT',409);return {value:jobView(old)}}if(d.jobs.length>=80||d.jobs.filter(x=>x.userId===u.id&&['DISPATCHING','REQUESTED','DISPATCH_UNKNOWN'].includes(x.status)).length>=3)die('FACTORY_JOB_LIMIT',429);d.jobs.push({request:r,userId:u.id,controlCommit:p.controlCommit,createdAt:t,status:'DISPATCHING'});size(s);return {value:null,audit:audit(u,'factory-release-request',r.requestId)}});
    if(existing)return json(existing);
    let status='REQUESTED';try{const {call}=await github(p,env,fetcher,true);await call('/repos/'+p.controlRepo+'/actions/workflows/app-sign.yml/dispatches',{method:'POST',body:{ref:'main',inputs:{request_id:r.requestId,source_repo:r.repository,source_commit:r.commit,app_id:r.appId,version:r.version}}})}catch{status='DISPATCH_UNKNOWN'}
    return json(await store.transact(s=>{const j=state(s).jobs.find(x=>x.request.requestId===r.requestId);j.status=status;return {value:jobView(j)}}),202);
@@ -114,6 +121,7 @@ export async function factoryGateway(req,store,op,env=process.env,fetcher=fetch)
   if(a.length!==1||!Number.isSafeInteger(a[0].id)||!Number.isSafeInteger(a[0].size_in_bytes)||a[0].size_in_bytes>220*1024**2||!/^sha256:[a-f0-9]{64}$/.test(a[0].digest??''))die('FACTORY_ARTIFACT_INVALID',409);
   const res=await fetcher('https://api.github.com/repos/'+p.controlRepo+'/actions/artifacts/'+a[0].id+'/zip',{redirect:'manual',headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json'}});
   if(res.status!==302)die('FACTORY_ARTIFACT_UNAVAILABLE',503);let url;try{url=new URL(res.headers.get('location'))}catch{die('FACTORY_ARTIFACT_UNAVAILABLE',503)}if(url.protocol!=='https:'||url.username||url.password||!(/\.blob\.core\.windows\.net$|\.actions\.githubusercontent\.com$|^github-production-repository-file-.*\.s3\.amazonaws\.com$/.test(url.hostname)))die('FACTORY_ARTIFACT_UNAVAILABLE',503);
+  const latest=await store.read(),latestState=state(latest),authorized=authenticate(latest,latestState,req,env,Date.now());grant(latestState,authorized.u,p,j.request.appId);
   return json({...v,downloadUrl:url.href,artifactSha256:a[0].digest.slice(7),size:a[0].size_in_bytes});
  }catch(e){return json({error:e.status&&e.message.startsWith('FACTORY_')||['AUTH_NOT_CONFIGURED','FORBIDDEN','ORIGIN_REJECTED','METHOD','LOGIN_FAILED_OR_RATE_LIMITED'].includes(e.message)?e.message:'FACTORY_UNAVAILABLE'},e.status>=400&&e.status<500?e.status:503)}
 }
