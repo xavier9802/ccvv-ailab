@@ -1,4 +1,4 @@
-// Independent, loopback-only AILAB deployment UI. Never executes shell or Docker.
+// Independent AILAB deployment UI. Loopback and optional peer-pinned private gateway. Never executes shell or Docker.
 package main
 
 import (
@@ -159,14 +159,23 @@ func validEnvelope(raw []byte)bool{
  var extra any;return d.Decode(&extra)==io.EOF
 }
 type fetcher interface{fetch(context.Context,string)(directPackage,error)}
-type app struct { secret [32]byte; agent ipc; repository fetcher; publicOrigin string; allowedHost string }
+type app struct { secret [32]byte; agent ipc; repository fetcher; publicOrigin string; allowedHost string; proxyPeer string }
 func (a *app) ServeHTTP(w http.ResponseWriter,r *http.Request){
  w.Header().Set("Cache-Control","no-store")
  w.Header().Set("X-Content-Type-Options","nosniff")
  w.Header().Set("X-Frame-Options","DENY")
  w.Header().Set("Referrer-Policy","no-referrer")
  w.Header().Set("Content-Security-Policy","default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+ w.Header().Set("Cross-Origin-Opener-Policy","same-origin")
+ w.Header().Set("Cross-Origin-Resource-Policy","same-origin")
+ w.Header().Set("X-Permitted-Cross-Domain-Policies","none")
+ if a.proxyPeer!=""{
+  peer,_,err:=net.SplitHostPort(r.RemoteAddr)
+  if err!=nil||peer!=a.proxyPeer||r.Header.Get("X-Forwarded-Proto")!="https"{reply(w,403,"PROXY_FORBIDDEN");return}
+ }
  if r.Host!=a.allowedHost{reply(w,403,"HOST_FORBIDDEN");return}
+ // Do not serve management endpoints under the shared origin. Only the isolated
+ // HTTPS origin (or the trusted SSH loopback origin) can reach this handler.
  user,pw,ok:=r.BasicAuth();actual:=sha256.Sum256([]byte(pw))
  if !ok||user!="admin"||subtle.ConstantTimeCompare(actual[:],a.secret[:])!=1{w.Header().Set("WWW-Authenticate",`Basic realm="AILAB Deployment Center", charset="UTF-8"`);reply(w,401,"AUTH_REQUIRED");return}
  if r.Method=="GET" {
@@ -224,7 +233,26 @@ func main(){
   if e!=nil||pe!=nil||ip==nil||n<1024||n>65535{log.Fatal("explicit HTTPS listen IP and unprivileged port required")}
   publicOrigin=configured;allowedHost=u.Host;cert=filepath.Join(credentials,"tls-cert");key=filepath.Join(credentials,"tls-key")
  }
- a:=&app{sha256.Sum256([]byte(value)),newAgent(socket,token),newRepositoryClient(repoToken),publicOrigin,allowedHost}
+ a:=&app{sha256.Sum256([]byte(value)),newAgent(socket,token),newRepositoryClient(repoToken),publicOrigin,allowedHost,""}
+ if proxy:=os.Getenv("AILAB_DEPLOY_PROXY_ORIGIN");proxy!=""{
+  if cert!=""{log.Fatal("proxy and standalone TLS modes cannot be combined")}
+  u,e:=url.Parse(proxy);if e!=nil||u.Scheme!="https"||u.Hostname()==""||u.Port()!=""||u.User!=nil||u.Path!=""||u.RawQuery!=""||u.Fragment!=""{log.Fatal("invalid isolated management origin")}
+  address:=os.Getenv("AILAB_DEPLOY_PROXY_LISTEN");host,port,e:=net.SplitHostPort(address);ip:=net.ParseIP(host)
+  peer:=net.ParseIP(os.Getenv("AILAB_DEPLOY_PROXY_PEER"))
+  if e!=nil||ip==nil||peer==nil||ip.To4()==nil||peer.To4()==nil||ip.IsUnspecified()||ip.IsLoopback()||!ip.IsPrivate()||!peer.IsPrivate()||ip.Equal(peer)||port!="8788"{log.Fatal("invalid private gateway listener or peer")}
+  p:=&app{a.secret,a.agent,a.repository,proxy,u.Host,peer.String()}
+  proxied:=&http.Server{Addr:address,Handler:p,ReadHeaderTimeout:5*time.Second,ReadTimeout:15*time.Second,WriteTimeout:125*time.Second,IdleTimeout:30*time.Second,MaxHeaderBytes:8192}
+  // Docker's bridge can become available after systemd starts. Keep emergency
+  // loopback alive while the private listener is unavailable.
+  go func(){
+   for {
+    listener,err:=net.Listen("tcp",address)
+    if err!=nil{log.Print("private gateway listener unavailable; loopback retained");time.Sleep(10*time.Second);continue}
+    if err=proxied.Serve(listener);err!=nil{log.Print("private gateway listener interrupted; loopback retained")}
+    time.Sleep(10*time.Second)
+   }
+  }()
+ }
  server:=&http.Server{Addr:listen,Handler:a,ReadHeaderTimeout:5*time.Second,ReadTimeout:15*time.Second,WriteTimeout:125*time.Second,IdleTimeout:30*time.Second,MaxHeaderBytes:8192}
  if cert!=""{fmt.Println("AILAB Deployment Center listening with TLS");log.Fatal(server.ListenAndServeTLS(cert,key))}
  fmt.Println("AILAB Deployment Center listening on loopback");log.Fatal(server.ListenAndServe())

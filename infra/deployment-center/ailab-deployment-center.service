@@ -1,6 +1,6 @@
 [Unit]
 Description=AILAB independent deployment center
-After=ailab-updater.service network-online.target
+After=ailab-updater.service network-online.target docker.service
 Wants=ailab-updater.service network-online.target
 
 [Service]
