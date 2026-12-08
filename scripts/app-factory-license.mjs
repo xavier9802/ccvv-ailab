@@ -5,14 +5,18 @@ import {pathToFileURL} from 'node:url';
 import {resolve} from 'node:path';
 const allowed=new Set(['MIT','ISC','BSD-2-Clause','BSD-3-Clause','Apache-2.0','0BSD','CC0-1.0','Unlicense','Python-2.0']);
 const exact=(x,k)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).sort().join(',')===k;
-export function checkSbom(doc,{appId='',reviews=[],now=new Date(),fixture=false}={}){
- if(!/^SPDX-2\.[23]$/.test(doc?.spdxVersion??'')||!Array.isArray(doc.packages)||!doc.packages.length||doc.packages.length>12000)throw Error('FACTORY_SBOM_INVALID');
+export function validateLicenseReviews(reviews,{fixture=false}={}){
  if(!Array.isArray(reviews)||reviews.length>500)throw Error('FACTORY_LICENSE_POLICY_INVALID');
  const reviewKeys=new Set();
  for(const r of reviews){
   if(!exact(r,'appId,evidence,expires,license,name,reason,reviewer,scope,version')||!['private-first-party',...(fixture?['fixture-only']:[])].includes(r.scope)||!['appId','evidence','license','name','reason','reviewer','version'].every(k=>typeof r[k]==='string'&&r[k].trim()&&r[k].length<=2000)||!/^\d{4}-\d{2}-\d{2}$/.test(r.expires)||!Number.isFinite(Date.parse(r.expires)))throw Error('FACTORY_LICENSE_POLICY_INVALID');
   const k=JSON.stringify([r.appId,r.name,r.version,r.license]);if(reviewKeys.has(k))throw Error('FACTORY_LICENSE_POLICY_DUPLICATE');reviewKeys.add(k);
  }
+ return reviews;
+}
+export function checkSbom(doc,{appId='',reviews=[],now=new Date(),fixture=false}={}){
+ if(!/^SPDX-2\.[23]$/.test(doc?.spdxVersion??'')||!Array.isArray(doc.packages)||!doc.packages.length||doc.packages.length>12000)throw Error('FACTORY_SBOM_INVALID');
+ validateLicenseReviews(reviews,{fixture});
  const roots=new Set([...(doc.documentDescribes??[]),...(doc.relationships??[]).filter(r=>r.relationshipType==='DESCRIBES'&&r.spdxElementId==='SPDXRef-DOCUMENT').map(r=>r.relatedSpdxElement)]);
  if(roots.size!==1||!doc.packages.some(p=>roots.has(p.SPDXID)))throw Error('FACTORY_SBOM_ROOT_REQUIRED');
  const seen=new Set(),reviewed=[],blocked=[];
