@@ -7,6 +7,7 @@ on:
       - '.github/workflows/ota-release.yml'
       - '.github/workflows/ota-readiness.yml'
       - 'release/ota-request*.json'
+      - 'release/direct-deploy.json'
       - '.github/workflows/publish-signed-release.yml'
       - '.github/workflows/release-system-checks.yml'
       - 'apps/platform-web/app/console.tsx'
@@ -45,6 +46,9 @@ jobs:
   release-system:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
         with:
@@ -70,6 +74,33 @@ jobs:
           python3 infra/ota-control/export.py --out "$RUNNER_TEMP/ota-public-control"
           python3 -m unittest discover -s "$RUNNER_TEMP/ota-public-control/tests" -v
           node --check "$RUNNER_TEMP/ota-public-control/infra/release-toolkit/publish-release.mjs"
+      - name: Verify exact production Direct Deploy baseline images
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 infra/release-toolkit/platform-image-smoke.py --baseline release/direct-deploy.json --validate-baseline-only
+          python3 - <<'PY' > "$RUNNER_TEMP/direct-baseline-images.txt"
+          import json
+          from pathlib import Path
+          d=json.loads(Path('release/direct-deploy.json').read_text())
+          print(d['core'])
+          print(d['worker'])
+          PY
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          while IFS= read -r ref; do
+            docker pull --platform linux/amd64 "$ref"
+            python3 - "$ref" <<'PY'
+          import json,subprocess,sys
+          ref=sys.argv[1]
+          info=json.loads(subprocess.check_output(['docker','image','inspect',ref]))[0]
+          if info.get('Os')!='linux' or info.get('Architecture')!='amd64' or ref not in (info.get('RepoDigests') or []):
+              raise SystemExit('DIRECT_BASELINE_IMAGE_IDENTITY')
+          print('PASS:',ref)
+          PY
+          done < "$RUNNER_TEMP/direct-baseline-images.txt"
+          docker logout ghcr.io
       - name: TypeScript and production build
         run: pnpm typecheck && pnpm build
       - name: Unit, worker and schema regression tests

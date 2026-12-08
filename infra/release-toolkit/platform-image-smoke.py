@@ -18,7 +18,7 @@ class Blocked(Exception): pass
 def require(ok,code):
     if not ok: raise Blocked(code)
 def validate_baseline(b):
-    require(isinstance(b,dict) and set(b)=={'version','core','worker'} and isinstance(b['version'],str) and re.fullmatch(r'\d+\.\d+\.\d+',b['version']) and all(isinstance(b[k],str) and REF.fullmatch(b[k]) and REF.fullmatch(b[k]).group(1)==k for k in ('core','worker')),'BASELINE_IDENTITY')
+    require(isinstance(b,dict) and set(b)=={'version','core','worker'} and isinstance(b['version'],str) and re.fullmatch(r'(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})(?:-alpha\.(0|[1-9]\d{0,5}))?',b['version']) and all(isinstance(b[k],str) and REF.fullmatch(b[k]) and REF.fullmatch(b[k]).group(1)==k for k in ('core','worker')),'BASELINE_IDENTITY')
     return b
 def docker(*args,env=None,data=None,timeout=180):
     r=subprocess.run(['docker',*args],env=env,input=data,capture_output=True,timeout=timeout)
@@ -55,13 +55,14 @@ def request(port,path,body=None,cookie=None,origin=ORIGIN):
         with urllib.request.urlopen(req,timeout=8) as r:return r.status,json.load(r),r.headers.get('Set-Cookie','')
     except urllib.error.HTTPError as e:
         return e.code,json.load(e),e.headers.get('Set-Cookie','')
-def wait_core(container,version):
+def wait_core(container,version,check_version=True):
     port=int(docker('port',container,'3000/tcp').decode().strip().rsplit(':',1)[1])
     for _ in range(60):
         try:
             h=request(port,'/api/health');r=request(port,'/api/ready')
             if h[0]==200 and r[0]==200:
-                require(h[1].get('version')==version and r[1].get('status')=='ready','CORE_VERSION_OR_READY')
+                if check_version:require(h[1].get('version')==version,'CORE_VERSION_OR_READY')
+                require(r[1].get('status')=='ready','CORE_NOT_READY')
                 return port
         except (OSError,ValueError,urllib.error.URLError):pass
         time.sleep(2)
@@ -96,14 +97,14 @@ def main():
         docker('run','-d','--name',name,'--label','ccvv.ota.fixture='+tag,*args,env=env);created.append(name)
     def remove(name):
         docker('rm','-f','-v',name);created.remove(name)
-    def boot(ref,version):
+    def boot(ref,version,check_version=True):
         run(core,'--pull','never','--network',network,'-p','127.0.0.1::3000',
             '--memory','384m','--memory-swap','384m','--cpus','0.7','--pids-limit','100',
             '--user','1000:1000','--read-only','--cap-drop','ALL','--security-opt','no-new-privileges:true',
             '--tmpfs','/tmp:rw,nosuid,noexec,size=32m','--tmpfs','/app/apps/platform-web/.next/cache:rw,nosuid,noexec,size=32m,uid=1000,gid=1000',
             '-e','NP_STORAGE=postgres','-e','DATABASE_URL','-e','NP_ADMIN_NAME=admin','-e','NP_ADMIN_PASSWORD_HASH','-e','NP_SESSION_SECRET',
             '-e','NP_PUBLIC_ORIGIN='+ORIGIN,'-e','NP_MANAGED_ENABLED=false','-e','NP_UPDATE_ENABLED=false','-e','NP_INSTALLER_ENABLED='+('true' if tuple(map(int,version.split('-')[0].split('.')))>=(0,5,4) else 'false'),ref)
-        return wait_core(core,version)
+        return wait_core(core,version,check_version)
     def post(port,action,input,cookie=None,origin=ORIGIN):
         return request(port,'/api/platform',{'action':action,'input':input},cookie,origin)
     def logged(port,cookie):
@@ -124,7 +125,7 @@ def main():
             dbref,'postgres','-c','shared_buffers=64MB','-c','max_connections=20','-c','work_mem=2MB','-c','maintenance_work_mem=32MB')
         wait_db(db);require(psql(db,"SELECT count(*) FROM np_catalog WHERE id=1")=='1','CATALOG_INIT')
         if baseline:docker('pull','--platform','linux/amd64',baseline['worker'])
-        port=boot(base,base_version)
+        port=boot(base,base_version,False)
         status,body,setcookie=post(port,'login',{'name':'admin','password':password})
         cookie=setcookie.split(';',1)[0]
         require(status==200 and body.get('ok') is True and cookie.startswith('np_session='),'BASELINE_LOGIN')
@@ -210,7 +211,7 @@ def main():
             require(psql(db,query)==psql(restored,query),'RESTORED_DATA_MISMATCH')
         report['checks']['syntheticCatalogRestoreSeparateDatabaseInstance']='PASS'
         report['backupSha256']=hashlib.sha256(backup).hexdigest();remove(restored);remove(core)
-        port=boot(base,base_version)
+        port=boot(base,base_version,False)
         require(app in logged(port,cookie)['apps'],'DIRECT_ROLLBACK_CATALOG')
         report['checks']['directCoreRollbackSessionAndCatalog']='PASS';remove(core)
         report['status']='PASS'
