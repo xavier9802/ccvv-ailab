@@ -20,7 +20,17 @@ node scripts/app-factory.mjs build /path/to/new-app . /path/to/new-app/manifest.
 
 创建工程后需要真实业务开发、锁定依赖、许可证与 SBOM 审核、功能/PWA/性能验收。build 输出 PREPARED_NOT_SIGNED；不是正式应用包。
 
-## 独立签名端（管理员/受控执行器）
+## 自动发行（本轮新增）
+
+工具包已提供独立私有 GitHub 签名控制仓模板与 release / release-resume 客户端。管理员按 infra/app-factory/README.md 一次性配置控制仓、发行者密钥及精确应用授权后，智能体可自动提交构建、签名并下载验证后的 NPKG3；每个已授权应用的后续版本无需手工 intent。当前实际生产签名仓尚未配置和联调。
+
+```bash
+node scripts/app-factory-export-control.mjs /path/to/private-control
+node scripts/app-factory.mjs release CONTROL_CONFIG SOURCE_REPO COMMIT APP_ID VERSION TRUST_POLICY NEW_OUTPUT
+node scripts/app-factory.mjs release-resume OUTPUT TRUST_POLICY
+```
+
+## 独立签名端（手动受控回退路径）
 
 在与构建端隔离的可信环境配置真实发行者私钥及公钥策略。经审核人员或独立可信政策确认实际制品和证据后，生成权限 0600 的授权文件（在制品目录之外）：
 
@@ -35,7 +45,7 @@ node scripts/app-factory-sign.mjs /tmp/prepared /trusted/intent.json /trusted/in
 node scripts/app-factory.mjs inspect /output/myapp.npkg /trusted/installer-trust.json
 ```
 
-签名端不运行应用代码；复用 Native Builder 的签名和解包验证。不自动建立生产信任、不上传、不部署。当前提供独立受控入口，未开通实际无人值守签名服务。正式自动签名还需要独立流水线的可信来源、不可变版本与证据审核、密钥保管、审计和真实环境验收。
+签名端不运行应用代码；复用 Native Builder 的签名和解包验证。不自动建立生产信任、不上传、不部署。独立受控入口也可作为自动流水线故障时的受审回退路径。不得以手动签名绕过质量门禁。
 
 ## 发行与更新
 
