@@ -18,7 +18,7 @@ BACKUP=UP/'deployment-center-install-backup'
 SERVICE='ailab-deployment-center.service'
 USER='ailab-deploy'
 GH=Path('/usr/bin/gh')
-REQUIRED={'ailab-deployment-center','agent.py','ailab-deployment-center.service','install.py','README.md','PROJECT-LICENSE.txt','GO-LICENSE.txt','GO-PATENTS.txt'}
+REQUIRED={'ailab-deployment-center','agent.py','ailab-deployment-center.service','install.py','README.md','PROJECT-LICENSE.txt','GO-LICENSE.txt','GO-PATENTS.txt','enable-same-domain.py'}
 def need(ok,code):
     if not ok:raise RuntimeError(code)
 def run(*args,timeout=60,check=True):

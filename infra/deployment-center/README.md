@@ -15,6 +15,18 @@ Default access is loopback HTTP ONLY via trusted SSH tunnel: `ssh -L 8787:127.0.
 
 Repository artifact download may require a one-time read-only GitHub credential (Actions: Read, Contents: Read, Metadata: Read); anonymous access attempted by default. If necessary supply root-owned local file via --repo-token-file. No write token or signing secret. Uploaded ZIP and signed JSON do not need repository credential. Token is a systemd credential, never forwarded to storage redirects or browser. To add later, install root-owned /etc/ailab-deployment-center/repo-token and unit LoadCredential, restart independent service.
 
+
+## Same-domain management (recommended)
+
+No extra DNS name or certificate. The existing HTTPS URL `/deploy/` redirects to the same hostname on `:8443/deploy/`. A distinct HTTPS origin is intentional: AILAB serves independent applications under the platform origin; a path alone cannot isolate privileged browser operations from those applications. The existing Traefik certificate is reused from its TLS store, never exported or copied. No application routes on the management entrypoint, no CORS allowance, no cookies accepted for deployment authentication. Separate administrator Basic authentication, exact origin checks and IP allowlist. Traefik forwards only to the private bridge address; the Go service pins the actual gateway source IP, rejects direct peer requests and always retains the loopback SSH recovery endpoint.
+
+WorkBuddy after the one-time loopback installation:
+```sh
+sudo python3 enable-same-domain.py --admin-cidr <APPROVED_ADMIN_IP_OR_VPN_CIDR>
+sudo python3 enable-same-domain.py --admin-cidr <APPROVED_ADMIN_IP_OR_VPN_CIDR> --apply
+```
+Repeat --admin-cidr for additional approved networks (IPv4 /24 or narrower, IPv6 /64 or narrower). Do not use a blanket public range. Permit TCP 8443 only from approved networks in the host/cloud firewall. The script validates existing HTTPS, provider, route conflicts, exact compose changes, and idle updater; it backs up compose and service env, recreates only the existing Traefik gateway (brief ingress interruption), installs the route, checks TLS/redirect/isolated entry and loopback; reverts on failed checks. It refuses nonstandard compose/route layouts instead of guessing. Existing AILAB Core/Worker/DB/volumes and current trust state are untouched. Before applying, verify users can tolerate one gateway restart. If the gateway container IP changes during later infrastructure work, use `sudo python3 enable-same-domain.py --refresh-peer --apply` after checking the route and gateway. The backend fails closed until the peer is refreshed; SSH loopback remains available. Validate real browser access from the approved admin network; a local 403 is expected if the host itself is outside the allowlist. The next Core image includes the shortcut under 系统更新; direct URL works before that.
+
 ## Normal deployment
 
 1. GPT changes product version, release/ota-request.json (stable, worker=true, zero waivers), and release/direct-deploy.json (exact baseline version + Core and Worker immutable refs; see direct-deploy.example.json). Merge protected main. Existing build workflow runs tests, security/license checks and isolated exact-baseline smoke. Separate direct-package job emits only deployment.json and GitHub attestation in ailab-deploy ZIP. No global OTA signature or Feed publication.

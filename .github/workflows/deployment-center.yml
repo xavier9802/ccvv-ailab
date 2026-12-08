@@ -26,17 +26,17 @@ jobs:
       - name: Verify updater and package regression
         run: |
           python3 -m unittest discover -s tests/updater -p 'test_agent.py'
-          python3 -m py_compile infra/deployment-center/install.py infra/deployment-center/build-descriptor.py infra/release-toolkit/platform-image-smoke.py
+          python3 -m py_compile infra/deployment-center/install.py infra/deployment-center/enable-same-domain.py infra/deployment-center/build-descriptor.py infra/release-toolkit/platform-image-smoke.py
           node --check infra/deployment-center/web/app.js
       - name: Assemble standalone installation archive
         run: |
           mkdir -p install-output
-          cp infra/deployment-center/{ailab-deployment-center,ailab-deployment-center.service,install.py,README.md} install-output/
+          cp infra/deployment-center/{ailab-deployment-center,ailab-deployment-center.service,install.py,enable-same-domain.py,README.md} install-output/
           cp infra/updater/agent.py install-output/agent.py
           cp LICENSE install-output/PROJECT-LICENSE.txt
           cp "$(go env GOROOT)/LICENSE" install-output/GO-LICENSE.txt
           cp "$(go env GOROOT)/PATENTS" install-output/GO-PATENTS.txt
-          (cd install-output && sha256sum ailab-deployment-center agent.py ailab-deployment-center.service install.py README.md PROJECT-LICENSE.txt GO-LICENSE.txt GO-PATENTS.txt > SHA256SUMS && sha256sum -c SHA256SUMS)
+          (cd install-output && sha256sum ailab-deployment-center agent.py ailab-deployment-center.service install.py README.md PROJECT-LICENSE.txt GO-LICENSE.txt GO-PATENTS.txt enable-same-domain.py > SHA256SUMS && sha256sum -c SHA256SUMS)
       - name: Install and probe actual standalone service on disposable runner
         run: |
           sudo -n env GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" GITHUB_REPOSITORY="$GITHUB_REPOSITORY" \
