@@ -33,7 +33,10 @@ jobs:
           mkdir -p install-output
           cp infra/deployment-center/{ailab-deployment-center,ailab-deployment-center.service,install.py,README.md} install-output/
           cp infra/updater/agent.py install-output/agent.py
-          (cd install-output && sha256sum ailab-deployment-center agent.py ailab-deployment-center.service install.py README.md > SHA256SUMS && sha256sum -c SHA256SUMS)
+          cp LICENSE install-output/PROJECT-LICENSE.txt
+          cp "$(go env GOROOT)/LICENSE" install-output/GO-LICENSE.txt
+          cp "$(go env GOROOT)/PATENTS" install-output/GO-PATENTS.txt
+          (cd install-output && sha256sum ailab-deployment-center agent.py ailab-deployment-center.service install.py README.md PROJECT-LICENSE.txt GO-LICENSE.txt GO-PATENTS.txt > SHA256SUMS && sha256sum -c SHA256SUMS)
       - name: Install and probe actual standalone service on disposable runner
         run: |
           sudo -n env GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" GITHUB_REPOSITORY="$GITHUB_REPOSITORY" \
@@ -71,7 +74,7 @@ jobs:
         run: |
           set -euo pipefail
           gh attestation trusted-root > roots.jsonl
-          ids="$(env -u GH_TOKEN gh attestation verify fixture.txt --repo "$GITHUB_REPOSITORY" --bundle "$BUNDLE" --custom-trusted-root roots.jsonl --source-digest "$GITHUB_SHA" --source-ref "$GITHUB_REF" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/deployment-center.yml" --cert-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/deployment-center.yml@$GITHUB_REF" --deny-self-hosted-runners --format json --jq '.[].verificationResult.signature.certificate.sourceRepositoryIdentifier')"
+          ids="$(env -u GH_TOKEN gh attestation verify fixture.txt --repo "$GITHUB_REPOSITORY" --bundle "$BUNDLE" --custom-trusted-root roots.jsonl --source-digest "$GITHUB_SHA" --source-ref "$GITHUB_REF" --cert-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/deployment-center.yml@$GITHUB_REF" --deny-self-hosted-runners --format json --jq '.[].verificationResult.signature.certificate.sourceRepositoryIdentifier')"
           test "$ids" = 1485355549
           if env -u GH_TOKEN gh attestation verify fixture.txt --repo "$GITHUB_REPOSITORY" --bundle "$BUNDLE" --custom-trusted-root roots.jsonl --source-ref refs/heads/main --deny-self-hosted-runners; then exit 1; fi
           printf 'tampered\n' >> fixture.txt

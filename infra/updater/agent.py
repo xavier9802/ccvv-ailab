@@ -317,7 +317,7 @@ def verify_direct_attestation(raw,bundle,descriptor,home):
         artifact.write_bytes(raw);proof.write_bytes(bundle)
         r=subprocess.run([str(cli),'attestation','verify',str(artifact),'--repo',DIRECT_REPO,
             '--bundle',str(proof),'--custom-trusted-root',str(root),'--source-digest',descriptor['sourceCommit'],
-            '--source-ref','refs/heads/main','--signer-workflow',DIRECT_WORKFLOW,
+            '--source-ref','refs/heads/main',
             '--cert-identity','https://github.com/'+DIRECT_WORKFLOW+'@refs/heads/main',
             '--deny-self-hosted-runners','--predicate-type','https://slsa.dev/provenance/v1',
             '--format','json','--jq','.[].verificationResult.signature.certificate.sourceRepositoryIdentifier'],
