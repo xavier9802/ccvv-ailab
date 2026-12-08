@@ -1,0 +1,78 @@
+import {createHash,randomBytes,randomUUID,timingSafeEqual} from 'node:crypto';
+import {actor,bootstrap,login,signSession,fail} from './catalog.mjs';
+const hash=v=>createHash('sha256').update(v).digest('hex');
+const random=()=>randomBytes(32).toString('base64url');
+const opaque=/^[A-Za-z0-9_-]{43}$/;
+const uuid=/^[a-f0-9-]{36}$/;
+const now=()=>Date.now();
+const json=(v,status=200)=>Response.json(v,{status,headers:{'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'}});
+const safe=(v)=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const equal=(a,b)=>typeof a==='string'&&typeof b==='string'&&a.length===b.length&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
+const session=req=>req.headers.get('cookie')?.split(';').map(x=>x.trim()).find(x=>x.startsWith('np_session='))?.slice(11)||'';
+const audit=(u,action,target)=>({id:randomUUID(),action,actor:u.name,target,createdAt:new Date().toISOString()});
+function origin(env){const u=new URL(env.NP_PUBLIC_ORIGIN);if(u.origin!==env.NP_PUBLIC_ORIGIN||u.protocol!=='https:'&&!(env.NODE_ENV!=='production'&&u.hostname==='localhost'&&u.protocol==='http:'))fail('IDENTITY_ORIGIN_REQUIRED',503);return u.origin;}
+function db(s){return s.identity??={clients:[],grants:[],codes:[],tokens:[]}}
+function prune(d){const t=now();d.codes=d.codes.filter(x=>x.exp>t);d.tokens=d.tokens.filter(x=>x.exp>t)}
+function limit(s){if(Buffer.byteLength(JSON.stringify(s))>480000)fail('IDENTITY_STORAGE_LIMIT',409)}
+function app(s,id){const a=s.apps.find(x=>x.id===id&&!x.archived&&x.visible===true&&(!x.managed||x.managed.status==='RUNNING'));if(!a)fail('IDENTITY_APP_INACTIVE',403);return a}
+function callback(s,id,env,trustedPath){
+ const a=app(s,id),base=a.managed?.basePath??(a.route?.status==='OPERATOR_CONFIRMED'&&a.route.version===a.version?a.route.basePath:null);
+ if(base){if(trustedPath!==true||!/^\/apps\/[a-z][a-z0-9-]{1,39}$/.test(base))fail('IDENTITY_TRUSTED_PATH_REQUIRED');return origin(env)+base+'/api/ailab/callback'}
+ const u=new URL(a.url);if(u.protocol!=='https:'||u.origin===origin(env)||u.username||u.password||u.search||u.hash||!/^\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]*$/.test(u.pathname))fail('IDENTITY_EXTERNAL_HTTPS_REQUIRED');
+ return u.origin+u.pathname.replace(/\/$/,'')+'/api/ailab/callback';
+}
+function active(s,d,id,env){const c=d.clients.find(x=>x.id===id);if(!c||c.callback!==callback(s,c.appId,env,c.trustedPath))fail('IDENTITY_CLIENT_INACTIVE',403);return c}
+function userRecord(s,id,env){return id==='root'?bootstrap(env):s.users.find(x=>x.id===id)}
+function permission(s,d,c,userId,rev,env){const u=userRecord(s,userId,env),g=d.grants.find(x=>x.clientId===c.id&&x.userId===userId);if(!u||u.rev!==rev||!g)fail('IDENTITY_GRANT_REQUIRED',403);return {sub:u.id,name:u.name,appId:c.appId,role:g.role}}
+function invalidate(d,id,userId){const keep=x=>x.clientId!==id||(userId!==undefined&&x.userId!==userId);d.codes=d.codes.filter(keep);d.tokens=d.tokens.filter(keep)}
+export function revokePlatformSession(s,value){if(!s.identity||!value)return;const h=hash(value);s.identity.codes=s.identity.codes.filter(x=>x.session!==h);s.identity.tokens=s.identity.tokens.filter(x=>x.session!==h)}
+async function body(req,form=false){const mime=req.headers.get('content-type')?.split(';')[0];if(mime!==(form?'application/x-www-form-urlencoded':'application/json'))fail('IDENTITY_CONTENT_TYPE',415);const r=req.body?.getReader();if(!r)fail('IDENTITY_BODY');let size=0,parts=[];while(true){const {done,value}=await r.read();if(done)break;size+=value.length;if(size>8192){await r.cancel();fail('IDENTITY_BODY_LIMIT',413)}parts.push(value)}const raw=Buffer.concat(parts).toString();if(form){const p=new URLSearchParams(raw);if(new Set(p.keys()).size!==[...p.keys()].length)fail('IDENTITY_DUPLICATE_FIELD');return Object.fromEntries(p)}const v=JSON.parse(raw);if(!v||Array.isArray(v)||typeof v!=='object')fail('IDENTITY_BODY');return v}
+function checkOrigin(req,env){if(req.headers.get('origin')!==origin(env))fail('ORIGIN_REJECTED',403)}
+function admin(s,req,env){const u=actor(s,session(req),env);if(u?.role!=='admin')fail('FORBIDDEN',403);return u}
+function view(s){const d=s.identity??{clients:[],grants:[]};return {clients:d.clients.map(({secretHash,...c})=>c),grants:d.grants,apps:s.apps.filter(a=>a.visible&&!a.archived).map(a=>({id:a.id,name:a.name})),users:[{id:'root',name:'环境管理员'},...s.users.map(({id,name})=>({id,name}))]}}
+function authInput(input){if(!uuid.test(input.clientId)||!opaque.test(input.state)||!opaque.test(input.challenge)||typeof input.redirectUri!=='string'||input.redirectUri.length>512)fail('IDENTITY_AUTH_REQUEST');return {clientId:input.clientId,state:input.state,challenge:input.challenge,redirectUri:input.redirectUri}}
+function authorizeClient(s,d,p,env){const c=active(s,d,p.clientId,env);if(c.callback!==p.redirectUri)fail('IDENTITY_REDIRECT_MISMATCH');return c}
+function page(p,c,u,message=''){
+ const hidden=Object.entries(p).map(([k,v])=>'<input type="hidden" name="'+safe(k)+'" value="'+safe(v)+'">').join('');
+ return new Response('<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>AILAB 应用登录</title><style>body{font:16px system-ui;background:#f4f7fb;color:#15243a;margin:0;display:grid;min-height:100vh;place-items:center}main{background:white;padding:32px;border:1px solid #dee7f2;border-radius:20px;width:min(400px,80vw)}input:not([type=hidden]),button{box-sizing:border-box;width:100%;padding:12px;margin:8px 0;border-radius:8px;border:1px solid #ccd7e8}button{background:#2563eb;color:white;border:0}small{overflow-wrap:anywhere;color:#52647e}</style><main><small>CCVV AILAB / IDENTITY</small><h1>应用统一登录</h1><p>应用：'+safe(c.appId)+'</p><small>返回地址：'+safe(c.callback)+'</small><p>'+safe(message)+'</p><form method="post">'+hidden+'<input type="hidden" name="action" value="approve"><button>使用'+(u?safe(u.name):'现有')+'账号继续</button></form>'+(u?'':'<form method="post">'+hidden+'<input type="hidden" name="action" value="login"><label>平台账号<input name="name" autocomplete="username" required maxlength="60"></label><label>密码<input type="password" name="password" autocomplete="current-password" required maxlength="128"></label><button>登录平台</button></form>')+'<small>应用只获取已授权的身份与应用角色，不获取平台密码。</small></main></html>',{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",'X-Frame-Options':'DENY','X-Content-Type-Options':'nosniff'}});
+}
+function location(p){return '/api/identity/authorize?'+new URLSearchParams(p)}
+function authenticate(s,d,p,env){if(!uuid.test(p.clientId)||!opaque.test(p.clientSecret))fail('IDENTITY_CLIENT_AUTH',401);const c=active(s,d,p.clientId,env);if(!equal(hash(p.clientSecret),c.secretHash))fail('IDENTITY_CLIENT_AUTH',401);return c}
+export async function identityHandler(req,store,op,env=process.env){
+ try{
+  origin(env);if(!env.NP_SESSION_SECRET||env.NP_SESSION_SECRET.length<32||!env.NP_ADMIN_PASSWORD_HASH)fail('AUTH_NOT_CONFIGURED',503);
+  if(op==='admin'){
+   if(req.method==='GET'){const s=await store.read();admin(s,req,env);return json(view(s))}
+   if(req.method!=='POST')fail('METHOD',405);checkOrigin(req,env);const p=await body(req);
+   return json(await store.transact(s=>{const u=admin(s,req,env),d=db(s);prune(d);let value={ok:true},target;
+    if(p.action==='create'){if(d.clients.length>=30||d.clients.some(c=>c.appId===p.appId))fail('IDENTITY_CLIENT_LIMIT_OR_EXISTS');const secret=random(),id=randomUUID();const c={id,appId:app(s,p.appId).id,callback:callback(s,p.appId,env,p.trustedPath),trustedPath:p.trustedPath===true,secretHash:hash(secret)};d.clients.push(c);value={clientId:id,clientSecret:secret,redirectUri:c.callback};target=id}
+    else {const c=d.clients.find(x=>x.id===p.clientId);if(!c)fail('IDENTITY_CLIENT_NOT_FOUND',404);target=c.id;
+     if(p.action==='rotate'){const secret=random();c.secretHash=hash(secret);invalidate(d,c.id);value={clientId:c.id,clientSecret:secret,redirectUri:c.callback}}
+     else if(p.action==='remove'){d.clients=d.clients.filter(x=>x.id!==c.id);d.grants=d.grants.filter(x=>x.clientId!==c.id);invalidate(d,c.id)}
+     else if(p.action==='grant'){active(s,d,c.id,env);if(!userRecord(s,p.userId,env)||!['member','manager'].includes(p.role)||d.grants.length>=300&&!d.grants.some(x=>x.clientId===c.id&&x.userId===p.userId))fail('IDENTITY_GRANT_INVALID');d.grants=d.grants.filter(x=>x.clientId!==c.id||x.userId!==p.userId);d.grants.push({clientId:c.id,userId:p.userId,role:p.role});invalidate(d,c.id,p.userId)}
+     else if(p.action==='revoke'){d.grants=d.grants.filter(x=>x.clientId!==c.id||x.userId!==p.userId);invalidate(d,c.id,p.userId)}
+     else fail('IDENTITY_ACTION_INVALID');
+    }limit(s);return {value,audit:audit(u,'identity-'+p.action,target)};
+   }));
+  }
+  if(op==='authorize'){
+   if(req.method==='GET'){const q=new URL(req.url).searchParams;if(new Set(q.keys()).size!==[...q.keys()].length)fail('IDENTITY_DUPLICATE_FIELD');const p=authInput(Object.fromEntries(q)),s=await store.read(),c=authorizeClient(s,s.identity??{clients:[]},p,env);return page(p,c,actor(s,session(req),env))}
+   if(req.method!=='POST')fail('METHOD',405);checkOrigin(req,env);const raw=await body(req,true),p=authInput(raw);
+   if(raw.action==='login'){const u=await store.transact(s=>{authorizeClient(s,s.identity??{clients:[]},p,env);return {value:login(s,raw,env)}});if(!u)fail('LOGIN_FAILED_OR_RATE_LIMITED',401);return new Response(null,{status:303,headers:{Location:location(p),'Cache-Control':'no-store','Referrer-Policy':'no-referrer','Set-Cookie':'np_session='+signSession(u,env.NP_SESSION_SECRET)+'; Path=/; HttpOnly; SameSite=Strict; Max-Age=28800'+(env.NODE_ENV==='production'?'; Secure':'')}})}
+   if(raw.action!=='approve')fail('IDENTITY_ACTION_INVALID');
+   const result=await store.transact(s=>{const d=db(s),c=authorizeClient(s,d,p,env),u=actor(s,session(req),env);if(!u)return {value:{page:page(p,c,null,'请先登录平台。')}};
+    const rec=userRecord(s,u.id,env);permission(s,d,c,u.id,rec.rev,env);prune(d);if(d.codes.length>=100)fail('IDENTITY_CODE_LIMIT',429);const code=random();d.codes.push({hash:hash(code),clientId:c.id,userId:u.id,rev:rec.rev,session:hash(session(req)),challenge:p.challenge,exp:now()+60000});limit(s);const url=new URL(c.callback);url.searchParams.set('code',code);url.searchParams.set('state',p.state);return {value:{url:url.href},audit:audit(u,'identity-authorize',c.appId)}});
+   if(result.page)return result.page;return new Response(null,{status:303,headers:{Location:result.url,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'}});
+  }
+  if(!['token','profile','revoke'].includes(op)||req.method!=='POST')fail('METHOD',405);
+  // No browser CORS or cookie auth. Confidential application backend only.
+  if(req.headers.has('origin')||req.headers.has('cookie'))fail('IDENTITY_SERVER_ONLY',403);
+  const p=await body(req);
+  const result=await store.transact(s=>{const d=db(s),c=authenticate(s,d,p,env);prune(d);
+   if(op==='token'){if(!opaque.test(p.code)||!opaque.test(p.verifier)||p.redirectUri!==c.callback)fail('IDENTITY_CODE_INVALID',400);const i=d.codes.findIndex(x=>x.hash===hash(p.code)&&x.clientId===c.id);if(i<0)fail('IDENTITY_CODE_INVALID',400);const x=d.codes[i];if(!equal(x.challenge,createHash('sha256').update(p.verifier).digest('base64url')))fail('IDENTITY_PKCE_INVALID',400);
+    const profile=permission(s,d,c,x.userId,x.rev,env);if(d.tokens.length>=200)fail('IDENTITY_TOKEN_LIMIT',429);d.codes.splice(i,1);const token=random();d.tokens.push({hash:hash(token),clientId:c.id,userId:x.userId,rev:x.rev,session:x.session,exp:now()+300000});limit(s);return {value:{accessToken:token,expiresIn:300,profile}};
+   }
+   if(!opaque.test(p.accessToken))fail('IDENTITY_TOKEN_INVALID',401);const i=d.tokens.findIndex(x=>x.hash===hash(p.accessToken)&&x.clientId===c.id);if(i<0)fail('IDENTITY_TOKEN_INVALID',401);const x=d.tokens[i];if(op==='revoke'){d.tokens.splice(i,1);return {value:{ok:true}}}return {value:{profile:permission(s,d,c,x.userId,x.rev,env),expiresIn:Math.max(0,Math.floor((x.exp-now())/1000))}};
+  });return json(result);
+ }catch(e){return json({error:e.status?e.message:'IDENTITY_REQUEST_FAILED'},e.status||503)}
+}
