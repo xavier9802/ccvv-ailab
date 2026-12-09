@@ -3,6 +3,7 @@ import {randomUUID} from 'node:crypto';
 import {actor,fail} from './catalog.mjs';
 import {pending,rememberJob,publicInstallerJob} from './installer.mjs';
 import {releaseDescriptor,marketPlan,verifyMarketJob} from '../../../packages/contracts/marketplace.mjs';
+import {canonicalEqual} from '../../../packages/contracts/selfhost.mjs';
 import {discoverRelease} from '../../../packages/contracts/marketplace-fetch.mjs';
 import {validateConfigEnvelope} from '../../../packages/contracts/config-envelope.mjs';
 const json=(v,status=200)=>Response.json(v,{status,headers:{'Cache-Control':'no-store'}});
@@ -25,7 +26,7 @@ export async function marketplaceHandler(req,store,env=process.env,{discover=dis
    if(p.action==='publish'){
     if(p.confirmed!==true)fail('MARKET_REVIEW_REQUIRED');const release=releaseDescriptor(p.release);
     const same=rows.find(r=>r.release.appId===release.appId&&r.release.version===release.version);
-    if(same){if(JSON.stringify(same.release)!==JSON.stringify(release))fail('MARKET_IMMUTABLE_VERSION',409);if(!same.enabled)fail('MARKET_WITHDRAWN_VERSION',409);return {value:same}}
+    if(same){if(!canonicalEqual(same.release,release))fail('MARKET_IMMUTABLE_VERSION',409);if(!same.enabled)fail('MARKET_WITHDRAWN_VERSION',409);return {value:same}}
     if(rows.length>=60)fail('MARKET_CATALOG_LIMIT',409);
     // A publisher change requires explicit manual/offline installation and
     // separate review, not a marketplace source switch.

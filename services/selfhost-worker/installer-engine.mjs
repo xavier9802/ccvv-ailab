@@ -9,6 +9,7 @@ import { configurationSchema } from '../../packages/contracts/app-config.mjs';
 import { storageSchema } from '../../packages/contracts/app-storage.mjs';
 import { databaseSchema } from '../../packages/contracts/app-db-schema.mjs';
 import { pwaProfile } from '../../packages/contracts/app-pwa.mjs';
+import { canonicalEqual } from '../../packages/contracts/selfhost.mjs';
 import { verifyPwa } from './app-pwa-check.mjs';
 import { storagePaths, checkStorage, ensureDirectoryStorage } from './app-storage-manager.mjs';
 import { configPath, configBootstrap, loadConfiguration, CONFIG_TARGET } from './app-config-manager.mjs';
@@ -599,7 +600,7 @@ export async function activate(
 
   if (operation !== 'install') {
     const saved = JSON.parse(await readFile(join(path, 'installer-spec.json'), 'utf8'));
-    if (JSON.stringify(Object.entries(saved).sort()) !== JSON.stringify(Object.entries(s).sort())) {
+    if (!canonicalEqual(saved, s)) {
       fail('INSTALLER_SPEC_MISMATCH');
     }
     if (s.kind === 'static') {
@@ -728,7 +729,7 @@ export async function cleanupInstall(
   if (!(await exists(path))) fail('RELEASE_NOT_OWNED');
 
   const saved = JSON.parse(await readFile(join(path, 'installer-spec.json'), 'utf8'));
-  if (JSON.stringify(Object.entries(saved).sort()) !== JSON.stringify(Object.entries(s).sort())) {
+  if (!canonicalEqual(saved, s)) {
     fail('INSTALLER_SPEC_MISMATCH');
   }
 

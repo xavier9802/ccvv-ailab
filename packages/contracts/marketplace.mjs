@@ -3,6 +3,7 @@
 // team Plugin ZIP 2.0 (.zip) releases verified by exact SHA-256 and manifestDigest.
 import { configurationSchema } from './app-config.mjs';
 import { MAX_PACKAGE } from './npkg2.mjs';
+import { canonicalEqual } from './selfhost.mjs';
 
 const fail = (c) => {
   throw Error(c);
@@ -140,7 +141,7 @@ export function marketPlan(s, d) {
 export function verifyMarketJob(s, j) {
   const d = releaseDescriptor(j.marketRelease);
   const row = (s.marketplace ?? []).find((r) => r.id === j.marketId && r.enabled === true);
-  if (!row || JSON.stringify(releaseDescriptor(row.release)) !== JSON.stringify(d)) {
+  if (!row || !canonicalEqual(releaseDescriptor(row.release), d)) {
     fail('MARKET_RELEASE_WITHDRAWN');
   }
   const plan = marketPlan(s, d);

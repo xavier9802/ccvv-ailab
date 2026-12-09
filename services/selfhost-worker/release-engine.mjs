@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { MAX_PACKAGE } from '../../packages/contracts/npkg2.mjs';
 import { storageSchema } from '../../packages/contracts/app-storage.mjs';
 import { databaseSchema } from '../../packages/contracts/app-db-schema.mjs';
+import { canonicalEqual } from '../../packages/contracts/selfhost.mjs';
 import { activate, cleanupInstall } from './installer-engine.mjs';
 import { loadConfiguration } from './app-config-manager.mjs';
 import { checkStorage } from './app-storage-manager.mjs';
@@ -88,7 +89,7 @@ export function compatibleReplacement(current, next, operation) {
       if (
         (operation !== 'rollback-data' && b.length < a.length) ||
         (operation === 'rollback' && b.length !== a.length) ||
-        a.slice(0, Math.min(a.length, b.length)).some((m, i) => JSON.stringify(m) !== JSON.stringify(b[i]))
+        a.slice(0, Math.min(a.length, b.length)).some((m, i) => !canonicalEqual(m, b[i]))
       ) {
         fail('DATABASE_SCHEMA_REPLACEMENT_UNSUPPORTED');
       }
@@ -129,7 +130,7 @@ export function compatibleReplacement(current, next, operation) {
 }
 
 export function sameRelease(a, b) {
-  return JSON.stringify(Object.entries(a).sort()) === JSON.stringify(Object.entries(b).sort());
+  return canonicalEqual(a, b);
 }
 
 // Both releases must be fully extracted and checked before the existing route is touched.

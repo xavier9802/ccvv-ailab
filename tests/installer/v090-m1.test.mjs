@@ -19,6 +19,7 @@ import {
   decryptApplicationConfiguration,
   extractPublicConfig,
 } from '../../services/selfhost-worker/config-ingress.mjs';
+import { sameRelease } from '../../services/selfhost-worker/release-engine.mjs';
 
 function makeEnv(root) {
   return {
@@ -599,4 +600,42 @@ test('installerHandler supports diagnostics, purge-retained, reuseRetainedData, 
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test('sameRelease matches PostgreSQL JSONB length-then-lexicographical nested key reordering', () => {
+  const simulatePgJsonb = (v) =>
+    Array.isArray(v)
+      ? v.map(simulatePgJsonb)
+      : v && typeof v === 'object'
+        ? Object.fromEntries(
+            Object.keys(v)
+              .sort((a, b) => a.length - b.length || (a < b ? -1 : a > b ? 1 : 0))
+              .map((k) => [k, simulatePgJsonb(v[k])])
+          )
+        : v;
+
+  const freshSpec = {
+    appId: 'app.ailab.five-intranet-nav',
+    version: '1.4.2',
+    slug: 'five-intranet-nav',
+    basePath: '/apps/five-intranet-nav',
+    kind: 'native',
+    configuration: [{ name: 'APP_ADMIN_PASSWORD', required: true, secret: true }],
+    storage: { quotaMiB: 256, cache: true, dataVersion: '1' },
+    storageMode: 'directory',
+    database: 'postgresql',
+    dbDataVersion: '1',
+  };
+  const fromPgJsonb = simulatePgJsonb(freshSpec);
+  // Prove raw JSON.stringify differs due to JSONB key order
+  assert.notEqual(JSON.stringify(freshSpec.storage), JSON.stringify(fromPgJsonb.storage));
+  assert.notEqual(JSON.stringify(freshSpec.configuration), JSON.stringify(fromPgJsonb.configuration));
+  // sameRelease must treat them as identical
+  assert.equal(sameRelease(fromPgJsonb, freshSpec), true);
+  // Real value changes must still fail
+  assert.equal(sameRelease(fromPgJsonb, { ...freshSpec, version: '1.4.3' }), false);
+  assert.equal(
+    sameRelease(fromPgJsonb, { ...freshSpec, storage: { quotaMiB: 512, cache: true, dataVersion: '1' } }),
+    false
+  );
 });
