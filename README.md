@@ -8,7 +8,7 @@ CCVV AILAB 将独立开发的 Next.js 应用集中到统一门户与管理后台
 
 **当前版本：V0.8.0（Plugin ZIP 2.0 · 极简插件化交付）。** 开发者或 AI Agent 可在 macOS / Windows / Linux 上使用 `ailab init` / `ailab pack` 一键生成并打包标准 Next.js 插件 ZIP（仅需 `ailab.json` 3–4 个业务字段，无需签名、无需手填 `runtimeDigest`、PWA/SBOM 按需可选），管理员在后台预览权限并确认后即可一键部署（支持通过宿主机策略开关开启免签名有状态数据库/持久存储能力）。同时完全向后兼容 App ZIP 1.0、签名 NPKG2/NPKG3 与平台 Direct Deploy / OTA 信任链。
 
-[专业开发规范](docs/APP-DEVELOPMENT-STANDARD-V0.7.0.md) · [AI Agent Skill](.agents/skills/ailab-app-builder/SKILL.md) · [快速开发指南](apps/platform-web/public/developer/app-zip-guide.md) · [平台部署中心](infra/deployment-center/README.md)
+[专业开发规范 V0.8.0](docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md) · [Plugin ZIP 2.0 契约](docs/PLUGIN-ZIP-2.0.md) · [AI Agent Skill](.agents/skills/ailab-app-builder/SKILL.md) · [快速开发指南](apps/platform-web/public/developer/app-zip-guide.md) · [平台部署中心](infra/deployment-center/README.md)
 
 ## 核心能力
 
@@ -50,12 +50,12 @@ flowchart LR
 
 | 资源 | 说明 |
 | --- | --- |
-| [专业开发规范 V0.7.0](docs/APP-DEVELOPMENT-STANDARD-V0.7.0.md) | 应用契约、SDK、PWA、权限、质量及验收 |
-| [App Builder Skill](.agents/skills/ailab-app-builder/SKILL.md) | 供 Codex、Claude Code、Antigravity、WorkBuddy 等 Agent 读取 |
-| [App ZIP 快速指南](apps/platform-web/public/developer/app-zip-guide.md) | 默认构建与上传路径 |
-| [Native Builder 3.0](apps/platform-web/public/developer/native-builder-guide.md) | 外部构建与高级签名路线 |
-| [App ZIP 包契约](docs/APP-ZIP-1.0.md) | 包结构、限制与校验 |
-| [ZIP Manifest 示例](apps/platform-web/public/developer/app-zip-manifest.example.json) / [Builder 输入示例](apps/platform-web/public/developer/native-builder-manifest.example.json) | 两种不同声明格式；运行时摘要必须替换为真实批准值 |
+| [专业开发规范 V0.8.0](docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md) | 权威应用/插件开发规范（`ailab.json`、配置、有状态、跨平台打包、安全与验收） |
+| [App Builder Skill](.agents/skills/ailab-app-builder/SKILL.md) | V0.8.0 AI Coding Agent 专用 Skill（Codex / Claude Code / Antigravity / Cursor / WorkBuddy） |
+| [Plugin ZIP 2.0 快速指南](apps/platform-web/public/developer/app-zip-guide.md) | 三步上手与跨平台 `ailab init/pack` 打包路径 |
+| [Plugin ZIP 2.0 包契约](docs/PLUGIN-ZIP-2.0.md) | `ailab.json` 规范化、自动运行时绑定、有状态权限与安全校验 |
+| [极简 `ailab.json` 示例](apps/platform-web/public/developer/ailab.example.json) | 标准插件声明示例（含配置项与能力声明） |
+| [Native Builder 3.0 与签名 NPKG3](apps/platform-web/public/developer/native-builder-guide.md) | 高级外部构建与公开应用市场签名路线 |
 | [Runtime SDK](sdk/native/README.md) | 运行身份、健康接口及经授权能力 |
 | [质量规范](docs/QUALITY_STANDARD.md) / [AGENTS.md](AGENTS.md) | Performance First、PWA by Default、Agent 工程约束 |
 
@@ -127,4 +127,4 @@ CCVV AILAB 为对外品牌，Next Platform 为内部开发代号。项目并非 
 
 原创部分尚未选定或批准公开许可；仓库可访问不等于开源授权。请阅读 [LICENSE](LICENSE)、[NOTICE](NOTICE)、[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)、[COMPLIANCE.md](COMPLIANCE.md) 和 [TRADEMARK.md)。对外分发需权利人批准及真实依赖、镜像、素材权利审核。
 
-历史版本介绍可在 Git 提交记录及相应版本文档查阅。当前开发以 V0.7.0 代码及专业规范为准。
+历史版本介绍可在 Git 提交记录及相应版本文档查阅。当前开发以 V0.8.0 代码、[专业开发规范 V0.8.0](docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md) 与 [Plugin ZIP 2.0 契约](docs/PLUGIN-ZIP-2.0.md) 为准。

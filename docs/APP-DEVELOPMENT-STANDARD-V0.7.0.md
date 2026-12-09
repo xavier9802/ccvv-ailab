@@ -1,6 +1,8 @@
-# CCVV AILAB 应用开发规范 V0.7.0
+# CCVV AILAB 应用开发规范 V0.7.0（历史归档）
 
-> **当前有效基线：CCVV AILAB V0.7.0（已部署）**  
+> **⚠️ 已被 V0.8.0 取代**：新应用开发与 AI Coding Agent 请一律以 **[docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md](APP-DEVELOPMENT-STANDARD-V0.8.0.md)** 与 **[docs/PLUGIN-ZIP-2.0.md](PLUGIN-ZIP-2.0.md)** 为准。本文档仅保留用于维护既有 App ZIP 1.0（`format: 1`, `platform: "0.7.x"`）历史应用，**不得用于新应用开发**。
+
+> **历史基线：CCVV AILAB V0.7.0**  
 > 默认应用交付协议：App ZIP 1.0。  
 > 本规范适用于在 AILAB V0.7.0 上新建、迁移、维护和发行的应用。若历史文档与当前代码、测试或本规范冲突，以当前实现和本规范为准；未经验证的能力不得写成平台承诺。
 

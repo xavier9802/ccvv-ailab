@@ -1,4 +1,6 @@
-# App ZIP 1.0 — V0.7.0 package contract
+# App ZIP 1.0 — V0.7.0 package contract (Legacy Compatibility)
+
+> **Superseded by V0.8.0:** New applications and AI Coding Agents MUST use **[Plugin ZIP 2.0 (`ailab.json`)](PLUGIN-ZIP-2.0.md)** and **[APP-DEVELOPMENT-STANDARD-V0.8.0.md](APP-DEVELOPMENT-STANDARD-V0.8.0.md)**. App ZIP 1.0 remains supported solely for backward compatibility with existing V0.7.x packages.
 
 ## Purpose
 App ZIP is a deliberately simple unsigned interchange package for administrator-admitted Next.js standalone applications. It does not replace the signed NPKG2/NPKG3 supply-chain format. The admin upload action is the trust boundary: only authenticated administrators can upload, and they must explicitly acknowledge review of the code, origin, permissions, dependencies and licenses.
