@@ -366,7 +366,7 @@ export async function initPlugin(slug, options = {}) {
   if (withDb) {
     await writeFile(
       join(targetDir, 'app', 'api', 'ready', 'route.ts'),
-      `import { NextResponse } from 'next/server';\n\nexport const dynamic = 'force-dynamic';\n\nexport async function GET() {\n  const hasDb = Boolean(process.env.DATABASE_URL);\n  return NextResponse.json(\n    {\n      status: hasDb ? 'ok' : 'not_configured',\n      ready: hasDb,\n      appId: process.env.AILAB_APP_ID ?? ${JSON.stringify(`app.ailab.${slug}`)},\n      version: process.env.AILAB_APP_VERSION ?? '1.0.0',\n      basePath: process.env.AILAB_BASE_PATH ?? ${JSON.stringify(basePath)},\n    },\n    { status: hasDb ? 200 : 503, headers: { 'Cache-Control': 'no-store' } }\n  );\n}\n`
+      `import { NextResponse } from 'next/server';\nimport postgres from 'postgres';\n\nexport const dynamic = 'force-dynamic';\n\nexport async function GET() {\n  const url = process.env.DATABASE_URL;\n  let hasDb = false;\n  if (url) {\n    const sql = postgres(url, { max: 1, connect_timeout: 3, idle_timeout: 1 });\n    try {\n      await sql\`select 1\`;\n      hasDb = true;\n    } catch {\n      hasDb = false;\n    } finally {\n      await sql.end({ timeout: 1 }).catch(() => {});\n    }\n  }\n  return NextResponse.json(\n    {\n      status: hasDb ? 'ok' : 'not_ready',\n      ready: hasDb,\n      appId: process.env.AILAB_APP_ID ?? ${JSON.stringify(`app.ailab.${slug}`)},\n      version: process.env.AILAB_APP_VERSION ?? '1.0.0',\n      basePath: process.env.AILAB_BASE_PATH ?? ${JSON.stringify(basePath)},\n    },\n    { status: hasDb ? 200 : 503, headers: { 'Cache-Control': 'no-store' } }\n  );\n}\n`
     );
   }
 

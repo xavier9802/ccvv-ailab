@@ -1,9 +1,9 @@
 {
-  "version": "0.8.0",
+  "version": "0.8.5",
   "channel": "stable",
   "stage": "stable",
   "worker": true,
-  "notes": "CCVV AILAB V0.8.0：Plugin ZIP 2.0 极简插件交付体系（ailab.json）。支持 macOS/Windows/Linux 跨平台 ailab init/pack 一键打包、宿主机自动绑定运行时摘要（兼容运行时轮换）、可选 PWA/SBOM、策略授权的有状态数据库与存储插件，并完成核心代码可读性格式化与版本号统一。完整兼容 App ZIP 1.0、签名 NPKG2/NPKG3 与平台 OTA/Direct Deploy 信任链。",
+  "notes": "CCVV AILAB V0.8.5：统一应用管理、adminPath、数据库保留卸载确认、系统更新界面、Compose 数据库配置及历史 CloudBase 清理。保留 V0.8.1 安装修复及 Direct Deploy / OTA 信任链。",
   "rollbackCompatible": true,
   "waivers": {},
   "catchupCompatibility": null
