@@ -3,22 +3,13 @@ import { useEffect, useState, useRef, type ReactNode } from 'react';
 import FleetPanel from './fleet-panel';
 import MarketplacePanel from './marketplace-panel';
 import IdentityPanel from './identity-panel';
-import InstallerPanel, { type ConsoleApp } from './installer-panel';
+import InstallerPanel, { type ConsoleApp, type ConsoleManifest } from './installer-panel';
 import UpdatePanel from './update-panel';
 import ReleaseCenterPanel from './release-center-panel';
 import { readUpdateResponse } from '../lib/update-response.mjs';
 import { adminEntry } from '../../../packages/contracts/routing.mjs';
 
-type Field = { type: string; secret: boolean; default?: string | number | boolean; description?: string };
-type Manifest = {
-  routing?: { mode: string; slug: string; basePath: string; pathTransmission: boolean };
-  entrypoints?: { frontend?: string; admin?: string };
-  id: string;
-  name: string;
-  version: string;
-  description?: string;
-  configuration: Record<string, Field>;
-};
+type Manifest = ConsoleManifest;
 type Job = {
   id: string;
   appId: string;
@@ -28,9 +19,7 @@ type Job = {
   error?: string;
   createdAt: string;
 };
-type App = ConsoleApp & {
-  releases: { version: string; manifest: Manifest; createdAt: string }[];
-};
+type App = ConsoleApp;
 type User = { id: string; name: string; role: string };
 type Audit = { id: string; actor: string; action: string; target: string; createdAt: string };
 type Data = {

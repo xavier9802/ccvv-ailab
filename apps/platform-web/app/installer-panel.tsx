@@ -3,6 +3,17 @@ import { useEffect, useState, useRef } from 'react';
 import { inspectUploadPreview, encryptApplicationConfiguration } from '../lib/config-envelope-browser.mjs';
 import { adminEntry } from '../../../packages/contracts/routing.mjs';
 
+type Field = { type: string; secret: boolean; default?: string | number | boolean; description?: string };
+export type ConsoleManifest = {
+  routing?: { mode: string; slug: string; basePath: string; pathTransmission: boolean };
+  entrypoints?: { frontend?: string; admin?: string };
+  id: string;
+  name: string;
+  version: string;
+  description?: string;
+  configuration: Record<string, Field>;
+};
+
 export type ConsoleApp = {
   installer?: { kind: string; adminPath?: string | null; basePath?: string };
   managed?: { status: string; basePath: string; image: string; memory: number; cpu: number };
@@ -16,7 +27,7 @@ export type ConsoleApp = {
   visible: boolean;
   archived: boolean;
   managementMode: string;
-  releases: { version: string; manifest: unknown; createdAt: string }[];
+  releases: { version: string; manifest: ConsoleManifest; createdAt: string }[];
   config: Record<string, string | number | boolean>;
   createdAt: string;
 };
