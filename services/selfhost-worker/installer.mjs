@@ -16,14 +16,22 @@ import {
   specFrom,
   validateHostRoot,
 } from './installer-engine.mjs';
-import { provisionDatabase } from './database-provisioner.mjs';
+import { provisionDatabase, purgeDatabase, databaseIdentity } from './database-provisioner.mjs';
+import { purgeDirectoryStorage } from './app-storage-manager.mjs';
+import { collectContainerDiagnostics } from './app-diagnostics.mjs';
 import { applyDatabaseSchema } from './app-db-migration.mjs';
 import { createDatabaseSnapshot, restoreDatabaseSnapshot, verifyDatabaseSnapshot } from './app-db-snapshot.mjs';
 import { createStorageSnapshot, restoreStorageSnapshot, verifyStorageSnapshot } from './app-storage-snapshot.mjs';
 import { command, containerName } from './docker.mjs';
-import { provisionConfiguration } from './app-config-manager.mjs';
+import { provisionConfiguration, loadConfiguration } from './app-config-manager.mjs';
+import { provisionAppIdentity, removeIdentityFile } from './app-identity-manager.mjs';
 import { rotateRuntimeConfiguration } from './app-config-rotation.mjs';
-import { ensureConfigIngressKey, configPublicInfo, decryptApplicationConfiguration } from './config-ingress.mjs';
+import {
+  ensureConfigIngressKey,
+  configPublicInfo,
+  decryptApplicationConfiguration,
+  extractPublicConfig,
+} from './config-ingress.mjs';
 import {
   archivePath,
   archivePackage,
@@ -108,8 +116,45 @@ function verifyUnsignedCapabilities(info, spec, job) {
   }
 }
 
+async function handleDiagnosticRequest() {
+  const state = await store.read();
+  const req = state.installerDiagnosticRequest;
+  if (!req) return false;
+  const app = state.apps.find((a) => a.id === req.appId && a.installer);
+  let diag;
+  if (!app) {
+    diag = {
+      appId: req.appId,
+      collectedAt: new Date().toISOString(),
+      containerStatus: 'missing',
+      startedAt: null,
+      restartCount: 0,
+      stats: null,
+      logs: '应用不存在或已卸载。',
+    };
+  } else {
+    let secrets = [];
+    if (app.installer.configuration) {
+      try {
+        const cfg = await loadConfiguration(app.installer);
+        secrets = app.installer.configuration.filter((c) => c.secret).map((c) => cfg[c.name]).filter(Boolean);
+      } catch {}
+    }
+    diag = await collectContainerDiagnostics(app.installer, { secrets });
+  }
+  await store.transact((s) => {
+    if (s.installerDiagnosticRequest?.id === req.id) {
+      delete s.installerDiagnosticRequest;
+    }
+    s.installerDiagnostics = diag;
+    return { value: true };
+  });
+  return true;
+}
+
 async function tick() {
   await fence();
+  await handleDiagnosticRequest().catch((e) => console.error('DIAGNOSTICS_FAILED', e.message));
   if ((await store.read()).installerJob?.status !== 'QUEUED') return false;
 
   const j = await store.transact((s) => {
@@ -144,14 +189,50 @@ async function tick() {
     });
   };
 
-  const ctx = { instance, origin, hostRoot, progress, provision: provisionDatabase, migrate: applyDatabaseSchema };
+  let configMetaSnapshot = null;
+  const ctx = {
+    instance,
+    origin,
+    hostRoot,
+    progress,
+    provision: (s, opts) => provisionDatabase(s, { ...opts, reuseExisting: j.reuseRetainedData === true }),
+    migrate: applyDatabaseSchema,
+  };
 
   try {
+    if (j.operation === 'purge-retained') {
+      const state = await store.read();
+      if (state.apps.some((a) => a.id === j.appId)) throw Error('APP_STILL_INSTALLED');
+      const entry = (state.retainedResources ?? []).find((x) => x.appId === j.appId);
+      if (!entry) throw Error('RETAINED_RESOURCE_NOT_FOUND');
+      if (entry.database) {
+        await progress('PURGE_DATABASE');
+        await purgeDatabase(j.appId, { env });
+      }
+      if (entry.storage?.mode === 'directory') {
+        await progress('PURGE_STORAGE');
+        await purgeDirectoryStorage(j.appId);
+      }
+      await update(j.id, (s, r) => {
+        s.retainedResources = (s.retainedResources ?? []).filter((x) => x.appId !== j.appId);
+        r.status = 'SUCCEEDED';
+        r.step = 'DONE';
+        r.finishedAt = new Date().toISOString();
+        return { value: true, audit: audit('installer-purged-retained', j.appId) };
+      });
+      finalized = true;
+      return true;
+    }
+
     if (['install', 'attach', 'upgrade'].includes(j.operation)) {
       if (j.marketRelease) {
         const d = verifyMarketJob(await store.read(), j);
         await progress('DOWNLOAD_RELEASE');
-        packagePath = await downloadRelease(d, `/installer-incoming/${j.id}.npkg`, { diskRoot: '/installer' });
+        packagePath = await downloadRelease(
+          d,
+          `/installer-incoming/${j.id}.${d.format === 2 ? 'zip' : 'npkg'}`,
+          { diskRoot: '/installer' }
+        );
         await fence();
       } else {
         packagePath = `/installer-incoming/${j.id}.npkg`;
@@ -184,7 +265,7 @@ async function tick() {
       }
 
       if (j.marketRelease) {
-        if (p.info.unsigned) throw Error('MARKET_UNSIGNED_ZIP_FORBIDDEN');
+        if (j.marketRelease.format === 1 && p.info.unsigned) throw Error('MARKET_UNSIGNED_ZIP_FORBIDDEN');
         checkReleaseBinding(j.marketRelease, p.info);
         verifyMarketJob(await store.read(), j);
       }
@@ -212,6 +293,7 @@ async function tick() {
           r?.appId === spec.appId && r.manifestDigest === spec.manifestDigest
         ))) throw Error('APP_CONFIG_RELEASE_IN_USE');
         const values = decryptApplicationConfiguration(j.configEnvelope, j.id, spec, configIngress);
+        configMetaSnapshot = extractPublicConfig(spec.configuration, values);
         await provisionConfiguration(spec, values);
         delete j.configEnvelope;
       }
@@ -236,11 +318,13 @@ async function tick() {
             category: '其他',
             url: origin + spec.basePath + '/',
             version: m.version,
+            ...(spec.icon ? { icon: spec.icon } : {}),
             visible: false,
             archived: false,
             managementMode: 'managed',
             releases: [],
             config: {},
+            ...(configMetaSnapshot ? configMetaSnapshot : {}),
             createdAt: new Date().toISOString(),
             installer: spec,
             managed: { ...spec, status: 'INSTALLING' },
@@ -249,6 +333,14 @@ async function tick() {
           return { value: true, audit: audit('installer-reserve', m.id) };
         });
         reserved = true;
+        if (spec.auth === true) {
+          await update(j.id, async (state) => {
+            const a = state.apps.find((x) => x.id === spec.appId);
+            if (!a) throw Error('APP_NOT_FOUND');
+            await provisionAppIdentity(state, spec, { appCreatedAt: a.createdAt, origin });
+            return { value: true };
+          });
+        }
       } else {
         app = (await store.read()).apps.find((a) => a.id === j.appId && a.installer);
         if (!app || app.managed.status !== 'RUNNING') throw Error('INSTALLER_STATE_CONFLICT');
@@ -323,13 +415,22 @@ async function tick() {
       if (!sameRelease(verified, spec) || !runtimeSpecApproved(trust, spec)) {
         throw Error('ARCHIVE_SPEC_MISMATCH');
       }
-      const values = decryptApplicationConfiguration(j.configEnvelope, j.id, spec, configIngress);
+      let existingValues;
+      if (j.keepExistingSecrets === true) {
+        existingValues = await loadConfiguration(spec);
+      }
+      const values = decryptApplicationConfiguration(j.configEnvelope, j.id, spec, configIngress, { existingValues });
+      const rotatedMeta = extractPublicConfig(spec.configuration, values);
       delete j.configEnvelope;
       const result = await rotateRuntimeConfiguration(spec, values, app.managed.status, { ctx });
       await update(j.id, (s, r) => {
         const a = s.apps.find((x) => x.id === app.id);
         if (!a || !sameRelease(a.installer, spec)) throw Error('APP_STATE_CHANGED');
         a.managed.status = result.status;
+        if (!result.restored) {
+          a.publicConfig = rotatedMeta.publicConfig;
+          a.configuredKeys = rotatedMeta.configuredKeys;
+        }
         r.status = result.restored ? 'FAILED' : 'SUCCEEDED';
         r.step = result.restored ? 'RESTORED' : 'DONE';
         if (result.restored) r.error = result.error;
@@ -448,6 +549,15 @@ async function tick() {
       return true;
     }
 
+    if (j.operation === 'upgrade' && spec.auth === true) {
+      await update(j.id, async (state) => {
+        const a = state.apps.find((x) => x.id === app.id);
+        if (!a) throw Error('APP_NOT_FOUND');
+        await provisionAppIdentity(state, spec, { appCreatedAt: a.createdAt, origin });
+        return { value: true };
+      });
+    }
+
     if (['upgrade', 'rollback', 'rollback-data'].includes(j.operation)) {
       compatibleReplacement(app.installer, spec, j.operation);
       if (!app.releaseArchive) throw Error('BASELINE_ARCHIVE_REQUIRED');
@@ -498,6 +608,11 @@ async function tick() {
           a.installer = spec;
           a.managed = { ...spec, status: 'RUNNING' };
           a.version = spec.version;
+          if (!a.icon && spec.icon) a.icon = spec.icon;
+          if (configMetaSnapshot) {
+            a.publicConfig = configMetaSnapshot.publicConfig;
+            a.configuredKeys = configMetaSnapshot.configuredKeys;
+          }
         }
         return {
           value: true,
@@ -524,6 +639,22 @@ async function tick() {
         r.finishedAt = new Date().toISOString();
         if (result === 'REMOVED') {
           discard.push(a.releaseArchive, a.previousRelease?.archive);
+          if (a.installer.database || a.installer.storage) {
+            const retained = {
+              appId: a.id,
+              slug: a.installer.slug,
+              name: a.name,
+              uninstalledAt: new Date().toISOString(),
+              ...(a.installer.database ? { database: databaseIdentity(a.id) } : {}),
+              ...(a.installer.storage
+                ? { storage: { mode: a.installer.storageMode || 'volume', quotaMiB: a.installer.storage.quotaMiB } }
+                : {}),
+            };
+            s.retainedResources = [
+              retained,
+              ...(s.retainedResources ?? []).filter((x) => x.appId !== a.id),
+            ].slice(0, 50);
+          }
           s.apps = s.apps.filter((x) => x.id !== a.id);
           clearAppIdentity(s, a.id, { remove: true });
         } else {
@@ -532,11 +663,17 @@ async function tick() {
           if (j.operation === 'install') {
             a.visible = true;
             a.releaseArchive = j.id;
+            if (Array.isArray(s.retainedResources)) {
+              s.retainedResources = s.retainedResources.filter((x) => x.appId !== a.id);
+            }
           }
         }
         return { value: true, audit: audit('installer-succeeded', spec.appId) };
       });
       finalized = true;
+      if (result === 'REMOVED') {
+        await removeIdentityFile(spec.appId).catch(() => {});
+      }
     }
 
     for (const id of discard) {
@@ -576,6 +713,7 @@ async function tick() {
       if (a) {
         if (clean && reserved && j.operation === 'install') {
           s.apps = s.apps.filter((x) => x.id !== a.id);
+          clearAppIdentity(s, a.id, { remove: true });
         } else if (!clean) {
           a.visible = false;
           a.managed.status = 'NEEDS_ATTENTION';

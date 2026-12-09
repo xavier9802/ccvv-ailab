@@ -28,8 +28,22 @@ export function changeRoute(state,a,action,input,env){
  * registered apps fall back to their own HTTPS origin. Apps own their auth.
  */
 export function adminEntry(a){
- if(a?.installer&&typeof a.installer.adminPath==='string'){
-  try{return a.managed?.status==='RUNNING'?appPath(a.installer.basePath,a.installer.adminPath):null;}catch{return null;}
+ if(a?.installer){
+  const entry=typeof a.adminPath==='string'&&a.adminPath?a.adminPath:a.installer.adminPath;
+  if(typeof entry!=='string')return null;
+  try{return a.managed?.status==='RUNNING'?appPath(a.installer.basePath,entry):null;}catch{return null;}
+ }
+ if(typeof a?.adminPath==='string'&&a.adminPath){
+  try{
+   if(a.adminPath.startsWith('/')){
+    const u=new URL(a.url);
+    if(u.username||u.password||u.protocol!=='https:'&&!(u.protocol==='http:'&&['localhost','127.0.0.1'].includes(u.hostname)))return null;
+    return u.origin+appPath('',a.adminPath);
+   }
+   const u=new URL(a.adminPath);
+   if(u.username||u.password||u.protocol!=='https:'&&!(u.protocol==='http:'&&['localhost','127.0.0.1'].includes(u.hostname)))return null;
+   return u.toString();
+  }catch{return null;}
  }
  const m=a?.releases?.at(-1)?.manifest,entry=m?.entrypoints?.admin;
  if(typeof entry!=='string')return null;

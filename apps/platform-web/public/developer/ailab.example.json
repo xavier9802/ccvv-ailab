@@ -3,6 +3,8 @@
   "name": "发票助手",
   "version": "1.0.0",
   "description": "整理、归档并导出团队发票记录",
+  "icon": "compass",
+  "adminPath": "/manage",
   "config": [
     {
       "name": "APP_AI_API_KEY",
@@ -14,6 +16,7 @@
   ],
   "capabilities": {
     "storage": true,
-    "database": false
+    "database": false,
+    "auth": true
   }
 }

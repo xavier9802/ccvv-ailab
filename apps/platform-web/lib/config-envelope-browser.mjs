@@ -221,6 +221,7 @@ export async function inspectUploadPreview(file, cryptoApi = globalThis.crypto) 
         database: hasDatabase,
         dbMigrations: Array.isArray(rawDbSchema?.migrations) ? rawDbSchema.migrations.length : 0,
         storage,
+        auth: Boolean(caps.auth ?? manifest.auth),
         pwa: manifest.pwa === false ? false : Boolean(manifest.pwa) || hasPwaFiles,
       },
     };
@@ -235,7 +236,7 @@ export async function inspectUploadPreview(file, cryptoApi = globalThis.crypto) 
       declarations: [],
       configMeta: {},
       app: null,
-      capabilities: { database: false, dbMigrations: 0, storage: null, pwa: false },
+      capabilities: { database: false, dbMigrations: 0, storage: null, auth: false, pwa: false },
     };
   }
   if (magic !== 'NPKG3\n') throw Error('不支持的安装包格式');
@@ -275,6 +276,7 @@ export async function inspectUploadPreview(file, cryptoApi = globalThis.crypto) 
       database: m?.database === 'postgresql',
       dbMigrations: Array.isArray(m?.dbSchema?.migrations) ? m.dbSchema.migrations.length : 0,
       storage: m?.storage ? { quotaMiB: m.storage.quotaMiB, cache: m.storage.cache } : null,
+      auth: false,
       pwa: Boolean(m?.pwa),
     },
   };

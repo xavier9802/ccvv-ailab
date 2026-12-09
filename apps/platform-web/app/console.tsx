@@ -147,6 +147,8 @@ const errors: Record<string, string> = {
   APP_EXISTS: '应用已经登记。',
   RELEASE_CONFLICT: '发行版本已存在或应用 ID 不匹配。',
   HTTPS_REQUIRED: '请输入有效的 HTTPS 地址。',
+  ADMIN_PATH_INVALID: '管理后台路径格式无效：托管插件须为相对路径（如 /manage），外部应用支持相对路径或 HTTPS 地址。',
+  APP_ICON_INVALID: '应用图标格式无效：支持内置图标名（如 compass）、简短 Emoji（如 🧭）或相对图片路径（如 /icon.svg）。',
   ORIGIN_REJECTED: '访问域名与配置不一致，请检查 NP_PUBLIC_ORIGIN。',
   APP_INSTALLER_RESOURCE_REMAINS: '请先在应用管理中卸载该托管插件的容器资源。',
   APP_MANAGED_RESOURCE_REMAINS: '请先清理旧版受管容器资源。',
@@ -168,7 +170,15 @@ export default function Console() {
   const [mobile, setMobile] = useState(false);
   const [imported, setImported] = useState<Manifest | null>(null);
   const [raw, setRaw] = useState('');
-  const [form, setForm] = useState({ name: '', description: '', category: '其他', url: '', version: '1.0.0' });
+  const [form, setForm] = useState({
+    name: '',
+    description: '',
+    category: '其他',
+    url: '',
+    version: '1.0.0',
+    adminPath: '',
+    icon: '',
+  });
   const [cfg, setCfg] = useState<Record<string, string | boolean | number>>({});
   const file = useRef<HTMLInputElement>(null);
   const [routeService, setRouteService] = useState<Record<string, string>>({});
@@ -252,8 +262,16 @@ export default function Console() {
     setSelected(a || null);
     setForm(
       a
-        ? { name: a.name, description: a.description, category: a.category, url: a.url, version: a.version }
-        : { name: '', description: '', category: '其他', url: '', version: '1.0.0' }
+        ? {
+            name: a.name,
+            description: a.description,
+            category: a.category,
+            url: a.url,
+            version: a.version,
+            adminPath: a.adminPath || a.installer?.adminPath || '',
+            icon: a.icon || a.installer?.icon || '',
+          }
+        : { name: '', description: '', category: '其他', url: '', version: '1.0.0', adminPath: '', icon: '' }
     );
     setModal(a ? 'edit' : 'register');
   }
@@ -1064,6 +1082,30 @@ export default function Console() {
                       <input
                         value={form.description}
                         onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
+                      />
+                    </label>
+                    <label>
+                      应用图标（可选）
+                      <small style={{ display: 'block' }}>
+                        支持 Emoji（如 🧭）、内置图标名（compass / bot / book / code / shield / rocket / database / chart）或相对图片路径（如 /icon.svg）
+                      </small>
+                      <input
+                        placeholder="例如 🧭 或 compass 或 /icon.svg"
+                        value={form.icon}
+                        onChange={(e) => setForm((f) => ({ ...f, icon: e.target.value }))}
+                      />
+                    </label>
+                    <label>
+                      管理后台路径（可选）
+                      <small style={{ display: 'block' }}>
+                        {selected?.installer
+                          ? '相对路径（如 /manage）；留空则沿用插件包默认声明'
+                          : '相对路径（如 /manage）或完整 HTTPS 管理后台地址'}
+                      </small>
+                      <input
+                        placeholder={selected?.installer ? '/manage' : '/manage 或 https://...'}
+                        value={form.adminPath}
+                        onChange={(e) => setForm((f) => ({ ...f, adminPath: e.target.value }))}
                       />
                     </label>
                     {!selected?.installer && (
