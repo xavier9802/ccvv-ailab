@@ -1,9 +1,9 @@
 ---
 name: ailab-app-builder
-description: Build, modify, test, and package Next.js plugin applications for CCVV AILAB V0.8.0 using Plugin ZIP 2.0 (ailab.json) and scripts/ailab.mjs. Use whenever the user describes an app idea, asks to create a new AILAB app/plugin, or wants to update and package an existing AILAB app on macOS, Windows, or Linux.
+description: Build, modify, test, and package Next.js plugin applications for CCVV AILAB V0.9.0 using Plugin ZIP 2.0 (ailab.json) and scripts/ailab.mjs. Use whenever the user describes an app idea, asks to create a new AILAB app/plugin, or wants to update and package an existing AILAB app on macOS, Windows, or Linux.
 ---
 
-# AILAB App Builder Skill — V0.8.0 (Plugin ZIP 2.0)
+# AILAB App Builder Skill — V0.9.0 (Plugin ZIP 2.0)
 
 ## Goal
 
@@ -45,6 +45,11 @@ Translate the user's request into:
   - Local/stateless only → default (no `capabilities` needed);
   - Shared files / uploads / local JSON/SQLite-free artifacts → `capabilities.storage: true` (`--with-storage`, mounted at `process.env.APP_DATA_DIR` / `/data`);
   - Shared structured multi-user data → `capabilities.database: true` (`--with-db`, isolated PostgreSQL via `process.env.DATABASE_URL`, requires `/api/ready`);
+- **Platform SSO authentication**:
+  - If the plugin needs user login / roles using AILAB platform accounts → `capabilities.auth: true` (`--with-auth`, auto-provisions confidential OAuth2+PKCE credentials at `process.env.AILAB_AUTH_FILE` / `/run/ailab-auth/client.json` and scaffolds `/api/ailab/{login,callback,me,logout}`);
+- **Portal display & admin entry**:
+  - Optional `icon` (`"compass"`, `"🧭"`, or `"/icon.svg"`) for the portal homepage card;
+  - Optional `adminPath` (e.g. `"/manage"` or `"/admin"` — automatically detected by `ailab pack` if `app/manage/page.*` or `app/admin/page.*` exists);
 - **External secrets / API keys** (e.g. `OPENAI_API_KEY`, `APP_*`) → declare in `ailab.json` `config` array (never hardcode values);
 - **Optional PWA** → include `--with-pwa` only if requested or clearly beneficial for mobile home-screen usage.
 
@@ -55,13 +60,13 @@ Do not interrogate the user with a long questionnaire. Make safe defaults, state
 For a **new** plugin, run from the AILAB repository (or invoke `scripts/ailab.mjs` by absolute path):
 
 ```sh
-node scripts/ailab.mjs init <slug> --dir <targetDir> --name "<Display Name>" [--with-db] [--with-storage] [--with-pwa]
+node scripts/ailab.mjs init <slug> --dir <targetDir> --name "<Display Name>" [--with-db] [--with-storage] [--with-auth] [--with-pwa]
 ```
 
-This creates a clean V0.8.0 Next.js standalone plugin with:
-- minimal `ailab.json` (`slug`, `name`, `version`, `description`, optional `capabilities`);
+This creates a clean V0.9.0 Next.js standalone plugin with:
+- minimal `ailab.json` (`slug`, `name`, `version`, `description`, optional `icon`, `adminPath`, `capabilities`);
 - `next.config.mjs` configured with `output: 'standalone'` and `basePath: '/apps/<slug>'`;
-- `app/api/health/route.ts` (and `app/api/ready/route.ts` if `--with-db`);
+- `app/api/health/route.ts` (and `app/api/ready/route.ts` if `--with-db`, plus `lib/ailab-auth.ts` & `/api/ailab/*` if `--with-auth`);
 - `package.json`, `tsconfig.json`, `app/layout.tsx`, `app/page.tsx`, `.gitignore`, `README.md`.
 
 For an **existing** plugin, inspect its `ailab.json`, `package.json`, `next.config.*`, routes, and tests before editing. Preserve its existing `id`, `slug`, `basePath`, and data model; bump `version` (`MAJOR.MINOR.PATCH`) for any release update.
@@ -69,13 +74,15 @@ For an **existing** plugin, inspect its `ailab.json`, `package.json`, `next.conf
 ### Step 3 — Implement & keep clean engineering boundaries
 
 Follow these rules while coding:
-- **Minimal `ailab.json`**: keep only needed fields (`slug`, `name`, `version`, `description`, plus optional `config`, `capabilities`, `memoryMiB`, `cpu`). Example:
+- **Minimal `ailab.json`**: keep only needed fields (`slug`, `name`, `version`, `description`, plus optional `icon`, `adminPath`, `config`, `capabilities`, `memoryMiB`, `cpu`). Example:
   ```json
   {
     "slug": "invoice-helper",
     "name": "发票助手",
     "version": "1.0.0",
     "description": "整理与导出团队发票",
+    "icon": "compass",
+    "adminPath": "/manage",
     "config": [
       {
         "name": "APP_AI_API_KEY",
@@ -87,7 +94,8 @@ Follow these rules while coding:
     ],
     "capabilities": {
       "storage": true,
-      "database": true
+      "database": true,
+      "auth": true
     }
   }
   ```

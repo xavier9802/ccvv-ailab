@@ -2,7 +2,7 @@ name: Deployment Center checks
 on:
   pull_request:
     branches: [main]
-    paths: ['infra/deployment-center/**','infra/updater/agent.py','tests/updater/test_agent.py','infra/release-toolkit/platform-image-smoke.py','.github/workflows/ota-release.yml','.github/workflows/deployment-center.yml']
+    paths: ['infra/deployment-center/**','infra/updater/agent.py','tests/updater/test_agent.py','infra/release-toolkit/platform-image-smoke.py','.github/workflows/deployment-center.yml']
   push:
     branches: [main]
     paths: ['infra/deployment-center/**','infra/updater/agent.py','.github/workflows/deployment-center.yml']

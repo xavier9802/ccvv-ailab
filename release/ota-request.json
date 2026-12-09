@@ -1,9 +1,9 @@
 {
-  "version": "0.8.6",
+  "version": "0.9.0",
   "channel": "stable",
   "stage": "stable",
   "worker": true,
-  "notes": "CCVV AILAB V0.8.6：合并 GitHub Release 宿主 SLSA 来源证明验证；固定仓库 ID、签发工作流、来源提交及 ref，在线/离线更新均强制验签，应用更新前复验。保留 Direct Deploy、签名 OTA、Plugin ZIP 2.0 与 V0.8.5 修复。宿主更新代理迁移需单独验收。 修复部署中心旧模式 IPC 状态响应兼容性，保留新模式元数据；重建替代未完成独立集成验收的首个 V0.8.6 制品。",
+  "notes": "CCVV AILAB V0.9.0：统一应用管理抽屉（启停/升级/回滚/脱敏实时日志与资源占用/增量配置轮换保留原密钥/备份恢复）、adminPath 打包自动探测与控制台手工覆写、卸载保留孤儿数据库与目录存储复用/二次确认销毁、capabilities.auth 一键 SSO 自动接入与 --with-auth 脚手架、全新门户首页与自定义 icon 声明、Plugin ZIP 2.0 团队插件源市场，以及历史退役工作流与压缩代码清理。",
   "rollbackCompatible": true,
   "waivers": {},
   "catchupCompatibility": null

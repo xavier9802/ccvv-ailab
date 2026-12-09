@@ -96,28 +96,6 @@ services:
     cpus: '0.2'
     security_opt: [no-new-privileges:true]
     logging: *logging
-  worker:
-    profiles: [managed]
-    image: ${NP_WORKER_IMAGE:-next-platform-worker:unconfigured}
-    restart: unless-stopped
-    depends_on:
-      db: {condition: service_healthy}
-    environment:
-      NP_STORAGE: postgres
-      DATABASE_URL: postgresql://np_core:${NP_DB_PASSWORD:?required}@db:5432/next_platform
-      NP_PUBLIC_ORIGIN: ${NP_PUBLIC_ORIGIN:?required}
-      NP_INSTANCE_ID: ${NP_INSTANCE_ID:?required}
-      NP_MANAGED_ENABLED: ${NP_MANAGED_ENABLED:-false}
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-      - ./runtime/routes:/routes
-      - ./runtime/policy:/policy:ro
-    networks: [data, ingress]
-    mem_limit: 128m
-    memswap_limit: 128m
-    cpus: '0.25'
-    logging: *logging
-    # Docker socket is host-equivalent authority; enable only after operator acceptance.
   static:
     profiles: [static]
     image: ${NP_STATIC_IMAGE:-nginx:alpine}
