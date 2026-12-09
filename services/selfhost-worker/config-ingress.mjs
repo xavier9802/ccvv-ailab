@@ -26,7 +26,17 @@ export async function ensureConfigIngressKey(root='/installer'){
  catch(e){await unlink(path).catch(()=>{});throw e;}finally{await f.close();}
  return privateKey;
 }
-export function decryptApplicationConfiguration(envelope,jobId,spec,privateKey){
+export function extractPublicConfig(schema,values){
+ const publicConfig={},configuredKeys=[];
+ for(const decl of schema||[]){
+  if(Object.hasOwn(values,decl.name)&&values[decl.name]!==''){
+   configuredKeys.push(decl.name);
+   if(!decl.secret&&Buffer.byteLength(String(values[decl.name]),'utf8')<=2048)publicConfig[decl.name]=String(values[decl.name]);
+  }
+ }
+ return {publicConfig,configuredKeys};
+}
+export function decryptApplicationConfiguration(envelope,jobId,spec,privateKey,{existingValues}={}){
  let aes,plain;
  try{
   const x=validateConfigEnvelope(envelope),key=configPublicInfo(privateKey);
@@ -37,7 +47,9 @@ export function decryptApplicationConfiguration(envelope,jobId,spec,privateKey){
   const decipher=createDecipheriv('aes-256-gcm',aes,Buffer.from(x.iv,'base64'));
   decipher.setAAD(configEnvelopeAAD(jobId,x.digest,x.keyId));decipher.setAuthTag(data.subarray(-16));
   plain=Buffer.concat([decipher.update(data.subarray(0,-16)),decipher.final()]);
-  return configurationValues(spec.configuration,JSON.parse(plain.toString('utf8')));
+  const parsed=JSON.parse(plain.toString('utf8'));
+  const merged=existingValues&&parsed&&typeof parsed==='object'&&!Array.isArray(parsed)?Object.fromEntries(spec.configuration.map(c=>{const v=parsed[c.name];if(c.secret&&(v===undefined||v==='')&&Object.hasOwn(existingValues,c.name))return [c.name,existingValues[c.name]];return [c.name,v];}).filter(([,v])=>v!==undefined&&v!=='')):parsed;
+  return configurationValues(spec.configuration,merged);
  }catch(e){if(/^[A-Z_]{3,80}$/.test(e.message))throw e;fail('APP_CONFIG_DECRYPT_FAILED');}
  finally{aes?.fill(0);plain?.fill(0);}
 }

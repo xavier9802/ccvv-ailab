@@ -147,6 +147,7 @@ const errors: Record<string, string> = {
   APP_EXISTS: '应用已经登记。',
   RELEASE_CONFLICT: '发行版本已存在或应用 ID 不匹配。',
   HTTPS_REQUIRED: '请输入有效的 HTTPS 地址。',
+  ADMIN_PATH_INVALID: '管理后台路径格式无效：托管插件须为相对路径（如 /manage），外部应用支持相对路径或 HTTPS 地址。',
   ORIGIN_REJECTED: '访问域名与配置不一致，请检查 NP_PUBLIC_ORIGIN。',
   APP_INSTALLER_RESOURCE_REMAINS: '请先在应用管理中卸载该托管插件的容器资源。',
   APP_MANAGED_RESOURCE_REMAINS: '请先清理旧版受管容器资源。',
@@ -168,7 +169,14 @@ export default function Console() {
   const [mobile, setMobile] = useState(false);
   const [imported, setImported] = useState<Manifest | null>(null);
   const [raw, setRaw] = useState('');
-  const [form, setForm] = useState({ name: '', description: '', category: '其他', url: '', version: '1.0.0' });
+  const [form, setForm] = useState({
+    name: '',
+    description: '',
+    category: '其他',
+    url: '',
+    version: '1.0.0',
+    adminPath: '',
+  });
   const [cfg, setCfg] = useState<Record<string, string | boolean | number>>({});
   const file = useRef<HTMLInputElement>(null);
   const [routeService, setRouteService] = useState<Record<string, string>>({});
@@ -252,8 +260,15 @@ export default function Console() {
     setSelected(a || null);
     setForm(
       a
-        ? { name: a.name, description: a.description, category: a.category, url: a.url, version: a.version }
-        : { name: '', description: '', category: '其他', url: '', version: '1.0.0' }
+        ? {
+            name: a.name,
+            description: a.description,
+            category: a.category,
+            url: a.url,
+            version: a.version,
+            adminPath: a.adminPath || a.installer?.adminPath || '',
+          }
+        : { name: '', description: '', category: '其他', url: '', version: '1.0.0', adminPath: '' }
     );
     setModal(a ? 'edit' : 'register');
   }
@@ -1064,6 +1079,19 @@ export default function Console() {
                       <input
                         value={form.description}
                         onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
+                      />
+                    </label>
+                    <label>
+                      管理后台路径（可选）
+                      <small style={{ display: 'block' }}>
+                        {selected?.installer
+                          ? '相对路径（如 /manage）；留空则沿用插件包默认声明'
+                          : '相对路径（如 /manage）或完整 HTTPS 管理后台地址'}
+                      </small>
+                      <input
+                        placeholder={selected?.installer ? '/manage' : '/manage 或 https://...'}
+                        value={form.adminPath}
+                        onChange={(e) => setForm((f) => ({ ...f, adminPath: e.target.value }))}
                       />
                     </label>
                     {!selected?.installer && (

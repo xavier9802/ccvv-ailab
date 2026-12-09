@@ -371,6 +371,22 @@ export function mutate(state, action, input, user, env = {}) {
     fail('MANAGED_OPERATION_REQUIRED', 409);
   }
 
+  const parseAdminPath = (rawVal, isInstaller) => {
+    if (rawVal === undefined || rawVal === null) return undefined;
+    if (typeof rawVal !== 'string') fail('ADMIN_PATH_INVALID');
+    const v = rawVal.trim();
+    if (!v) return null;
+    if (isInstaller) {
+      if (v.length > 120 || !/^\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+$/.test(v)) fail('ADMIN_PATH_INVALID');
+      return v;
+    }
+    if (v.startsWith('/')) {
+      if (v.length > 120 || !/^\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+$/.test(v)) fail('ADMIN_PATH_INVALID');
+      return v;
+    }
+    return httpsUrl(v, env.NP_STORAGE === 'local');
+  };
+
   switch (action) {
     case 'register': {
       if (state.apps.length >= 100) fail('CATALOG_LIMIT');
@@ -378,6 +394,7 @@ export function mutate(state, action, input, user, env = {}) {
       const id = m?.id ?? `external.${randomUUID()}`;
       if (localConflict(state, id)) fail('FLEET_APP_CONFLICT', 409);
       if (state.apps.some((a) => a.id === id)) fail('APP_EXISTS', 409);
+      const parsedAdminPath = parseAdminPath(input.adminPath, false);
       state.apps.push({
         ...data(),
         id,
@@ -385,6 +402,7 @@ export function mutate(state, action, input, user, env = {}) {
         visible: false,
         archived: false,
         version: m?.version ?? text(input.version || '1.0.0', 80),
+        ...(parsedAdminPath ? { adminPath: parsedAdminPath } : {}),
         releases: m ? [{ version: m.version, manifest: m, createdAt: now() }] : [],
         config: {},
         createdAt: now(),
@@ -423,17 +441,22 @@ export function mutate(state, action, input, user, env = {}) {
 
     case 'edit': {
       const a = get();
+      const parsedAdminPath = parseAdminPath(input.adminPath, Boolean(a.installer));
       if (a.installer) {
         const nextName = text(input.name, 80);
         const nextDesc = typeof input.description === 'string' ? input.description.slice(0, 500) : '';
         const nextCat = categories.includes(input.category) ? input.category : '其他';
         Object.assign(a, { name: nextName, description: nextDesc, category: nextCat, updatedAt: now() });
+        if (parsedAdminPath === null) delete a.adminPath;
+        else if (parsedAdminPath !== undefined) a.adminPath = parsedAdminPath;
         target = a.id;
         break;
       }
       const next = data();
       if (a.url !== next.url) clearAppIdentity(state, a.id, { remove: true });
       Object.assign(a, next, { updatedAt: now() });
+      if (parsedAdminPath === null) delete a.adminPath;
+      else if (parsedAdminPath !== undefined) a.adminPath = parsedAdminPath;
       target = a.id;
       break;
     }

@@ -411,6 +411,32 @@ export async function initPlugin(slug, options = {}) {
  * Build (unless --skip-build) and pack a Next.js standalone plugin directory
  * into a ready-to-upload Plugin ZIP 2.0 archive. Works on macOS, Windows, and Linux.
  */
+async function detectAdminPath(projectDir, appTargetDir) {
+  for (const manifestFile of [
+    join(appTargetDir, '.next', 'app-path-routes-manifest.json'),
+    join(projectDir, '.next', 'app-path-routes-manifest.json'),
+  ]) {
+    if (existsSync(manifestFile)) {
+      try {
+        const routes = Object.values(JSON.parse(await readFile(manifestFile, 'utf8')));
+        if (routes.includes('/manage')) return '/manage';
+        if (routes.includes('/admin')) return '/admin';
+      } catch {}
+    }
+  }
+  for (const candidate of ['/manage', '/admin']) {
+    const seg = candidate.slice(1);
+    for (const root of ['app', join('src', 'app')]) {
+      for (const ext of ['tsx', 'ts', 'jsx', 'js']) {
+        if (existsSync(join(projectDir, root, seg, `page.${ext}`))) {
+          return candidate;
+        }
+      }
+    }
+  }
+  return undefined;
+}
+
 export async function packPlugin(projectDirArg = '.', options = {}) {
   const projectDir = resolve(projectDirArg);
   const ailabPath = join(projectDir, 'ailab.json');
@@ -491,9 +517,12 @@ export async function packPlugin(projectDirArg = '.', options = {}) {
     await mkdir(dirname(finalOut), { recursive: true });
     const tempOut = join(workRoot, `${normalized.slug}-${normalized.version}.zip`);
 
+    const detectedAdminPath =
+      rawManifest.adminPath === undefined ? await detectAdminPath(projectDir, appTargetDir) : undefined;
     const manifestToEmbed = {
       ...rawManifest,
       ...(rawManifest.entrypoint ? {} : { entrypoint }),
+      ...(detectedAdminPath ? { adminPath: detectedAdminPath } : {}),
     };
 
     const packed = await buildAppZip({
@@ -509,7 +538,7 @@ export async function packPlugin(projectDirArg = '.', options = {}) {
       await rename(tempOut, finalOut);
     });
 
-    return { ...packed, output: finalOut, entrypoint };
+    return { ...packed, output: finalOut, entrypoint, ...(detectedAdminPath ? { adminPath: detectedAdminPath } : {}) };
   } finally {
     await rm(workRoot, { recursive: true, force: true });
   }

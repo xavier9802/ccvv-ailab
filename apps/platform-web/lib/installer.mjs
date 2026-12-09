@@ -110,7 +110,9 @@ function mapInstallerApp(a) {
     kind: a.installer.kind,
     status: a.managed.status,
     basePath: a.managed.basePath,
-    adminPath: a.installer.adminPath ?? null,
+    adminPath: a.adminPath || a.installer.adminPath || null,
+    publicConfig: a.publicConfig ?? {},
+    configuredKeys: a.configuredKeys ?? [],
     database: a.installer.database ?? null,
     dbDataVersion: a.installer.dbSchema?.dataVersion ?? a.installer.dbDataVersion ?? null,
     dbRevision: a.installer.dbSchema?.migrations?.length ?? null,
@@ -222,6 +224,9 @@ export async function installerHandler(req, store, env = process.env, { statfsIm
         configKey: s.installerConfigKey ?? null,
         resources: resourceSummary(s, await statfsImpl(root)),
         apps: s.apps.filter((a) => a.installer).map(mapInstallerApp),
+        retainedResources: s.retainedResources ?? [],
+        diagnostics: s.installerDiagnostics ?? null,
+        diagnosticPending: Boolean(s.installerDiagnosticRequest),
       });
     }
 
@@ -317,6 +322,9 @@ export async function installerHandler(req, store, env = process.env, { statfsIm
               fail('APP_CONFIG_ENVELOPE_BINDING_MISMATCH', 409);
             }
             j.configEnvelope = input.configEnvelope;
+            if (input.keepExistingSecrets === true) {
+              j.keepExistingSecrets = true;
+            }
             j.status = 'QUEUED';
           }
           return { value: publicInstallerJob(j), audit: audit(u, 'installer-' + op, j.appId) };
@@ -372,6 +380,9 @@ export async function installerHandler(req, store, env = process.env, { statfsIm
             if (approvedCapabilities && Object.keys(approvedCapabilities).length) {
               j.approvedCapabilities = approvedCapabilities;
             }
+            if (input.reuseRetainedData === true) {
+              j.reuseRetainedData = true;
+            }
             if (input.configEnvelope !== undefined) {
               if (j.operation === 'attach' || !s.installerConfigKey) {
                 fail('APP_CONFIG_INGRESS_DISABLED', 409);
@@ -394,6 +405,39 @@ export async function installerHandler(req, store, env = process.env, { statfsIm
             j.status = 'CANCELLED';
           }
           return { value: publicInstallerJob(j), audit: audit(u, 'installer-' + op, j.id) };
+        }
+
+        if (op === 'diagnostics') {
+          const a = s.apps.find((x) => x.id === input.appId && x.installer);
+          if (!a) fail('APP_NOT_FOUND', 404);
+          s.installerDiagnosticRequest = {
+            id: randomUUID(),
+            appId: a.id,
+            requestedAt: new Date().toISOString(),
+          };
+          return { value: { queued: true, appId: a.id }, audit: audit(u, 'installer-diagnostics', a.id) };
+        }
+
+        if (op === 'purge-retained') {
+          if (pending(j)) fail('INSTALLER_BUSY', 409);
+          const appId = input.appId;
+          if (typeof appId !== 'string' || input.confirmAppId !== appId) {
+            fail('PURGE_CONFIRMATION_REQUIRED', 409);
+          }
+          if (s.apps.some((x) => x.id === appId)) {
+            fail('APP_STILL_INSTALLED', 409);
+          }
+          const entry = (s.retainedResources ?? []).find((x) => x.appId === appId);
+          if (!entry) fail('RETAINED_RESOURCE_NOT_FOUND', 404);
+          rememberJob(s);
+          s.installerJob = {
+            id: randomUUID(),
+            appId,
+            operation: 'purge-retained',
+            status: 'QUEUED',
+            createdAt: new Date().toISOString(),
+          };
+          return { value: s.installerJob, audit: audit(u, 'installer-purge-retained', appId) };
         }
 
         if (op === 'lifecycle') {

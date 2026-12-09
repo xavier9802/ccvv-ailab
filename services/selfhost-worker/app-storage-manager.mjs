@@ -5,8 +5,8 @@
 // per-app directories with host free-space bounds for Discuz!-style 1-click installs.
 
 import { createHash } from 'node:crypto';
-import { lstat, readdir, statfs, realpath, mkdir, chmod, chown } from 'node:fs/promises';
-import { join } from 'node:path';
+import { lstat, readdir, statfs, realpath, mkdir, chmod, chown, rm } from 'node:fs/promises';
+import { basename, join } from 'node:path';
 import { storageSchema } from '../../packages/contracts/app-storage.mjs';
 
 const fail = (code) => {
@@ -131,4 +131,31 @@ export async function checkStorage(s, root = '/installer') {
     if (/^[A-Z_]{3,80}$/.test(e.message)) throw e;
     fail('APP_STORAGE_CHECK_FAILED');
   }
+}
+
+// Explicitly purge a retained directory-backed app storage folder after uninstall.
+// Refuses to remove symlinks or separate mounted block devices (quota volumes).
+export async function purgeDirectoryStorage(appId, root = '/installer', { lstatImpl = lstat } = {}) {
+  const paths = storagePaths({ appId }, root);
+  let parent;
+  let volume;
+  try {
+    parent = await lstatImpl(paths.parent);
+    volume = await lstatImpl(paths.volume);
+  } catch (e) {
+    if (e.code === 'ENOENT') return { purged: false };
+    throw e;
+  }
+  if (!volume.isDirectory() || volume.isSymbolicLink()) {
+    fail('APP_STORAGE_DIRECTORY_UNSAFE');
+  }
+  const expectedVolume = join(await realpath(paths.parent), basename(paths.volume));
+  if ((await realpath(paths.volume)) !== expectedVolume) {
+    fail('APP_STORAGE_DIRECTORY_UNSAFE');
+  }
+  if (volume.dev !== parent.dev) {
+    fail('APP_STORAGE_BLOCK_VOLUME_REQUIRES_OPERATOR');
+  }
+  await rm(paths.volume, { recursive: true, force: true });
+  return { purged: true };
 }
