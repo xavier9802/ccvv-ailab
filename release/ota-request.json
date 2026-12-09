@@ -1,9 +1,9 @@
 {
-  "version": "0.9.1",
+  "version": "0.9.2",
   "channel": "stable",
   "stage": "stable",
   "worker": true,
-  "notes": "CCVV AILAB V0.9.1：修复有状态或带配置插件在真实 PostgreSQL JSONB 键序重排下升级/启停/卸载误报 ARCHIVE_SPEC_MISMATCH 与 INSTALLER_SPEC_MISMATCH 的问题，同时包含 GitHub Release 302 跳转清理 Host 头修复。",
+  "notes": "CCVV AILAB V0.9.2：优化 Lite 主机插件容量预检，已停止的容器不再占用运行配额，2C2G 默认同时运行上限提升至 4 个应用（1024 MiB 内存 / 1.6 CPU，并保留宿主机实时 MemAvailable 防 OOM 守门及环境变量覆盖能力）。",
   "rollbackCompatible": true,
   "waivers": {},
   "catchupCompatibility": null

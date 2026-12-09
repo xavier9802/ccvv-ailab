@@ -1,3 +1,8 @@
+# 0.9.2 — Lite Host Capacity Optimization (Running-Only Quota & 4-App 2C2G Budget)
+- Exclude stopped containers (`State.Running === false`) from active Lite runtime quota calculations in `services/selfhost-worker/docker.mjs` (`checkCapacity`) so idle apps can be stopped to free runtime capacity without uninstalling, while still enforcing capacity checks on `start` and keeping a 20-container total guard (`RESOURCE_COUNT_LIMIT`).
+- Adjust default 2C2G Lite runtime budget from `2 apps / 640 MiB / 0.9 CPU` to `4 running apps / 1024 MiB / 1.6 CPU` with live `/proc/meminfo` `MemAvailable >= memory + 192 MiB` OOM guard and optional environment overrides (`NP_LITE_MAX_APPS`, `NP_LITE_MAX_MEMORY_MIB`, `NP_LITE_MAX_CPU`, `NP_HOST_MIN_FREE_MIB`).
+- Add regression tests covering stopped-container exclusion, 4-app budget enforcement, `HOST_MEMORY_LOW` protection, and environment overrides.
+
 # 0.9.1 — Fix JSONB Canonical Release Spec Comparison & Redirect Host Header
 - Fix `sameRelease()`, `compatibleReplacement()`, `installer-engine.mjs` (`activate` / `cleanupInstall`), and marketplace immutable-release checks to use deep recursive key-sorted `canonicalEqual()` instead of shallow top-level key sorting, eliminating false `ARCHIVE_SPEC_MISMATCH` / `INSTALLER_SPEC_MISMATCH` failures when upgrading, stopping, or uninstalling stateful or configured plugins stored in PostgreSQL `JSONB`.
 - Include the `GitHubAllowRedirect` fix (#56) that strips `Host` alongside `Authorization` when following GitHub Release asset 302 redirects.

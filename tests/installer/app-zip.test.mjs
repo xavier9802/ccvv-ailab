@@ -443,7 +443,7 @@ test('platform version metadata is unified across root, web, worker, contracts, 
   const webPkg = JSON.parse(await readFile(new URL('../../apps/platform-web/package.json', import.meta.url), 'utf8'));
   const workerPkg = JSON.parse(await readFile(new URL('../../services/selfhost-worker/package.json', import.meta.url), 'utf8'));
   const otaReq = JSON.parse(await readFile(new URL('../../release/ota-request.json', import.meta.url), 'utf8'));
-  assert.equal(PLATFORM_VERSION, '0.9.1');
+  assert.equal(PLATFORM_VERSION, '0.9.2');
   assert.equal(CATALOG_VERSION, PLATFORM_VERSION);
   assert.equal(rootPkg.version, PLATFORM_VERSION);
   assert.equal(webPkg.version, PLATFORM_VERSION);
@@ -691,4 +691,69 @@ test('Module B: Plugin ZIP 2.0 adminPath resolves via adminEntry, installed plug
   assert.equal(allowed.status, 200);
   assert.equal(state.installerJob.operation, 'uninstall');
   assert.equal(state.installerJob.confirmDatabaseRetain, true);
+});
+
+test('v0.9.2: checkCapacity excludes stopped containers, supports 4 running apps (1024 MiB / 1.6 CPU), and enforces MemAvailable guard', async () => {
+  const { checkCapacity, liteCapacityLimits } = await import('../../services/selfhost-worker/docker.mjs');
+  const okDisk = { bavail: 10 * 1024 * 1024, bsize: 4096 };
+  const okMem = 'MemTotal:       2097152 kB\nMemAvailable:   1048576 kB\n';
+  const lowMem = 'MemTotal:       2097152 kB\nMemAvailable:    327680 kB\n';
+  const makeContainer = (memMiB, cpu, running = true) => ({
+    State: { Running: running },
+    HostConfig: { Memory: memMiB * 1048576, NanoCpus: Math.round(cpu * 1e9) },
+  });
+
+  // Default 2C2G limits
+  const defaults = liteCapacityLimits({});
+  assert.equal(defaults.maxApps, 4);
+  assert.equal(defaults.maxMemoryMiB, 1024);
+  assert.equal(defaults.maxCpu, 1.6);
+  assert.equal(defaults.minFreeMiB, 192);
+
+  // 3 running apps (256 MiB / 0.3 CPU each) + 2 stopped apps: installing 4th app (256 MiB / 0.25 CPU) succeeds
+  const existingWithStopped = [
+    makeContainer(256, 0.3, true),
+    makeContainer(256, 0.3, true),
+    makeContainer(256, 0.3, true),
+    makeContainer(320, 0.5, false),
+    makeContainer(320, 0.5, false),
+  ];
+  await checkCapacity({ memory: 256, cpu: 0.25 }, existingWithStopped, '/routes', {
+    env: {},
+    meminfo: okMem,
+    disk: okDisk,
+  });
+
+  // 4 running apps already -> 5th running app rejected with LITE_CAPACITY_EXCEEDED
+  const fourRunning = [
+    makeContainer(192, 0.25, true),
+    makeContainer(192, 0.25, true),
+    makeContainer(192, 0.25, true),
+    makeContainer(192, 0.25, true),
+  ];
+  await assert.rejects(
+    checkCapacity({ memory: 128, cpu: 0.2 }, fourRunning, '/routes', {
+      env: {},
+      meminfo: okMem,
+      disk: okDisk,
+    }),
+    /LITE_CAPACITY_EXCEEDED/
+  );
+
+  // Real host MemAvailable guard still blocks OOM risk (320 MiB avail < 256 + 192 MiB)
+  await assert.rejects(
+    checkCapacity({ memory: 256, cpu: 0.25 }, [], '/routes', {
+      env: {},
+      meminfo: lowMem,
+      disk: okDisk,
+    }),
+    /HOST_MEMORY_LOW/
+  );
+
+  // Environment variable override allows larger host tuning
+  await checkCapacity({ memory: 256, cpu: 0.25 }, fourRunning, '/routes', {
+    env: { NP_LITE_MAX_APPS: '6', NP_LITE_MAX_MEMORY_MIB: '2048', NP_LITE_MAX_CPU: '3.0' },
+    meminfo: okMem,
+    disk: okDisk,
+  });
 });
