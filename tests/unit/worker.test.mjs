@@ -14,6 +14,7 @@ import {
   TCBR_SDK_VERSION,
 } from '../../services/deployment-worker/sdk-transport.mjs';
 import { COLLECTIONS } from '../../packages/providers/cloudbase-nosql.mjs';
+import { PLATFORM_VERSION } from '../../packages/contracts/version.mjs';
 
 const ENV = 'wzlf-test-env-000';
 const SERVER = 'notes-svc';
@@ -150,7 +151,7 @@ function grantForWrite() {
 }
 
 test('worker version and SDK transport are wired to the official tcbr SDK', async () => {
-  assert.equal(WORKER_VERSION, '0.4.0-alpha');
+  assert.equal(WORKER_VERSION, PLATFORM_VERSION);
   assert.equal(TCBR_SDK_VERSION, '4.1.353');
 
   class FakeClient {

@@ -19,7 +19,7 @@ test('NPKG3 preserves traced dependency links; rejects escape and signed path co
  const link=idx.files.find(f=>f.target);assert.equal(link.path,'payload/apps/web/node_modules/lib');
  const policy={keys:[{id:keyId,appIds:[manifest.id],publicKey:publicKey.export({type:'spki',format:'pem'})}]};
  const info=await inspectPackage(pkg,policy),dest=join(d,'out');await extractPackage(pkg,info,dest);
- const extracted=join(dest,link.path);assert.equal((await lstat(extracted)).isSymbolicLink(),true);assert.equal(await readFile(join(extracted,'index.js'),'utf8'),'fixture');assert.equal(await realpath(extracted),join(dest,'payload/node_modules/.pnpm/lib@1/node_modules/lib'));
+ const extracted=join(dest,link.path);assert.equal((await lstat(extracted)).isSymbolicLink(),true);assert.equal(await readFile(join(extracted,'index.js'),'utf8'),'fixture');assert.equal(await realpath(extracted),join(await realpath(dest),'payload/node_modules/.pnpm/lib@1/node_modules/lib'));
  assert.throws(()=>validateIndex({...idx,files:idx.files.map(f=>f===link?{...f,target:'../../../../../../etc'}:f)}),/LINK_ESCAPE/);
  assert.throws(()=>validateIndex({...idx,files:[...idx.files,{path:link.path+'/malicious',size:0,sha256:'a'.repeat(64)}]}),/PATH_COLLISION/);
  await symlink('/etc/passwd',join(payload,'escape'));await assert.rejects(buildPackage({format:3,root,manifest,keyId,privateKey:privateKey.export({type:'pkcs8',format:'pem'}),out:join(d,'bad.npkg')}),/SYMLINK_ESCAPE/);

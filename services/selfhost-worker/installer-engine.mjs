@@ -1,70 +1,733 @@
-import {open,readFile,writeFile,mkdir,rename,rm,stat,statfs,unlink,lstat} from 'node:fs/promises';
-import {join} from 'node:path';
-import {inspectPackage,extractPackage} from '../../packages/contracts/npkg2.mjs';
-import {inspectAppZip,extractAppZip} from '../../packages/contracts/app-zip.mjs';
-import {command,fileRoutes,routeConfig,health,checkCapacity,containerName,ownerLabels} from './docker.mjs';
-import {DB_NETWORK,secretPath,databaseIdentity} from './database-provisioner.mjs';
-import {nativeLayout} from '../../packages/contracts/native-layout.mjs';
-import {configurationSchema} from '../../packages/contracts/app-config.mjs';
-import {storageSchema} from '../../packages/contracts/app-storage.mjs';
-import {databaseSchema} from '../../packages/contracts/app-db-schema.mjs';
-import {pwaProfile} from '../../packages/contracts/app-pwa.mjs';
-import {verifyPwa} from './app-pwa-check.mjs';
-import {storagePaths,checkStorage} from './app-storage-manager.mjs';
-import {configPath,configBootstrap,loadConfiguration,CONFIG_TARGET} from './app-config-manager.mjs';
-const fail=c=>{throw Error(c)};
-const ROOT='/installer';
-const exists=async p=>{try{await stat(p);return true}catch(e){if(e.code==='ENOENT')return false;throw e}};
+import { open, readFile, writeFile, mkdir, rename, rm, stat, statfs, unlink, lstat } from 'node:fs/promises';
+import { join } from 'node:path';
+import { inspectPackage, extractPackage } from '../../packages/contracts/npkg2.mjs';
+import { inspectAppZip, extractAppZip } from '../../packages/contracts/app-zip.mjs';
+import { command, routeConfig, health, checkCapacity, containerName, ownerLabels } from './docker.mjs';
+import { DB_NETWORK, secretPath, databaseIdentity } from './database-provisioner.mjs';
+import { nativeLayout } from '../../packages/contracts/native-layout.mjs';
+import { configurationSchema } from '../../packages/contracts/app-config.mjs';
+import { storageSchema } from '../../packages/contracts/app-storage.mjs';
+import { databaseSchema } from '../../packages/contracts/app-db-schema.mjs';
+import { pwaProfile } from '../../packages/contracts/app-pwa.mjs';
+import { verifyPwa } from './app-pwa-check.mjs';
+import { storagePaths, checkStorage, ensureDirectoryStorage } from './app-storage-manager.mjs';
+import { configPath, configBootstrap, loadConfiguration, CONFIG_TARGET } from './app-config-manager.mjs';
+
+const fail = (code) => {
+  throw Error(code);
+};
+
+const ROOT = '/installer';
+const RUNTIME_REF_RE = /^[-a-z0-9.]+(?::[0-9]+)?\/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$/;
+
+const exists = async (p) => {
+  try {
+    await stat(p);
+    return true;
+  } catch (e) {
+    if (e.code === 'ENOENT') return false;
+    throw e;
+  }
+};
+
+export function validateHostRoot(hostRoot) {
+  if (
+    typeof hostRoot !== 'string' ||
+    !/^\/[a-zA-Z0-9._/-]+$/.test(hostRoot) ||
+    hostRoot.includes('//') ||
+    hostRoot.split('/').some((seg) => seg === '..' || seg === '.')
+  ) {
+    fail('HOST_ROOT_INVALID');
+  }
+}
+
 // Mount targets must be real directories inside the immutable package; never follow package symlinks.
-export async function prepareNativeCache(payload,entrypoint){
- const layout=nativeLayout(entrypoint);let cursor=payload;
- for(const component of ['',...layout.cache.split('/')]){
-  if(component)cursor=join(cursor,component);
-  try{const st=await lstat(cursor);if(!st.isDirectory()||st.isSymbolicLink())fail('NATIVE_CACHE_PATH_UNSAFE');}
-  catch(e){if(e.code!=='ENOENT'||!component)throw e;await mkdir(cursor,{mode:0o755});const st=await lstat(cursor);if(!st.isDirectory()||st.isSymbolicLink())fail('NATIVE_CACHE_PATH_UNSAFE');}
- }
- return cursor;
+export async function prepareNativeCache(payload, entrypoint) {
+  const layout = nativeLayout(entrypoint);
+  let cursor = payload;
+  for (const component of ['', ...layout.cache.split('/')]) {
+    if (component) cursor = join(cursor, component);
+    try {
+      const st = await lstat(cursor);
+      if (!st.isDirectory() || st.isSymbolicLink()) fail('NATIVE_CACHE_PATH_UNSAFE');
+    } catch (e) {
+      if (e.code !== 'ENOENT' || !component) throw e;
+      await mkdir(cursor, { mode: 0o755 });
+      const st = await lstat(cursor);
+      if (!st.isDirectory() || st.isSymbolicLink()) fail('NATIVE_CACHE_PATH_UNSAFE');
+    }
+  }
+  return cursor;
 }
-export function requireNativeV5Policy(info,policy){
- const m=info.index.manifest;
- if((info.index.format===3||m.entrypoint!==undefined&&m.entrypoint!=='server.js')&&policy?.enableNativeV5!==true)fail('NATIVE_V5_HOST_READINESS_REQUIRED');
+
+export function requireNativeV5Policy(info, policy) {
+  const m = info.index.manifest;
+  if (
+    (info.index.format === 3 || (m.entrypoint !== undefined && m.entrypoint !== 'server.js')) &&
+    policy?.enableNativeV5 !== true
+  ) {
+    fail('NATIVE_V5_HOST_READINESS_REQUIRED');
+  }
 }
-export const releasePath=(s,root=ROOT)=>join(root,'releases',s.slug,s.version);
+
+export const releasePath = (s, root = ROOT) => join(root, 'releases', s.slug, s.version);
+
 // Runtime rotation keeps every approved old digest pinned for existing releases.
-export function approvedRuntime(policy,runtime,digest){
- if(runtime!=='ailab-node22-v1'||typeof digest!=='string'||!/^[a-f0-9]{64}$/.test(digest))fail('RUNTIME_NOT_APPROVED');
- const history=policy?.runtimeHistory?.[runtime]??[];
- if(!Array.isArray(history)||history.length>8)fail('RUNTIME_POLICY_INVALID');
- const refs=[policy?.runtimes?.[runtime],...history].filter(v=>typeof v==='string'&&/^[-a-z0-9.]+(?::[0-9]+)?\/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$/.test(v)&&v.endsWith('@sha256:'+digest));
- if(new Set(refs).size!==1)fail('RUNTIME_NOT_APPROVED');return refs[0];
+// When digest is omitted (Plugin ZIP 2.0 auto-runtime), resolve directly to the host's
+// current approved immutable runtime image reference.
+export function approvedRuntime(policy, runtime, digest) {
+  if (runtime !== 'ailab-node22-v1') fail('RUNTIME_NOT_APPROVED');
+
+  if (digest === undefined || digest === null) {
+    const current = policy?.runtimes?.[runtime];
+    if (typeof current !== 'string' || !RUNTIME_REF_RE.test(current)) {
+      fail('RUNTIME_NOT_APPROVED');
+    }
+    return current;
+  }
+
+  if (typeof digest !== 'string' || !/^[a-f0-9]{64}$/.test(digest)) {
+    fail('RUNTIME_NOT_APPROVED');
+  }
+  const history = policy?.runtimeHistory?.[runtime] ?? [];
+  if (!Array.isArray(history) || history.length > 8) fail('RUNTIME_POLICY_INVALID');
+  const refs = [policy?.runtimes?.[runtime], ...history].filter(
+    (v) => typeof v === 'string' && RUNTIME_REF_RE.test(v) && v.endsWith('@sha256:' + digest)
+  );
+  if (new Set(refs).size !== 1) fail('RUNTIME_NOT_APPROVED');
+  return refs[0];
 }
-export function runtimeSpecApproved(policy,s){try{return approvedRuntime(policy,'ailab-node22-v1',s.image?.split('@sha256:')[1])===s.image}catch{return false}}
-export function specFrom(info,policy){const m=info.index.manifest;const s={appId:m.id,version:m.version,slug:m.slug,basePath:m.basePath,frontend:'/',kind:m.kind,manifestDigest:info.manifestDigest??info.packageDigest,keyId:info.keyId,healthPath:m.basePath+(m.kind==='native'?'/api/health':'/ailab-health.json'),memory:m.memoryMiB??0,cpu:m.cpu??0};if(info.unsigned)s.packageDigest=info.packageDigest;if(m.pwa!==undefined)s.pwa=pwaProfile(m.pwa,m.basePath);if(m.kind==='native'){const ref=approvedRuntime(policy,m.runtime,m.runtimeDigest);s.image=ref;if(info.index.format===3)s.packageFormat=3;if(info.index.format===3&&m.configuration!==undefined)s.configuration=configurationSchema(m.configuration);if(info.index.format===3&&m.storage!==undefined){if(policy.keys?.filter(k=>k.id===info.keyId).length!==1||!policy.keys?.some(k=>k.id===info.keyId&&k.allowStorage===true))fail('APP_STORAGE_PUBLISHER_NOT_APPROVED');s.storage=storageSchema(m.storage);if(s.storage.dataVersion&&!policy.keys?.some(k=>k.id===info.keyId&&k.allowStatefulUpgrade===true))fail('APP_STATEFUL_UPGRADE_PUBLISHER_NOT_APPROVED');}if(m.entrypoint!==undefined)s.entrypoint=nativeLayout(m.entrypoint).entrypoint;if(m.database==='postgresql'){if(policy.keys?.filter(k=>k.id===info.keyId).length!==1||!policy.keys?.some(k=>k.id===info.keyId&&k.allowDatabase===true))fail('DATABASE_PUBLISHER_NOT_APPROVED');s.database='postgresql';s.readyPath=m.basePath+'/api/ready';if(m.dbSchema!==undefined){if(info.index.format!==3||!policy.keys?.some(k=>k.id===info.keyId&&k.allowDbSchema===true))fail('APP_DB_SCHEMA_PUBLISHER_NOT_APPROVED');s.dbSchema=databaseSchema(m.dbSchema);if(s.dbSchema.dataVersion&&!policy.keys?.some(k=>k.id===info.keyId&&k.allowStatefulUpgrade===true))fail('APP_STATEFUL_UPGRADE_PUBLISHER_NOT_APPROVED');}}}return s;}
+
+export function runtimeSpecApproved(policy, s) {
+  try {
+    return approvedRuntime(policy, 'ailab-node22-v1', s.image?.split('@sha256:')[1]) === s.image;
+  } catch {
+    return false;
+  }
+}
+
+function unsignedStatefulAllowed(policy, capability) {
+  if (policy?.allowAdminUnsignedStateful === true) return true;
+  const adminUpload = policy?.adminUpload;
+  if (!adminUpload || typeof adminUpload !== 'object') return false;
+  return adminUpload[capability] === true;
+}
+
+export function specFrom(info, policy, { pinnedImage } = {}) {
+  const m = info.index.manifest;
+  const s = {
+    appId: m.id,
+    version: m.version,
+    slug: m.slug,
+    basePath: m.basePath,
+    frontend: '/',
+    kind: m.kind,
+    manifestDigest: info.manifestDigest ?? info.packageDigest,
+    keyId: info.keyId,
+    healthPath: m.basePath + (m.kind === 'native' ? '/api/health' : '/ailab-health.json'),
+    memory: m.memoryMiB ?? 0,
+    cpu: m.cpu ?? 0,
+  };
+
+  if (info.unsigned) s.packageDigest = info.packageDigest;
+  if (m.pwa !== undefined) s.pwa = pwaProfile(m.pwa, m.basePath);
+
+  if (m.kind === 'native') {
+    const requestedDigest =
+      m.runtimeDigest ?? (typeof pinnedImage === 'string' ? pinnedImage.split('@sha256:')[1] : undefined);
+    const ref = approvedRuntime(policy, m.runtime, requestedDigest);
+    s.image = ref;
+    if (info.index.format === 3) s.packageFormat = 3;
+    if (info.index.format === 3 && m.configuration !== undefined) {
+      s.configuration = configurationSchema(m.configuration);
+    }
+
+    if (info.index.format === 3 && m.storage !== undefined) {
+      if (info.unsigned) {
+        if (!unsignedStatefulAllowed(policy, 'allowStorage')) {
+          fail('UNSIGNED_STATEFUL_NOT_APPROVED');
+        }
+        s.storage = storageSchema(m.storage);
+        if (s.storage.dataVersion && !unsignedStatefulAllowed(policy, 'allowStatefulUpgrade')) {
+          fail('UNSIGNED_STATEFUL_NOT_APPROVED');
+        }
+        if (policy?.allowAdminUnsignedStorageDirectory === true) {
+          s.storageMode = 'directory';
+        }
+      } else {
+        if (
+          policy.keys?.filter((k) => k.id === info.keyId).length !== 1 ||
+          !policy.keys?.some((k) => k.id === info.keyId && k.allowStorage === true)
+        ) {
+          fail('APP_STORAGE_PUBLISHER_NOT_APPROVED');
+        }
+        s.storage = storageSchema(m.storage);
+        if (
+          s.storage.dataVersion &&
+          !policy.keys?.some((k) => k.id === info.keyId && k.allowStatefulUpgrade === true)
+        ) {
+          fail('APP_STATEFUL_UPGRADE_PUBLISHER_NOT_APPROVED');
+        }
+      }
+    }
+
+    if (m.entrypoint !== undefined) {
+      s.entrypoint = nativeLayout(m.entrypoint).entrypoint;
+    }
+
+    if (m.database === 'postgresql') {
+      if (info.unsigned) {
+        if (!unsignedStatefulAllowed(policy, 'allowDatabase')) {
+          fail('UNSIGNED_STATEFUL_NOT_APPROVED');
+        }
+        s.database = 'postgresql';
+        s.readyPath = m.basePath + '/api/ready';
+        if (m.dbSchema !== undefined) {
+          if (info.index.format !== 3 || !unsignedStatefulAllowed(policy, 'allowDbSchema')) {
+            fail('UNSIGNED_STATEFUL_NOT_APPROVED');
+          }
+          s.dbSchema = databaseSchema(m.dbSchema);
+          if (s.dbSchema.dataVersion && !unsignedStatefulAllowed(policy, 'allowStatefulUpgrade')) {
+            fail('UNSIGNED_STATEFUL_NOT_APPROVED');
+          }
+        } else if (m.dbDataVersion !== undefined) {
+          if (!unsignedStatefulAllowed(policy, 'allowStatefulUpgrade')) {
+            fail('UNSIGNED_STATEFUL_NOT_APPROVED');
+          }
+          s.dbDataVersion = m.dbDataVersion;
+        }
+      } else {
+        if (
+          policy.keys?.filter((k) => k.id === info.keyId).length !== 1 ||
+          !policy.keys?.some((k) => k.id === info.keyId && k.allowDatabase === true)
+        ) {
+          fail('DATABASE_PUBLISHER_NOT_APPROVED');
+        }
+        s.database = 'postgresql';
+        s.readyPath = m.basePath + '/api/ready';
+        if (m.dbSchema !== undefined) {
+          if (
+            info.index.format !== 3 ||
+            !policy.keys?.some((k) => k.id === info.keyId && k.allowDbSchema === true)
+          ) {
+            fail('APP_DB_SCHEMA_PUBLISHER_NOT_APPROVED');
+          }
+          s.dbSchema = databaseSchema(m.dbSchema);
+          if (
+            s.dbSchema.dataVersion &&
+            !policy.keys?.some((k) => k.id === info.keyId && k.allowStatefulUpgrade === true)
+          ) {
+            fail('APP_STATEFUL_UPGRADE_PUBLISHER_NOT_APPROVED');
+          }
+        }
+      }
+    }
+  }
+
+  return s;
+}
+
 // Load the credential only inside Node; Docker inspect never contains the URL value.
-export function databaseBootstrap(s){
- const {database,role}=databaseIdentity(s.appId);
- const pattern='^postgresql://'+role+':[a-f0-9]{64}@db:5432/'+database+'$';
- const code="import {readFileSync} from 'node:fs';const url=readFileSync('/run/ailab-db-url','utf8').trim();if(!new RegExp("+JSON.stringify(pattern)+").test(url))throw Error('AILAB_DATABASE_URL_INVALID');process.env.DATABASE_URL=url;";
- return 'data:text/javascript;base64,'+Buffer.from(code).toString('base64');
+export function databaseBootstrap(s) {
+  const { database, role } = databaseIdentity(s.appId);
+  const pattern = '^postgresql://' + role + ':[a-f0-9]{64}@db:5432/' + database + '$';
+  const code =
+    "import {readFileSync} from 'node:fs';" +
+    "const url=readFileSync('/run/ailab-db-url','utf8').trim();" +
+    'if(!new RegExp(' +
+    JSON.stringify(pattern) +
+    ").test(url))throw Error('AILAB_DATABASE_URL_INVALID');" +
+    'process.env.DATABASE_URL=url;';
+  return 'data:text/javascript;base64,' + Buffer.from(code).toString('base64');
 }
-export function nativeCommand(s){
- return [...(s.packageFormat===3&&s.database==='postgresql'?['--import',databaseBootstrap(s)]:[]),...(s.configuration?['--import',configBootstrap(s.configuration)]:[]),'/app/'+nativeLayout(s.entrypoint).entrypoint];
+
+export function nativeCommand(s) {
+  return [
+    ...(s.packageFormat === 3 && s.database === 'postgresql' ? ['--import', databaseBootstrap(s)] : []),
+    ...(s.configuration ? ['--import', configBootstrap(s.configuration)] : []),
+    '/app/' + nativeLayout(s.entrypoint).entrypoint,
+  ];
 }
-export function nativeArgs(s,instance,hostRoot){if(!/^\/[a-zA-Z0-9_/-]+$/.test(hostRoot)||hostRoot.split('/').includes('..'))fail('HOST_ROOT_INVALID');const source=join(hostRoot,'releases',s.slug,s.version,'payload');const layout=nativeLayout(s.entrypoint);const workdir=layout.root?'/app/'+layout.root:'/app';const args=[...(s.database=== 'postgresql'?['create']:['run','--detach']),'--name',containerName(s),'--network','next-platform-ingress','--user','1000:1000','--init','--read-only','--tmpfs','/tmp:rw,nosuid,noexec,size=32m',...(s.storage?.cache?[]:['--tmpfs',`/app/${layout.cache}:rw,nosuid,noexec,size=32m,uid=1000,gid=1000`]),'--cap-drop','ALL','--security-opt','no-new-privileges=true','--pids-limit','96','--memory',`${s.memory}m`,'--memory-swap',`${s.memory}m`,'--cpus',String(s.cpu),'--restart','unless-stopped','--log-driver','json-file','--log-opt','max-size=5m','--log-opt','max-file=2','--pull','never','--mount',`type=bind,src=${source},dst=/app,readonly`,'--workdir',workdir,'--env','PORT=3000','--env','HOSTNAME=0.0.0.0','--env','NODE_ENV=production','--entrypoint','node'];if(s.database==='postgresql')args.push('--mount',`type=bind,src=${secretPath(s,hostRoot)},dst=/run/ailab-db-url,readonly`,'--env','DATABASE_URL_FILE=/run/ailab-db-url','--env','APP_DATABASE_MODE=postgres');if(s.storage){const p=storagePaths(s,hostRoot);args.push('--mount',`type=bind,src=${p.data},dst=/data,bind-recursive=disabled`,'--env','APP_DATA_DIR=/data');if(s.storage.cache)args.push('--mount',`type=bind,src=${p.cache},dst=/app/${layout.cache},bind-recursive=disabled`);}if(s.packageFormat===3||s.entrypoint!==undefined||s.configuration||s.storage){args.push('--env','AILAB_APP_ID='+s.appId,'--env','AILAB_APP_VERSION='+s.version,'--env','AILAB_BASE_PATH='+s.basePath,'--env','AILAB_CACHE_NAMESPACE='+s.manifestDigest);if(s.storage?.cache)args.push('--env','AILAB_INCREMENTAL_CACHE_DIR=/app/'+layout.cache+'/incremental');}if(s.configuration)args.push('--mount',`type=bind,src=${configPath(s,hostRoot)},dst=${CONFIG_TARGET},readonly`);for(const [k,v] of Object.entries(ownerLabels(s,instance)))args.push('--label',`${k}=${v}`);return [...args,s.image,...nativeCommand(s)];}
-export function assertNative(c,s,instance,hostRoot){const h=c?.HostConfig,source=join(hostRoot,'releases',s.slug,s.version,'payload');const mounts=(c?.Mounts??[]).filter(m=>m.Type==='bind'||m.Type==='volume');if(!c||c.Config?.Image!==s.image||Object.entries(ownerLabels(s,instance)).some(([k,v])=>c.Config?.Labels?.[k]!==v)||!h||h.Privileged||h.NetworkMode!=='next-platform-ingress'||Object.keys(h.PortBindings??{}).length||h.Memory!==s.memory*1048576||h.NanoCpus!==Math.round(s.cpu*1e9)||!h.ReadonlyRootfs||c.Config.User!=='1000:1000'||mounts.length!==(s.database==='postgresql'?2:1)+(s.configuration?1:0)+(s.storage?(s.storage.cache?2:1):0)||!mounts.some(m=>m.Type==='bind'&&m.Source===source&&m.Destination==='/app'&&m.RW===false)||s.database==='postgresql'&&(!mounts.some(m=>m.Type==='bind'&&m.Source===secretPath(s,hostRoot)&&m.Destination==='/run/ailab-db-url'&&m.RW===false)||Object.keys(c.NetworkSettings?.Networks??{}).sort().join(',')!==[DB_NETWORK,'next-platform-ingress'].sort().join(',')))fail('CONTAINER_OWNERSHIP_MISMATCH');if(s.configuration&&!mounts.some(m=>m.Type==='bind'&&m.Source===configPath(s,hostRoot)&&m.Destination===CONFIG_TARGET&&m.RW===false))fail('APP_CONFIG_MOUNT_MISMATCH');if(s.storage){const p=storagePaths(s,hostRoot),l=nativeLayout(s.entrypoint);if(!mounts.some(m=>m.Type==='bind'&&m.Source===p.data&&m.Destination==='/data'&&m.RW===true)||s.storage.cache&&!mounts.some(m=>m.Type==='bind'&&m.Source===p.cache&&m.Destination==='/app/'+l.cache&&m.RW===true))fail('APP_STORAGE_MOUNT_MISMATCH');}if(s.packageFormat===3||s.entrypoint!==undefined||s.configuration||s.storage){const l=nativeLayout(s.entrypoint),dir=l.root?'/app/'+l.root:'/app';if(c.Config.WorkingDir!==dir||JSON.stringify(c.Config.Entrypoint)!==JSON.stringify(['node'])||JSON.stringify(c.Config.Cmd)!==JSON.stringify(nativeCommand(s))||(!s.storage?.cache&&!Object.keys(h.Tmpfs??{}).includes('/app/'+l.cache)))fail('NATIVE_LAYOUT_MISMATCH');}return c;}
-export function installerRoute(s,origin){const c=routeConfig(s,origin);if(s.kind==='static')c.http.services[containerName(s)].loadBalancer.servers=[{url:'http://installer-static:8080'}];if(s.pwa){const name=containerName(s)+'-pwa';c.http.middlewares={[name]:{headers:{customResponseHeaders:{'Service-Worker-Allowed':s.basePath+'/'}}}};c.http.routers[containerName(s)].middlewares=[name];}return c;}
-export function installerRoutes(origin,dir='/routes'){const path=s=>join(dir,`${containerName(s)}.yml`);const body=s=>JSON.stringify(installerRoute(s,origin),null,2)+'\n';const read=async s=>{try{return await readFile(path(s),'utf8')}catch(e){if(e.code==='ENOENT')return null;throw e}};return {exists:async s=>(await read(s))!==null,owned:async s=>(await read(s))===body(s),publish:async s=>{if(await read(s)!==null)fail('ROUTE_CONFLICT');const tmp=path(s)+'.installer-tmp';await writeFile(tmp,body(s),{flag:'wx',mode:0o644});await rename(tmp,path(s));},remove:async s=>{const v=await read(s);if(v===null)return;if(v!==body(s))fail('ROUTE_OWNERSHIP_MISMATCH');await unlink(path(s));}};}
-export async function inspectAppPackage(path,policy){const f=await open(path,'r');let zip=false;try{const b=Buffer.alloc(4),r=await f.read(b,0,4,0);zip=r.bytesRead===4&&b.equals(Buffer.from([0x50,0x4b,0x03,0x04]));}finally{await f.close();}return zip?inspectAppZip(path):inspectPackage(path,policy);}
-export async function inspectAndExtract(path,policy,jobId){const info=await inspectAppPackage(path,policy);requireNativeV5Policy(info,policy);if(!info.unsigned&&info.index.format===3&&info.index.manifest.platform!=='0.5.x')fail('NPKG3_PLATFORM_REQUIRED');const s=specFrom(info,policy);if(s.kind==='static'&&(await stat(path)).size>50*1024**2)fail('STATIC_PACKAGE_LIMIT');const raw=info.rawBytes??info.index.files.reduce((n,f)=>n+(f.size??0),0);const fs=await statfs(ROOT);if(fs.bavail*fs.bsize<raw+5*1024**3)fail('HOST_DISK_LOW');const temp=join(ROOT,'staging',jobId);if(info.unsigned)await extractAppZip(path,info,temp);else await extractPackage(path,info,temp);return {info,s,temp};}
-export async function activate(s,operation,{instance,origin,hostRoot,root=ROOT,prepared,progress=async()=>{},call=command,probe=health,capacityCheck=checkCapacity,provision=async()=>fail('DB_PROVISIONING_DISABLED'),migrate=async()=>fail('APP_DB_SCHEMA_DISABLED'),preserveDatabase=false,pwaProbe=verifyPwa,routes=installerRoutes(origin)}){if(!/^[a-z][a-z0-9-]{1,39}$/.test(s.slug)||!/^\d+\.\d+\.\d+$/.test(s.version)||s.basePath!==`/apps/${s.slug}`||!['static','native'].includes(s.kind)||s.healthPath!==s.basePath+(s.kind==='static'?'/ailab-health.json':'/api/health'))fail('INSTALLER_SPEC_INVALID');const staticRoot=join(root,'static','apps'),path=releasePath(s,root),staticPath=join(staticRoot,s.slug);const inspect=async()=>{const v=await call(['inspect','--type','container',containerName(s)]);return v?JSON.parse(v)[0]:null};const owned=c=>assertNative(c,s,instance,hostRoot);let c=null;const checkNative=async()=>{const img=JSON.parse(await call(['image','inspect',s.image]))[0];if(img?.Architecture!=='amd64'||img.Os!=='linux'||!img.RepoDigests?.includes(s.image))fail('RUNTIME_IMAGE_MISMATCH');};const capacity=async(exclude)=>{const ids=(await call(['ps','-aq','--filter','label=np.managed=1','--filter',`label=np.instance=${instance}`])).split(/\s+/).filter(Boolean).filter(x=>!exclude?.startsWith(x));const items=ids.length?JSON.parse(await call(['inspect','--type','container',...ids])):[];await capacityCheck(s,items,'/routes');};const internal=s.kind==='static'?'http://installer-static:8080':`http://${containerName(s)}:3000`;
- if(operation!=='install'){const saved=JSON.parse(await readFile(join(path,'installer-spec.json'),'utf8'));if(JSON.stringify(Object.entries(saved).sort())!==JSON.stringify(Object.entries(s).sort()))fail('INSTALLER_SPEC_MISMATCH');if(s.kind==='static'){const h=JSON.parse(await readFile(join(staticPath,'ailab-health.json'),'utf8'));if(h.appId!==s.appId||h.version!==s.version||h.basePath!==s.basePath)fail('STATIC_OWNERSHIP_MISMATCH');}}
- if(s.database==='postgresql'&&(!s.readyPath||s.readyPath!==s.basePath+'/api/ready'||operation==='uninstall'&&!preserveDatabase))fail('DATABASE_OPERATION_UNSUPPORTED');
- if(operation==='install'){await progress('PREFLIGHT');if(await exists(path)||await exists(staticPath)||await routes.exists(s)||await inspect())fail('RESOURCE_ALREADY_EXISTS');if(s.kind==='native'){await prepareNativeCache(join(prepared,'payload'),s.entrypoint);if(s.configuration)await loadConfiguration(s,root);if(s.storage)await checkStorage(s,root);await checkNative();await capacity();if(s.database==='postgresql'){if(!preserveDatabase)await provision(s,{progress,root});else if(!s.dbSchema?.dataVersion)fail('DATABASE_REPLACEMENT_UNSUPPORTED');if(s.dbSchema){await progress('MIGRATE_DATABASE');await migrate(s,{root});}}}await mkdir(join(root,'releases',s.slug),{recursive:true,mode:0o755});await progress('PUBLISH_ARTIFACT');await writeFile(join(prepared,'installer-spec.json'),JSON.stringify(s),{flag:'wx',mode:0o644});await rename(prepared,path);if(s.kind==='static'){await mkdir(staticRoot,{recursive:true,mode:0o755});await writeFile(join(path,'payload','ailab-health.json'),JSON.stringify({status:'ok',appId:s.appId,version:s.version,basePath:s.basePath}),{flag:'wx',mode:0o644});await rename(join(path,'payload'),staticPath);}else{await prepareNativeCache(join(path,'payload'),s.entrypoint);await progress('START_CONTAINER');await call(nativeArgs(s,instance,hostRoot),60000);if(s.database==='postgresql'){await call(['network','connect',DB_NETWORK,containerName(s)]);await call(['start',containerName(s)],60000);}c=owned(await inspect());if(!c.State.Running)fail('CONTAINER_NOT_RUNNING');}}
- else if(operation==='start'){if(await routes.exists(s)||!await exists(path))fail('START_STATE_CONFLICT');if(s.kind==='native'){if(s.configuration)await loadConfiguration(s,root);if(s.storage)await checkStorage(s,root);await checkNative();c=owned(await inspect());if(c.State.Running)fail('START_STATE_CONFLICT');await capacity(c.Id);await call(['start',containerName(s)],60000);if(!owned(await inspect()).State.Running)fail('CONTAINER_NOT_RUNNING');}else if(!await exists(staticPath))fail('STATIC_PAYLOAD_MISSING');}
- else if(['stop','uninstall'].includes(operation)){if(s.kind==='native')c=owned(await inspect());await progress('REMOVE_ROUTE');await routes.remove(s);if(c?.State.Running)await call(['stop','--time','10',containerName(s)],30000);if(c&&owned(await inspect()).State.Running)fail('STOP_NOT_VERIFIED');await probe(s,origin,{closed:true});if(operation==='uninstall'){if(c){await call(['rm',containerName(s)],30000);if(await inspect())fail('REMOVE_NOT_VERIFIED');}if(s.kind==='static')await rm(staticPath,{recursive:true,force:true});await rm(path,{recursive:true,force:true});return 'REMOVED';}return 'STOPPED';}else fail('UNSUPPORTED_OPERATION');
- await progress('HEALTH_CHECK');await probe(s,internal);if(s.database==='postgresql')await probe({...s,healthPath:s.readyPath},internal);if(s.pwa)await pwaProbe(s,internal);await progress('PUBLISH_ROUTE');await routes.publish(s);try{await probe(s,origin);if(s.pwa)await pwaProbe(s,origin);if(s.database==='postgresql')await probe({...s,healthPath:s.readyPath},origin);}catch(e){await routes.remove(s);throw e;}return 'RUNNING';}
+
+export function nativeArgs(s, instance, hostRoot) {
+  validateHostRoot(hostRoot);
+  const source = join(hostRoot, 'releases', s.slug, s.version, 'payload');
+  const layout = nativeLayout(s.entrypoint);
+  const workdir = layout.root ? '/app/' + layout.root : '/app';
+  const args = [
+    ...(s.database === 'postgresql' ? ['create'] : ['run', '--detach']),
+    '--name',
+    containerName(s),
+    '--network',
+    'next-platform-ingress',
+    '--user',
+    '1000:1000',
+    '--init',
+    '--read-only',
+    '--tmpfs',
+    '/tmp:rw,nosuid,noexec,size=32m',
+    ...(s.storage?.cache ? [] : ['--tmpfs', `/app/${layout.cache}:rw,nosuid,noexec,size=32m,uid=1000,gid=1000`]),
+    '--cap-drop',
+    'ALL',
+    '--security-opt',
+    'no-new-privileges=true',
+    '--pids-limit',
+    '96',
+    '--memory',
+    `${s.memory}m`,
+    '--memory-swap',
+    `${s.memory}m`,
+    '--cpus',
+    String(s.cpu),
+    '--restart',
+    'unless-stopped',
+    '--log-driver',
+    'json-file',
+    '--log-opt',
+    'max-size=5m',
+    '--log-opt',
+    'max-file=2',
+    '--pull',
+    'never',
+    '--mount',
+    `type=bind,src=${source},dst=/app,readonly`,
+    '--workdir',
+    workdir,
+    '--env',
+    'PORT=3000',
+    '--env',
+    'HOSTNAME=0.0.0.0',
+    '--env',
+    'NODE_ENV=production',
+    '--entrypoint',
+    'node',
+  ];
+
+  if (s.database === 'postgresql') {
+    args.push(
+      '--mount',
+      `type=bind,src=${secretPath(s, hostRoot)},dst=/run/ailab-db-url,readonly`,
+      '--env',
+      'DATABASE_URL_FILE=/run/ailab-db-url',
+      '--env',
+      'APP_DATABASE_MODE=postgres'
+    );
+  }
+
+  if (s.storage) {
+    const p = storagePaths(s, hostRoot);
+    args.push('--mount', `type=bind,src=${p.data},dst=/data,bind-recursive=disabled`, '--env', 'APP_DATA_DIR=/data');
+    if (s.storage.cache) {
+      args.push('--mount', `type=bind,src=${p.cache},dst=/app/${layout.cache},bind-recursive=disabled`);
+    }
+  }
+
+  if (s.packageFormat === 3 || s.entrypoint !== undefined || s.configuration || s.storage) {
+    args.push(
+      '--env',
+      'AILAB_APP_ID=' + s.appId,
+      '--env',
+      'AILAB_APP_VERSION=' + s.version,
+      '--env',
+      'AILAB_BASE_PATH=' + s.basePath,
+      '--env',
+      'AILAB_CACHE_NAMESPACE=' + s.manifestDigest
+    );
+    if (s.storage?.cache) {
+      args.push('--env', 'AILAB_INCREMENTAL_CACHE_DIR=/app/' + layout.cache + '/incremental');
+    }
+  }
+
+  if (s.configuration) {
+    args.push('--mount', `type=bind,src=${configPath(s, hostRoot)},dst=${CONFIG_TARGET},readonly`);
+  }
+
+  for (const [k, v] of Object.entries(ownerLabels(s, instance))) {
+    args.push('--label', `${k}=${v}`);
+  }
+
+  return [...args, s.image, ...nativeCommand(s)];
+}
+
+export function assertNative(c, s, instance, hostRoot) {
+  const h = c?.HostConfig;
+  const source = join(hostRoot, 'releases', s.slug, s.version, 'payload');
+  const mounts = (c?.Mounts ?? []).filter((m) => m.Type === 'bind' || m.Type === 'volume');
+  const expectedMountCount =
+    (s.database === 'postgresql' ? 2 : 1) + (s.configuration ? 1 : 0) + (s.storage ? (s.storage.cache ? 2 : 1) : 0);
+
+  if (
+    !c ||
+    c.Config?.Image !== s.image ||
+    Object.entries(ownerLabels(s, instance)).some(([k, v]) => c.Config?.Labels?.[k] !== v) ||
+    !h ||
+    h.Privileged ||
+    h.NetworkMode !== 'next-platform-ingress' ||
+    Object.keys(h.PortBindings ?? {}).length ||
+    h.Memory !== s.memory * 1048576 ||
+    h.NanoCpus !== Math.round(s.cpu * 1e9) ||
+    !h.ReadonlyRootfs ||
+    c.Config.User !== '1000:1000' ||
+    mounts.length !== expectedMountCount ||
+    !mounts.some((m) => m.Type === 'bind' && m.Source === source && m.Destination === '/app' && m.RW === false) ||
+    (s.database === 'postgresql' &&
+      (!mounts.some(
+        (m) =>
+          m.Type === 'bind' &&
+          m.Source === secretPath(s, hostRoot) &&
+          m.Destination === '/run/ailab-db-url' &&
+          m.RW === false
+      ) ||
+        Object.keys(c.NetworkSettings?.Networks ?? {})
+          .sort()
+          .join(',') !== [DB_NETWORK, 'next-platform-ingress'].sort().join(',')))
+  ) {
+    fail('CONTAINER_OWNERSHIP_MISMATCH');
+  }
+
+  if (
+    s.configuration &&
+    !mounts.some(
+      (m) =>
+        m.Type === 'bind' &&
+        m.Source === configPath(s, hostRoot) &&
+        m.Destination === CONFIG_TARGET &&
+        m.RW === false
+    )
+  ) {
+    fail('APP_CONFIG_MOUNT_MISMATCH');
+  }
+
+  if (s.storage) {
+    const p = storagePaths(s, hostRoot);
+    const l = nativeLayout(s.entrypoint);
+    if (
+      !mounts.some((m) => m.Type === 'bind' && m.Source === p.data && m.Destination === '/data' && m.RW === true) ||
+      (s.storage.cache &&
+        !mounts.some(
+          (m) => m.Type === 'bind' && m.Source === p.cache && m.Destination === '/app/' + l.cache && m.RW === true
+        ))
+    ) {
+      fail('APP_STORAGE_MOUNT_MISMATCH');
+    }
+  }
+
+  if (s.packageFormat === 3 || s.entrypoint !== undefined || s.configuration || s.storage) {
+    const l = nativeLayout(s.entrypoint);
+    const dir = l.root ? '/app/' + l.root : '/app';
+    if (
+      c.Config.WorkingDir !== dir ||
+      JSON.stringify(c.Config.Entrypoint) !== JSON.stringify(['node']) ||
+      JSON.stringify(c.Config.Cmd) !== JSON.stringify(nativeCommand(s)) ||
+      (!s.storage?.cache && !Object.keys(h.Tmpfs ?? {}).includes('/app/' + l.cache))
+    ) {
+      fail('NATIVE_LAYOUT_MISMATCH');
+    }
+  }
+
+  return c;
+}
+
+export function installerRoute(s, origin) {
+  const c = routeConfig(s, origin);
+  if (s.kind === 'static') {
+    c.http.services[containerName(s)].loadBalancer.servers = [{ url: 'http://installer-static:8080' }];
+  }
+  if (s.pwa) {
+    const name = containerName(s) + '-pwa';
+    c.http.middlewares = {
+      [name]: { headers: { customResponseHeaders: { 'Service-Worker-Allowed': s.basePath + '/' } } },
+    };
+    c.http.routers[containerName(s)].middlewares = [name];
+  }
+  return c;
+}
+
+export function installerRoutes(origin, dir = '/routes') {
+  const path = (s) => join(dir, `${containerName(s)}.yml`);
+  const body = (s) => JSON.stringify(installerRoute(s, origin), null, 2) + '\n';
+  const read = async (s) => {
+    try {
+      return await readFile(path(s), 'utf8');
+    } catch (e) {
+      if (e.code === 'ENOENT') return null;
+      throw e;
+    }
+  };
+  return {
+    exists: async (s) => (await read(s)) !== null,
+    owned: async (s) => (await read(s)) === body(s),
+    publish: async (s) => {
+      if ((await read(s)) !== null) fail('ROUTE_CONFLICT');
+      const tmp = path(s) + '.installer-tmp';
+      await writeFile(tmp, body(s), { flag: 'wx', mode: 0o644 });
+      await rename(tmp, path(s));
+    },
+    remove: async (s) => {
+      const v = await read(s);
+      if (v === null) return;
+      if (v !== body(s)) fail('ROUTE_OWNERSHIP_MISMATCH');
+      await unlink(path(s));
+    },
+  };
+}
+
+export async function inspectAppPackage(path, policy) {
+  const f = await open(path, 'r');
+  let zip = false;
+  try {
+    const b = Buffer.alloc(4);
+    const r = await f.read(b, 0, 4, 0);
+    zip = r.bytesRead === 4 && b.equals(Buffer.from([0x50, 0x4b, 0x03, 0x04]));
+  } finally {
+    await f.close();
+  }
+  return zip ? inspectAppZip(path) : inspectPackage(path, policy);
+}
+
+export async function inspectAndExtract(path, policy, jobId, options = {}) {
+  const info = await inspectAppPackage(path, policy);
+  requireNativeV5Policy(info, policy);
+  if (!info.unsigned && info.index.format === 3 && info.index.manifest.platform !== '0.5.x') {
+    fail('NPKG3_PLATFORM_REQUIRED');
+  }
+  const s = specFrom(info, policy, options);
+  if (s.kind === 'static' && (await stat(path)).size > 50 * 1024 ** 2) {
+    fail('STATIC_PACKAGE_LIMIT');
+  }
+  const raw = info.rawBytes ?? info.index.files.reduce((n, file) => n + (file.size ?? 0), 0);
+  const fs = await statfs(ROOT);
+  if (fs.bavail * fs.bsize < raw + 5 * 1024 ** 3) fail('HOST_DISK_LOW');
+  const temp = join(ROOT, 'staging', jobId);
+  if (info.unsigned) await extractAppZip(path, info, temp);
+  else await extractPackage(path, info, temp);
+  return { info, s, temp };
+}
+
+export async function activate(
+  s,
+  operation,
+  {
+    instance,
+    origin,
+    hostRoot,
+    root = ROOT,
+    prepared,
+    progress = async () => {},
+    call = command,
+    probe = health,
+    capacityCheck = checkCapacity,
+    provision = async () => fail('DB_PROVISIONING_DISABLED'),
+    migrate = async () => fail('APP_DB_SCHEMA_DISABLED'),
+    preserveDatabase = false,
+    pwaProbe = verifyPwa,
+    routes = installerRoutes(origin),
+  }
+) {
+  if (
+    !/^[a-z][a-z0-9-]{1,39}$/.test(s.slug) ||
+    !/^\d+\.\d+\.\d+$/.test(s.version) ||
+    s.basePath !== `/apps/${s.slug}` ||
+    !['static', 'native'].includes(s.kind) ||
+    s.healthPath !== s.basePath + (s.kind === 'static' ? '/ailab-health.json' : '/api/health')
+  ) {
+    fail('INSTALLER_SPEC_INVALID');
+  }
+
+  const staticRoot = join(root, 'static', 'apps');
+  const path = releasePath(s, root);
+  const staticPath = join(staticRoot, s.slug);
+
+  const inspect = async () => {
+    const v = await call(['inspect', '--type', 'container', containerName(s)]);
+    return v ? JSON.parse(v)[0] : null;
+  };
+  const owned = (c) => assertNative(c, s, instance, hostRoot);
+  let c = null;
+
+  const checkNative = async () => {
+    const img = JSON.parse(await call(['image', 'inspect', s.image]))[0];
+    if (img?.Architecture !== 'amd64' || img.Os !== 'linux' || !img.RepoDigests?.includes(s.image)) {
+      fail('RUNTIME_IMAGE_MISMATCH');
+    }
+  };
+
+  const capacity = async (exclude) => {
+    const ids = (
+      await call(['ps', '-aq', '--filter', 'label=np.managed=1', '--filter', `label=np.instance=${instance}`])
+    )
+      .split(/\s+/)
+      .filter(Boolean)
+      .filter((x) => !exclude?.startsWith(x));
+    const items = ids.length ? JSON.parse(await call(['inspect', '--type', 'container', ...ids])) : [];
+    await capacityCheck(s, items, '/routes');
+  };
+
+  const internal = s.kind === 'static' ? 'http://installer-static:8080' : `http://${containerName(s)}:3000`;
+
+  if (operation !== 'install') {
+    const saved = JSON.parse(await readFile(join(path, 'installer-spec.json'), 'utf8'));
+    if (JSON.stringify(Object.entries(saved).sort()) !== JSON.stringify(Object.entries(s).sort())) {
+      fail('INSTALLER_SPEC_MISMATCH');
+    }
+    if (s.kind === 'static') {
+      const h = JSON.parse(await readFile(join(staticPath, 'ailab-health.json'), 'utf8'));
+      if (h.appId !== s.appId || h.version !== s.version || h.basePath !== s.basePath) {
+        fail('STATIC_OWNERSHIP_MISMATCH');
+      }
+    }
+  }
+
+  if (
+    s.database === 'postgresql' &&
+    (!s.readyPath || s.readyPath !== s.basePath + '/api/ready' || (operation === 'uninstall' && !preserveDatabase))
+  ) {
+    fail('DATABASE_OPERATION_UNSUPPORTED');
+  }
+
+  if (operation === 'install') {
+    await progress('PREFLIGHT');
+    if ((await exists(path)) || (await exists(staticPath)) || (await routes.exists(s)) || (await inspect())) {
+      fail('RESOURCE_ALREADY_EXISTS');
+    }
+    if (s.kind === 'native') {
+      await prepareNativeCache(join(prepared, 'payload'), s.entrypoint);
+      if (s.configuration) await loadConfiguration(s, root);
+      if (s.storage) {
+        if (s.storageMode === 'directory') await ensureDirectoryStorage(s, root);
+        await checkStorage(s, root);
+      }
+      await checkNative();
+      await capacity();
+      if (s.database === 'postgresql') {
+        if (!preserveDatabase) await provision(s, { progress, root });
+        else if (!s.dbSchema?.dataVersion && !s.dbDataVersion) fail('DATABASE_REPLACEMENT_UNSUPPORTED');
+        if (s.dbSchema) {
+          await progress('MIGRATE_DATABASE');
+          await migrate(s, { root });
+        }
+      }
+    }
+    await mkdir(join(root, 'releases', s.slug), { recursive: true, mode: 0o755 });
+    await progress('PUBLISH_ARTIFACT');
+    await writeFile(join(prepared, 'installer-spec.json'), JSON.stringify(s), { flag: 'wx', mode: 0o644 });
+    await rename(prepared, path);
+
+    if (s.kind === 'static') {
+      await mkdir(staticRoot, { recursive: true, mode: 0o755 });
+      await writeFile(
+        join(path, 'payload', 'ailab-health.json'),
+        JSON.stringify({ status: 'ok', appId: s.appId, version: s.version, basePath: s.basePath }),
+        { flag: 'wx', mode: 0o644 }
+      );
+      await rename(join(path, 'payload'), staticPath);
+    } else {
+      await prepareNativeCache(join(path, 'payload'), s.entrypoint);
+      await progress('START_CONTAINER');
+      await call(nativeArgs(s, instance, hostRoot), 60000);
+      if (s.database === 'postgresql') {
+        await call(['network', 'connect', DB_NETWORK, containerName(s)]);
+        await call(['start', containerName(s)], 60000);
+      }
+      c = owned(await inspect());
+      if (!c.State.Running) fail('CONTAINER_NOT_RUNNING');
+    }
+  } else if (operation === 'start') {
+    if ((await routes.exists(s)) || !(await exists(path))) fail('START_STATE_CONFLICT');
+    if (s.kind === 'native') {
+      if (s.configuration) await loadConfiguration(s, root);
+      if (s.storage) await checkStorage(s, root);
+      await checkNative();
+      c = owned(await inspect());
+      if (c.State.Running) fail('START_STATE_CONFLICT');
+      await capacity(c.Id);
+      await call(['start', containerName(s)], 60000);
+      if (!owned(await inspect()).State.Running) fail('CONTAINER_NOT_RUNNING');
+    } else if (!(await exists(staticPath))) {
+      fail('STATIC_PAYLOAD_MISSING');
+    }
+  } else if (['stop', 'uninstall'].includes(operation)) {
+    if (s.kind === 'native') c = owned(await inspect());
+    await progress('REMOVE_ROUTE');
+    await routes.remove(s);
+    if (c?.State.Running) await call(['stop', '--time', '10', containerName(s)], 30000);
+    if (c && owned(await inspect()).State.Running) fail('STOP_NOT_VERIFIED');
+    await probe(s, origin, { closed: true });
+    if (operation === 'uninstall') {
+      if (c) {
+        await call(['rm', containerName(s)], 30000);
+        if (await inspect()) fail('REMOVE_NOT_VERIFIED');
+      }
+      if (s.kind === 'static') await rm(staticPath, { recursive: true, force: true });
+      await rm(path, { recursive: true, force: true });
+      return 'REMOVED';
+    }
+    return 'STOPPED';
+  } else {
+    fail('UNSUPPORTED_OPERATION');
+  }
+
+  await progress('HEALTH_CHECK');
+  await probe(s, internal);
+  if (s.database === 'postgresql') await probe({ ...s, healthPath: s.readyPath }, internal);
+  if (s.pwa) await pwaProbe(s, internal);
+
+  await progress('PUBLISH_ROUTE');
+  await routes.publish(s);
+  try {
+    await probe(s, origin);
+    if (s.pwa) await pwaProbe(s, origin);
+    if (s.database === 'postgresql') await probe({ ...s, healthPath: s.readyPath }, origin);
+  } catch (e) {
+    await routes.remove(s);
+    throw e;
+  }
+  return 'RUNNING';
+}
+
 // Cleanup only resources whose ownership and creation are established by the current attempt.
 // Any ambiguous side effect is deliberately left for operator reconciliation rather than deleted blindly.
-export async function cleanupInstall(s,{instance,origin,hostRoot,root=ROOT,call=command,probe=health,routes=installerRoutes(origin)}){const path=releasePath(s,root),staticPath=join(root,'static','apps',s.slug);if(!await exists(path))fail('RELEASE_NOT_OWNED');const saved=JSON.parse(await readFile(join(path,'installer-spec.json'),'utf8'));if(JSON.stringify(Object.entries(saved).sort())!==JSON.stringify(Object.entries(s).sort()))fail('INSTALLER_SPEC_MISMATCH');const inspect=async()=>{const v=await call(['inspect','--type','container',containerName(s)]);return v?JSON.parse(v)[0]:null;};const c=await inspect();if(c){if(s.kind!=='native')fail('CONTAINER_OWNERSHIP_MISMATCH');assertNative(c,s,instance,hostRoot);}
- if(s.kind==='static'&&await exists(staticPath)){const h=JSON.parse(await readFile(join(staticPath,'ailab-health.json'),'utf8'));if(h.appId!==s.appId||h.version!==s.version||h.basePath!==s.basePath)fail('STATIC_OWNERSHIP_MISMATCH');}
- await routes.remove(s);if(c){if(c.State.Running)await call(['stop','--time','10',containerName(s)],30000);const stopped=assertNative(await inspect(),s,instance,hostRoot);if(stopped.State.Running)fail('STOP_NOT_VERIFIED');await call(['rm',containerName(s)],30000);if(await inspect())fail('REMOVE_NOT_VERIFIED');}await probe(s,origin,{closed:true});if(s.kind==='static')await rm(staticPath,{recursive:true,force:true});await rm(path,{recursive:true,force:true});return true;}
+export async function cleanupInstall(
+  s,
+  { instance, origin, hostRoot, root = ROOT, call = command, probe = health, routes = installerRoutes(origin) }
+) {
+  const path = releasePath(s, root);
+  const staticPath = join(root, 'static', 'apps', s.slug);
+  if (!(await exists(path))) fail('RELEASE_NOT_OWNED');
+
+  const saved = JSON.parse(await readFile(join(path, 'installer-spec.json'), 'utf8'));
+  if (JSON.stringify(Object.entries(saved).sort()) !== JSON.stringify(Object.entries(s).sort())) {
+    fail('INSTALLER_SPEC_MISMATCH');
+  }
+
+  const inspect = async () => {
+    const v = await call(['inspect', '--type', 'container', containerName(s)]);
+    return v ? JSON.parse(v)[0] : null;
+  };
+
+  const c = await inspect();
+  if (c) {
+    if (s.kind !== 'native') fail('CONTAINER_OWNERSHIP_MISMATCH');
+    assertNative(c, s, instance, hostRoot);
+  }
+
+  if (s.kind === 'static' && (await exists(staticPath))) {
+    const h = JSON.parse(await readFile(join(staticPath, 'ailab-health.json'), 'utf8'));
+    if (h.appId !== s.appId || h.version !== s.version || h.basePath !== s.basePath) {
+      fail('STATIC_OWNERSHIP_MISMATCH');
+    }
+  }
+
+  await routes.remove(s);
+  if (c) {
+    if (c.State.Running) await call(['stop', '--time', '10', containerName(s)], 30000);
+    const stopped = assertNative(await inspect(), s, instance, hostRoot);
+    if (stopped.State.Running) fail('STOP_NOT_VERIFIED');
+    await call(['rm', containerName(s)], 30000);
+    if (await inspect()) fail('REMOVE_NOT_VERIFIED');
+  }
+  await probe(s, origin, { closed: true });
+  if (s.kind === 'static') await rm(staticPath, { recursive: true, force: true });
+  await rm(path, { recursive: true, force: true });
+  return true;
+}

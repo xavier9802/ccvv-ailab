@@ -1,3 +1,14 @@
+# 0.8.0 — Plugin ZIP 2.0 (Discuz!-style simple plugin workflow)
+- Introduce Plugin ZIP 2.0 (`ailab.json`) as the default application package format: only `slug`, `name`, and `version` are required; platform automatically resolves `id`, `basePath`, `entrypoint`, resource defaults, and the host's currently approved immutable Node.js 22 runtime image (no manual `runtimeDigest` required).
+- Make `sbom.spdx.json`, `licenses/`, and PWA assets optional for administrator-uploaded plugins (auto-enabled and validated when present). Accept standard ZIP layout (`ailab.json` stored or deflated at any entry position) while preserving full ZIP security checks (traversal, symlinks, overlaps, case collisions, CRC, `.env`/`.git` rejection, size/file limits).
+- Support opt-in unsigned administrator-approved stateful plugins (`capabilities.database`, `capabilities.storage`, declarative `dbSchema`) gated by host policy (`allowAdminUnsignedStateful` / `adminUpload.*`) and explicit server-verified administrator capability consent in the installer UI. Public marketplace jobs continue to reject all unsigned ZIPs.
+- Add cross-platform `scripts/ailab.mjs` CLI (`init`, `pack`, `inspect`) supporting macOS, Windows, and Linux with automatic standalone/static/public assembly, non-Linux native `.node` binary detection, and `--docker` Linux AMD64 container build fallback.
+- Unify platform version constants across packages to `0.8.0` and reformat core installer, contract, catalog, and UI modules for maintainability. Preserve full backward compatibility for App ZIP 1.0, NPKG2/NPKG3, and platform Direct Deploy / OTA trust.
+
+# 0.7.0 — ZIP First
+- Introduce unsigned, administrator-admitted App ZIP 1.0 (`manifest.json`, `format: 1`, `platform: "0.7.x"`) for stateless Next.js standalone applications.
+- Add `scripts/app-zip.mjs`, browser encrypted configuration preview for App ZIP, V0.7.0 app development standard, and AI Agent App Builder Skill.
+
 # 0.6.0 — Fleet foundations / single-node stable scope
 - Optional signed node observation and Fleet Console with real task phases. Native stateless remote executor, durable dispatch and gateway are pilot code only, disabled by default; physical two-node deployment and cross-node TLS/PWA acceptance are deferred. No production cluster availability claim.
 - Preserve existing NPKG3 ABI, single-node installer, rollback and OTA trust. Exact signed feed baseline 0.5.0; all existing stable release gates remain mandatory.

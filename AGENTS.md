@@ -1,6 +1,6 @@
-# CCVV AILAB Repository Agent Instructions — V0.7.0
+# CCVV AILAB Repository Agent Instructions — V0.8.0
 
-**Current production baseline: CCVV AILAB V0.7.0.** The current application delivery default is App ZIP 1.0. Historical V0.3/V0.4/V0.5 documents describe older behavior and must not override the current V0.7.0 contract.
+**Current baseline: CCVV AILAB V0.8.0 (Plugin ZIP 2.0).** The default application delivery format is **Plugin ZIP 2.0 (`ailab.json`)**, built cross-platform on macOS/Windows/Linux via `scripts/ailab.mjs`. App ZIP 1.0 (`manifest.json`, V0.7.x) and signed NPKG2/NPKG3 remain fully backward compatible. Historical V0.3/V0.4/V0.5 documents must not override the current contract.
 
 ## Mandatory reading
 
@@ -18,10 +18,10 @@ For platform installer/runtime/release code, inspect the current implementation 
 
 ## Current application delivery rules
 
-- Default new stateless Next.js applications to unsigned App ZIP 1.0, administrator-admitted through the authenticated installer UI and explicit trust acknowledgement.
-- Do not claim ZIP is publisher-signed, publisher-authenticated, or suitable for public marketplace release.
-- Keep PostgreSQL, persistent storage, schema migrations, stateful lifecycle and publisher-delegated capabilities on the existing signed NPKG3 route with exact approved policy.
-- Preserve NPKG2/NPKG3 backward compatibility. Do not weaken package validation to make an app install.
+- Default new Next.js applications to **Plugin ZIP 2.0 (`ailab.json`)**: only `slug`, `name`, and `version` are required; platform automatically binds the host's currently approved Node.js 22 runtime digest (do not require manual `runtimeDigest`). PWA, `sbom.spdx.json`, and `licenses/` are optional for admin-admitted plugin uploads (validated automatically when present).
+- Unsigned admin-admitted stateful capabilities (`capabilities.database`, `capabilities.storage`, `capabilities.dbSchema`) are allowed **only** when the host policy explicitly enables `allowAdminUnsignedStateful` (or granular `adminUpload.*`) AND the administrator confirms the capability consent in the installer UI (`approvedCapabilities` verified by the worker). Public marketplace jobs continue to forbid all unsigned ZIPs.
+- Preserve App ZIP 1.0 and NPKG2/NPKG3 backward compatibility. Do not weaken ZIP archive security checks (traversal, symlinks, CRC, `.env`/`.git`, bounds) or container hardening.
+- Cross-platform packaging (`scripts/ailab.mjs init|pack|inspect`) supports macOS, Windows, and Linux; when non-Linux native `.node`/`.dylib`/`.dll` binaries are detected, require `--docker` Linux AMD64 builds.
 - Keep App ZIP manifest (format 1, platform 0.7.x), NPKG3 manifest (platform 0.5.x), PWA manifest.webmanifest, catalog Manifest 1.0 and platform deployment.json distinct.
 - Runtime digest must come from the real read-only host installer policy. Never invent or reuse placeholder digests.
 - Build outside production on disposable non-root Linux AMD64 / Node.js 22. Do not expose production credentials, signing keys, or Docker Socket to app build scripts.

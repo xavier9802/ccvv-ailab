@@ -1,0 +1,19 @@
+{
+  "slug": "invoice-helper",
+  "name": "发票助手",
+  "version": "1.0.0",
+  "description": "整理、归档并导出团队发票记录",
+  "config": [
+    {
+      "name": "APP_AI_API_KEY",
+      "label": "模型接口密钥",
+      "description": "用于发票 OCR 识别的服务端密钥（不会写入插件包）",
+      "required": false,
+      "secret": true
+    }
+  ],
+  "capabilities": {
+    "storage": true,
+    "database": false
+  }
+}
