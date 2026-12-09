@@ -1,3 +1,11 @@
+# 0.8.1 — Plugin ZIP installation fixes
+- Enable encrypted configuration ingress by default unless explicitly disabled; simplify the installer configuration UI.
+- Remove the legacy Native V5 readiness toggle dependency for Plugin ZIP 2.0 while retaining runtime and stateful capability policy gates.
+- Atomically replace orphan configuration on retry; protect registered active and rollback releases from replacement.
+- Scaffold unoptimized Next.js images; database readiness checks actual connectivity and exact runtime identity.
+- Add explicit operator-approved host plugin mode setup; not automatically executed by Direct Deploy.
+- Synchronize README, developer standard, Skill, version metadata and regression tests. Plugin ZIP ABI remains 0.8.x.
+
 # 0.8.0 — Plugin ZIP 2.0 (Discuz!-style simple plugin workflow)
 - Introduce Plugin ZIP 2.0 (`ailab.json`) as the default application package format: only `slug`, `name`, and `version` are required; platform automatically resolves `id`, `basePath`, `entrypoint`, resource defaults, and the host's currently approved immutable Node.js 22 runtime image (no manual `runtimeDigest` required).
 - Make `sbom.spdx.json`, `licenses/`, and PWA assets optional for administrator-uploaded plugins (auto-enabled and validated when present). Accept standard ZIP layout (`ailab.json` stored or deflated at any entry position) while preserving full ZIP security checks (traversal, symlinks, overlaps, case collisions, CRC, `.env`/`.git` rejection, size/file limits).

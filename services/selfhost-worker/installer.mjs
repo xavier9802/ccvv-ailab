@@ -197,6 +197,20 @@ async function tick() {
         if (!configIngress || j.operation === 'attach' || !spec.configuration) {
           throw Error('APP_CONFIG_INGRESS_DISABLED');
         }
+        // Retry writes must never replace a registered active or rollback release's configuration.
+        const current = await store.read();
+        if (j.operation === 'install' && current.apps.some((a) =>
+          a.id === spec.appId || a.route?.basePath === spec.basePath || a.managed?.basePath === spec.basePath
+        )) throw Error('APP_OR_ROUTE_CONFLICT');
+        if (j.operation === 'upgrade') {
+          const target = current.apps.find((a) => a.id === j.appId && a.installer);
+          if (!target || target.managed?.status !== 'RUNNING') throw Error('INSTALLER_STATE_CONFLICT');
+          compatibleReplacement(target.installer, spec, 'upgrade');
+          if (!target.releaseArchive) throw Error('BASELINE_ARCHIVE_REQUIRED');
+        }
+        if (current.apps.some((a) => [a.installer, a.previousRelease?.spec].some((r) =>
+          r?.appId === spec.appId && r.manifestDigest === spec.manifestDigest
+        ))) throw Error('APP_CONFIG_RELEASE_IN_USE');
         const values = decryptApplicationConfiguration(j.configEnvelope, j.id, spec, configIngress);
         await provisionConfiguration(spec, values);
         delete j.configEnvelope;
@@ -581,10 +595,9 @@ try {
   await fence();
 
   const startupPolicy = await policy();
-  if (
-    startupPolicy.enableNativeV5 === true &&
-    (env.NP_APP_CONFIG_UI_ENABLED === 'true' || startupPolicy.enableConfigIngress === true)
-  ) {
+  const configIngressDisabled =
+    startupPolicy.enableConfigIngress === false || env.NP_APP_CONFIG_UI_ENABLED === 'false';
+  if (!configIngressDisabled) {
     configIngress = await ensureConfigIngressKey();
   }
 

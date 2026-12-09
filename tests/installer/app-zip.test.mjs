@@ -7,7 +7,8 @@ import { deflateRawSync, crc32 as zlibCrc32 } from 'node:zlib';
 import { webcrypto, generateKeyPairSync } from 'node:crypto';
 import { buildAppZip, inspectAppZip, extractAppZip } from '../../packages/contracts/app-zip.mjs';
 import { PLATFORM_VERSION } from '../../packages/contracts/version.mjs';
-import { specFrom } from '../../services/selfhost-worker/installer-engine.mjs';
+import { specFrom, requireNativeV5Policy } from '../../services/selfhost-worker/installer-engine.mjs';
+import { writeConfigAtomically } from '../../services/selfhost-worker/app-config-manager.mjs';
 import { ensureDirectoryStorage, checkStorage } from '../../services/selfhost-worker/app-storage-manager.mjs';
 import { sameRelease, compatibleReplacement } from '../../services/selfhost-worker/release-engine.mjs';
 import { configPublicInfo, decryptApplicationConfiguration } from '../../services/selfhost-worker/config-ingress.mjs';
@@ -441,7 +442,7 @@ test('platform version metadata is unified across root, web, worker, contracts, 
   const webPkg = JSON.parse(await readFile(new URL('../../apps/platform-web/package.json', import.meta.url), 'utf8'));
   const workerPkg = JSON.parse(await readFile(new URL('../../services/selfhost-worker/package.json', import.meta.url), 'utf8'));
   const otaReq = JSON.parse(await readFile(new URL('../../release/ota-request.json', import.meta.url), 'utf8'));
-  assert.equal(PLATFORM_VERSION, '0.8.0');
+  assert.equal(PLATFORM_VERSION, '0.8.1');
   assert.equal(CATALOG_VERSION, PLATFORM_VERSION);
   assert.equal(rootPkg.version, PLATFORM_VERSION);
   assert.equal(webPkg.version, PLATFORM_VERSION);
@@ -533,4 +534,43 @@ test('P1-1: Windows commandSpec never runs docker through cmd.exe shell and pres
   const args = buildDockerBuildArgs('/tmp/my plugin app', 'npm', { hasPackageLock: true });
   assert.ok(args.includes('npm ci && npm run build'));
   assert.ok(args.some((a) => a.endsWith('/my plugin app:/work')));
+});
+
+test('Zero-code blocker fixes: Plugin ZIP 2.0 skips legacy enableNativeV5 gate, atomic config overwrite avoids EEXIST, and --with-db ready route satisfies health identity contract', async (t) => {
+  const { root, stage } = await minimalStage(t);
+  const zip = join(root, 'plugin-v2-no-v5-flag.zip');
+  await buildAppZip({
+    stage,
+    manifest: { slug: 'ready-demo', name: 'Ready Demo', version: '1.0.0' },
+    out: zip,
+  });
+  const info = await inspectAppZip(zip);
+
+  // 1. Plugin ZIP 2.0 passes requireNativeV5Policy even without legacy enableNativeV5 toggle
+  assert.doesNotThrow(() => requireNativeV5Policy(info, {}));
+  // Signed NPKG3 still requires enableNativeV5
+  assert.throws(
+    () => requireNativeV5Policy({ index: { format: 3, manifest: info.index.manifest } }, {}),
+    /NATIVE_V5_HOST_READINESS_REQUIRED/
+  );
+
+  // 2. Repeated atomic config write on same target succeeds (reinstall after prior failure)
+  const cfgDir = join(root, 'app-config');
+  await mkdir(cfgDir, { recursive: true, mode: 0o700 });
+  const cfgFile = join(cfgDir, 'a'.repeat(64) + '.json');
+  await writeConfigAtomically(cfgDir, cfgFile, { API_KEY: 'first' }, { chownFn: null });
+  await writeConfigAtomically(cfgDir, cfgFile, { API_KEY: 'second' }, { chownFn: null });
+  assert.deepEqual(JSON.parse(await readFile(cfgFile, 'utf8')), { API_KEY: 'second' });
+
+  // 3. initPlugin --with-db generates /api/ready matching docker.mjs health() identity fields
+  const scaffoldDir = join(root, 'scaffold-ready');
+  await initPlugin('ready-check', { dir: scaffoldDir, withDb: true });
+  const readySrc = await readFile(join(scaffoldDir, 'app', 'api', 'ready', 'route.ts'), 'utf8');
+  assert.match(readySrc, /status:\s*hasDb\s*\?\s*'ok'/);
+  assert.match(readySrc, /AILAB_APP_ID/);
+  assert.match(readySrc, /AILAB_APP_VERSION/);
+  assert.match(readySrc, /AILAB_BASE_PATH/);
+  assert.ok(readySrc.includes('await sql`select 1`'));
+  assert.match(readySrc, /connect_timeout: 3/);
+  assert.match(readySrc, /sql\.end/);
 });
