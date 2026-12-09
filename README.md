@@ -2,13 +2,22 @@
 
 **面向 Next.js 的轻量级应用管理与运行平台**
 
-![Version](https://img.shields.io/badge/version-V0.8.6-2563eb) ![Runtime](https://img.shields.io/badge/runtime-Node.js%2022-43853d) ![Delivery](https://img.shields.io/badge/app%20delivery-Plugin%20ZIP%202.0-64748b)
+![Version](https://img.shields.io/badge/version-V0.9.1-2563eb) ![Runtime](https://img.shields.io/badge/runtime-Node.js%2022-43853d) ![Delivery](https://img.shields.io/badge/app%20delivery-Plugin%20ZIP%202.0-64748b)
 
 CCVV AILAB 将独立开发的 Next.js 应用集中到统一门户与管理后台，提供标准插件包、受控运行环境、应用生命周期管理及平台升级能力。面向个人开发者、团队与 AI Coding Agent，支持自托管部署。
 
-**当前源码版本：V0.8.6 · Plugin ZIP 2.0。** 借鉴 Discuz! 插件开发体验：开发者在自己的环境中开发、构建并打包 Next.js 插件，管理员在 AILAB 后台上传 ZIP、确认权限并安装。普通插件无需发行者签名；有状态插件也可在宿主策略明确允许且管理员确认后免签名安装。
+**当前源码版本：V0.9.1 · Plugin ZIP 2.0。** 借鉴 Discuz! 插件开发体验：开发者在自己的环境中开发、构建并打包 Next.js 插件，管理员在 AILAB 后台上传 ZIP、确认权限并安装。普通插件无需发行者签名；有状态插件与一键统一 SSO 也可在宿主策略允许且管理员确认后免签名直装。
 
-[专业开发规范 V0.8.0](docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md) · [Plugin ZIP 2.0 契约](docs/PLUGIN-ZIP-2.0.md) · [V0.8.0 快速开发指南](apps/platform-web/public/developer/app-zip-guide.md) · [App Builder Skill](.agents/skills/ailab-app-builder/SKILL.md) · [开发者入口](apps/platform-web/public/developer/guide.md) · [部署中心](infra/deployment-center/README.md) · [更新日志](CHANGELOG.md)
+[专业开发规范 V0.9.1](docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md) · [Plugin ZIP 2.0 契约](docs/PLUGIN-ZIP-2.0.md) · [V0.9.1 快速开发指南](apps/platform-web/public/developer/app-zip-guide.md) · [App Builder Skill](.agents/skills/ailab-app-builder/SKILL.md) · [开发者入口](apps/platform-web/public/developer/guide.md) · [部署中心](infra/deployment-center/README.md) · [更新日志](CHANGELOG.md)
+
+## V0.9.0 / V0.9.1 更新内容
+
+- **统一应用管理抽屉**：列表行统一对齐「访问应用」「应用后台」「管理」；右侧 4 标签抽屉集成启停、升级回滚、只读脱敏实时容器日志与 CPU/内存统计、非敏感配置回显与保留原密钥的增量轮换、快照备份与恢复。
+- **后台入口与门户自定义图标**：`ailab pack` 自动探测 `/manage` 或 `/admin` 写入 `adminPath` 并支持后台手工覆写；支持自定义 `icon` 与全新应用中心优先门户首页。
+- **卸载保留数据治理**：有状态插件卸载后安全保留独立库与 `/data` 目录，支持重装复用（原子轮换密码）或输入完整 `appId` 二次确认销毁。
+- **一键统一 SSO（`capabilities.auth: true`）**：自动创建/复用 OAuth2+PKCE 机密客户端并只读挂载至 `/run/ailab-auth/client.json`，支持 `ailab init --with-auth` 脚手架。
+- **团队插件源市场**：支持 Plugin ZIP 2.0（`format: 2`，`ailab release-manifest`）团队 GitHub Release 审核上架与在线升级。
+- **V0.9.1 稳定性修复**：全链路使用递归规范化 `canonicalEqual()` 免疫 PostgreSQL `JSONB` 嵌套键序重排导致的 `ARCHIVE_SPEC_MISMATCH` / `INSTALLER_SPEC_MISMATCH`，并修复宿主机更新代理跟随 GitHub Release 302 跳转携带旧 `Host` 头问题。
 
 ## V0.8.6 更新内容
 
@@ -155,12 +164,12 @@ V0.8.0 不再把发行者签名作为管理员直装有状态插件的唯一途�
 
 | 资源 | 用途 |
 | --- | --- |
-| [Plugin ZIP 2.0 快速指南](apps/platform-web/public/developer/app-zip-guide.md) | V0.8.0 默认开发、构建与安装流程 |
-| [ailab.json 完整示例](apps/platform-web/public/developer/ailab.example.json) | 配置与可选能力声明 |
-| [跨平台 CLI 源码](scripts/ailab.mjs) | init / pack / inspect |
-| [专业开发规范 V0.8.0](docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md) | 当前权威应用与插件开发规范 |
+| [Plugin ZIP 2.0 快速指南](apps/platform-web/public/developer/app-zip-guide.md) | V0.9.1 默认开发、构建与安装流程 |
+| [ailab.json 完整示例](apps/platform-web/public/developer/ailab.example.json) | 配置、后台入口、图标与可选能力声明 |
+| [跨平台 CLI 源码](scripts/ailab.mjs) | init / pack / inspect / release-manifest |
+| [专业开发规范 V0.9.1](docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md) | 当前权威应用与插件开发规范 |
 | [Plugin ZIP 2.0 契约](docs/PLUGIN-ZIP-2.0.md) | 插件包结构、Manifest、权限与安全校验 |
-| [App Builder Skill](.agents/skills/ailab-app-builder/SKILL.md) | V0.8.0 Agent 开发工作流与反回退约束 |
+| [App Builder Skill](.agents/skills/ailab-app-builder/SKILL.md) | V0.9.1 Agent 开发工作流与反回退约束 |
 | [Plugin ZIP / App ZIP 实现](packages/contracts/app-zip.mjs) | 包格式、校验与能力声明的实际代码 |
 | [Runtime SDK](sdk/native/README.md) | 应用身份、健康接口及批准能力 |
 | [Native Builder 3.0](apps/platform-web/public/developer/native-builder-guide.md) | 传统构建与签名 NPKG3 路线 |
@@ -244,4 +253,4 @@ CCVV AILAB 为对外品牌，Next Platform 为内部开发代号。项目并非 
 
 原创部分尚未选定或批准公开许可；仓库可访问不等于开源授权。请阅读 [LICENSE](LICENSE)、[NOTICE](NOTICE)、[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)、[COMPLIANCE.md](COMPLIANCE.md) 和 [TRADEMARK.md)。对外分发需权利人批准及真实依赖、镜像、素材权利审核。
 
-历史版本介绍可在 Git 提交记录及相应版本文档查阅。当前开发以 V0.8.6 实际代码、[专业开发规范](docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md) 与 [Plugin ZIP 2.0 契约](docs/PLUGIN-ZIP-2.0.md) 为准；历史规范用于兼容参考。
+历史版本介绍可在 Git 提交记录及相应版本文档查阅。当前开发以 V0.9.1 实际代码、[专业开发规范](docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md) 与 [Plugin ZIP 2.0 契约](docs/PLUGIN-ZIP-2.0.md) 为准；历史规范用于兼容参考。

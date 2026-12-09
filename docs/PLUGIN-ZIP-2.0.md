@@ -1,17 +1,17 @@
-# Plugin ZIP 2.0 — V0.8.0 插件包协议契约
+# Plugin ZIP 2.0 — V0.9.x 插件包协议契约
 
-> **状态：V0.8.0 默认应用包协议**（完全向后兼容 [App ZIP 1.0](APP-ZIP-1.0.md) 与签名 NPKG2/NPKG3）。  
-> 实现源码：[packages/contracts/app-zip.mjs](../packages/contracts/app-zip.mjs)、[services/selfhost-worker/installer-engine.mjs](../services/selfhost-worker/installer-engine.mjs)、[apps/platform-web/lib/config-envelope-browser.mjs](../apps/platform-web/lib/config-envelope-browser.mjs)。
+> **状态：V0.8.0 – V0.9.1 默认应用包协议**（完全向后兼容 [App ZIP 1.0](APP-ZIP-1.0.md) 与签名 NPKG2/NPKG3）。  
+> 实现源码：[packages/contracts/app-zip.mjs](../packages/contracts/app-zip.mjs)、[packages/contracts/marketplace.mjs](../packages/contracts/marketplace.mjs)、[services/selfhost-worker/installer-engine.mjs](../services/selfhost-worker/installer-engine.mjs)、[services/selfhost-worker/app-identity-manager.mjs](../services/selfhost-worker/app-identity-manager.mjs)、[apps/platform-web/lib/config-envelope-browser.mjs](../apps/platform-web/lib/config-envelope-browser.mjs)。
 
 ---
 
 ## 1. 定位与信任边界
 
-Plugin ZIP 2.0 是一种面向管理员直装的**免发行者签名标准 ZIP 插件包**，旨在提供接近 Discuz! 插件的极简打包与上线体验，同时由宿主机平台强制执行容器隔离、运行时镜像锁定与安全解压。
+Plugin ZIP 2.0 是一种面向自托管管理员与团队分发的**免发行者签名标准 ZIP 插件包**，提供接近 Discuz! 插件的极简打包与上线体验，同时由宿主机平台强制执行容器隔离、运行时镜像锁定与安全解压。
 
-- **准入边界**：仅允许已认证的平台管理员在后台上传，并明确确认应用来源；申请数据库或持久化存储时还须经过宿主机策略许可与管理员二次能力授权。
-- **市场隔离**：应用市场（Marketplace）在线下载安装任务永远拒绝任何免签名 ZIP（`MARKET_UNSIGNED_ZIP_FORBIDDEN`）。
-- **平台升级隔离**：AILAB Core / Worker 更新包（`ailab-deploy` / OTA Feed）与 Plugin ZIP 完全隔离，不可混用。
+- **管理员直装准入**：仅允许已认证的平台管理员在后台上传并确认应用来源；申请数据库或持久化存储时还须经过宿主机策略许可与管理员二次能力授权。
+- **团队插件源分发（V0.9.0+ `format: 2`）**：团队可通过 `ailab release-manifest` 生成 `format: 2` 的 `ailab-release.json` 并连同 `.zip` 发布至 GitHub Release；管理员审核上架后，Worker 下载时强制校验严格重定向白名单、精确文件 `sha256` 与 `manifestDigest` 一致性。传统的 `format: 1` 市场描述依然强制要求签名 `.npkg` 并拒绝任何免签名 ZIP（`MARKET_UNSIGNED_ZIP_FORBIDDEN`）。
+- **平台升级隔离**：AILAB Core / Worker 平台升级（GitHub Release SLSA 来源证明验签 / Direct Deploy）与 Plugin ZIP 完全隔离，不可混用。
 
 ---
 
@@ -50,9 +50,10 @@ my-plugin-1.0.0.zip
    - 拒绝任何 `.env` / `.env.*` 与 `.git` 路径；
    - 拒绝 `ailab.json` / `manifest.json` / `sbom.spdx.json` / `README.md` / `payload/` / `licenses/` 之外的任意顶层路径；
    - 流式解压期间强制二次校验每字节 CRC-32 与精确解压长度。
-3. **运行期沙箱**：
+3. **运行期沙箱与状态比对**：
    - 固定非 root（`1000:1000`）、只读根文件系统、`--cap-drop ALL`、`no-new-privileges=true`、PID 限制 `96`、CPU/内存硬配额、`--pull never`、无宿主端口；
-   - 应用包无法指定 Docker 镜像、入口命令、宿主机挂载或额外网络。
+   - 应用包无法指定 Docker 镜像、入口命令、宿主机挂载或额外网络；
+   - V0.9.1 起，归档校验、启停与升级中的 release spec 比对全部采用递归键排序 `canonicalEqual()`，兼容 PostgreSQL `JSONB` 嵌套键序存储。
 
 ---
 
@@ -65,27 +66,33 @@ my-plugin-1.0.0.zip
 | `version`（必填） | `version` | 严格三段式 `MAJOR.MINOR.PATCH` |
 | `description` | `description`（默认 `""`） | `0–500` 字符 |
 | `id` | `id`（默认 `app.ailab.<slug>`） | 三级及以上反向域名 ID，≤ 100 字符 |
+| `platform` | 接受 `0.8.x` / `0.9.x`（可省略） | 规范化向后兼容 |
+| `adminPath` | 相对路径（如 `/manage`） | 仅允许 `/^\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+$/`（≤ 120 字符）；`ailab pack` 在缺省时自动探测 `/manage` 与 `/admin` |
+| `icon` | 内置图标名 / Emoji / 相对图片路径 | 防 XSS 严格校验（≤ 64 字符，拒绝外链与脚本协议） |
 | `runtime` | `runtime: "ailab-node22-v1"` | 接受 `"node22"`、`"ailab-node22-v1"` 或省略 |
 | `runtimeDigest` | 省略（可选显式 64 位 hex） | 省略时安装自动绑定宿主机当前批准镜像；重验历史归档时通过 `pinnedImage` 兼容运行时轮换 |
 | `entrypoint` | 自动探测 `server.js` 或唯一 `<subdir>/server.js` | 经 `nativeLayout` 安全路径验证 |
 | `memoryMiB` / `cpu` | 默认 `256` / `0.25` | 范围 `128..320` MiB、`0.1..0.5` CPU |
 | `pwa` | 缺省自动探测；`false` 关闭；`true`/对象强制校验 | 自动探测 `public/manifest.webmanifest` + `public/sw.js` |
-| `config` / `configuration` | 规范化为 `{name, required, secret}[]`，同时保留 `configMeta`（`label`/`description`） | 最多 32 项，变量名受白名单约束 |
+| `config` / `configuration` | 规范化为 `{name, required, secret}[]`，同时保留 `configMeta`（`label`/`description`） | 最多 32 项，变量名受白名单约束；支持非敏感项回显与保留原密钥增量轮换 |
 | `capabilities.database` | `database: "postgresql"`；无 `dbSchema` 时默认 `dbDataVersion: "1"` | 接受 `true`、`"postgresql"` 或 `{ dataVersion }` |
 | `capabilities.dbSchema` | 经 `databaseSchema()` 校验，默认 `dataVersion: "1"` | 仅允许增量 `createTable` / `addColumn` |
 | `capabilities.storage` | 经 `storageSchema()` 校验，默认 `{ quotaMiB: 256, cache: true, dataVersion: "1" }` | 接受 `true` 或对象 |
+| `capabilities.auth` | `auth: true`（可声明在 `capabilities.auth` 或顶层 `auth`） | 自动注册 OAuth2+PKCE 客户端并只读挂载 `/run/ailab-auth/client.json`（`AILAB_AUTH_FILE`） |
 | `stateless` | 自动推导为 `!(database || storage)` | 若显式填写必须与能力一致 |
 
 ---
 
 ## 5. 与 App ZIP 1.0 对照
 
-| 维度 | App ZIP 1.0（V0.7.x 兼容） | Plugin ZIP 2.0（V0.8.0 默认） |
+| 维度 | App ZIP 1.0（V0.7.x 兼容） | Plugin ZIP 2.0（V0.8.x – V0.9.x 默认） |
 | --- | --- | --- |
 | 声明文件 | `manifest.json`（必须是第 1 条且无压缩） | `ailab.json`（任意位置，支持 Store / Deflate） |
 | 必填字段数 | 16 个 | **3 个**（`slug`、`name`、`version`） |
 | `runtimeDigest` | 必须手填服务器当前 64 位摘要 | **自动绑定宿主机批准运行时**（且兼容运行时轮换） |
 | `sbom.spdx.json` & `licenses/` | 强制必填 | **可选**（存在时校验） |
 | PWA（`manifest.webmanifest` + `sw.js`） | 强制必填 | **可选 / 自动探测启用** |
-| 数据库与持久化存储 | 不支持 | **支持**（宿主机策略开关 + 管理员授权确认） |
+| 数据库与持久化存储 | 不支持 | **支持**（宿主机策略开关 + 管理员授权 + 卸载保留复用/销毁） |
+| 平台统一 SSO 与后台/图标 | 不支持 | **支持**（`capabilities.auth`、`adminPath` 自动探测、`icon`） |
+| 团队插件源市场 | 不支持 | **支持**（`ailab release-manifest` 生成 `format: 2` 描述） |
 | 打包工具与平台 | Linux AMD64 / Node 22 四条命令 | **macOS / Windows / Linux** 一条命令 `ailab pack` |
