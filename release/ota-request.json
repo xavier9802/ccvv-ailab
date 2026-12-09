@@ -3,7 +3,7 @@
   "channel": "stable",
   "stage": "stable",
   "worker": true,
-  "notes": "CCVV AILAB V0.8.6：合并 GitHub Release 宿主 SLSA 来源证明验证；固定仓库 ID、签发工作流、来源提交及 ref，在线/离线更新均强制验签，应用更新前复验。保留 Direct Deploy、签名 OTA、Plugin ZIP 2.0 与 V0.8.5 修复。宿主更新代理迁移需单独验收。",
+  "notes": "CCVV AILAB V0.8.6：合并 GitHub Release 宿主 SLSA 来源证明验证；固定仓库 ID、签发工作流、来源提交及 ref，在线/离线更新均强制验签，应用更新前复验。保留 Direct Deploy、签名 OTA、Plugin ZIP 2.0 与 V0.8.5 修复。宿主更新代理迁移需单独验收。 修复部署中心旧模式 IPC 状态响应兼容性，保留新模式元数据；重建替代未完成独立集成验收的首个 V0.8.6 制品。",
   "rollbackCompatible": true,
   "waivers": {},
   "catchupCompatibility": null

@@ -99,6 +99,15 @@ class Test(unittest.TestCase):
   plan=e.check(self.signed(m));e.queue(plan['digest'],'admin');end=time.monotonic()+5
   while e.status()['job']['status']=='RUNNING' and time.monotonic()<end:time.sleep(.01)
   return e.status()
+ def test_status_legacy_ipc_shape_and_mode_metadata(self):
+  e=self.engine(FakeHost());before=(e.home/'state.json').read_bytes();state=copy.deepcopy(e.state)
+  for cfg in [dict(self.cfg),dict(self.cfg,feedMode='legacy',githubRepo='unused/repo')]:
+   e.cfg=cfg;self.assertEqual(e.status(),state)
+  e.cfg=dict(self.cfg,feedMode='by-source')
+  self.assertEqual(e.status(),dict(state,feedMode='by-source'))
+  e.cfg=dict(self.cfg,feedMode='github-release',githubRepo='xavier9802/ccvv-ailab')
+  self.assertEqual(e.status(),dict(state,feedMode='github-release',githubRepo='xavier9802/ccvv-ailab'))
+  self.assertEqual(e.state,state);self.assertEqual((e.home/'state.json').read_bytes(),before)
  def test_success(self):
   h=FakeHost();e=self.engine(h);s=self.runjob(e,self.manifest());self.assertEqual(s['job']['status'],'SUCCEEDED');self.assertEqual(s['sequence'],2);self.assertLess(h.calls.index('backup'),h.calls.index('switch'))
  def test_failed_health_rollback(self):
