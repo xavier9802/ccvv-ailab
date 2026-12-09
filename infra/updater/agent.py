@@ -496,8 +496,11 @@ class Engine:
     def status(self):
         with self.lock:
             out=json.loads(json.dumps(self.state))
-            out['feedMode']=self.cfg.get('feedMode','legacy')
-            if self.cfg.get('githubRepo'): out['githubRepo']=self.cfg['githubRepo']
+            # Preserve the historical state-only IPC response for legacy hosts.
+            # New mode metadata is a response-only extension, never persisted.
+            mode=self.cfg.get('feedMode','legacy')
+            if mode!='legacy': out['feedMode']=mode
+            if mode=='github-release' and self.cfg.get('githubRepo'): out['githubRepo']=self.cfg['githubRepo']
             return out
     def baseline(self):
         if self.state.get('coreImage'):

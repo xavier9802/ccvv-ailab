@@ -1,4 +1,5 @@
 # 0.8.6 — Attested GitHub Release updates
+- Preserve the legacy updater IPC status response exactly; expose mode metadata only for non-legacy modes, without mutating persistent state. Rebuild after Deployment Center integration failure REAL_IPC_STATUS.
 - Enforce host-side SLSA provenance verification of GitHub Release manifests and bundles on check and apply; pin repository identity, signer workflow, source commit/ref and approved immutable image repositories.
 - Publish provenance bundle alongside the release manifest; require trusted host CLI and local trust root before mode migration.
 - Preserve Direct Deploy and signed OTA paths; production host migration and live release acceptance remain separate. Exact Direct Deploy baseline: V0.8.5.
