@@ -62,8 +62,8 @@ jobs:
           if ref_full not in ('refs/heads/main', f'refs/tags/{tag}'):
               raise SystemExit(f'Release workflow may only run on refs/heads/main or refs/tags/{tag}, got {ref_full}')
           version = tag[1:]
-          if ref_type == 'tag' and version != pkg_ver:
-              raise SystemExit(f'Tag version ({version}) does not match package.json ({pkg_ver})')
+          if version != pkg_ver:
+              raise SystemExit(f'Release version ({version}) does not match package.json ({pkg_ver})')
 
           owner = os.environ['REPO_OWNER'].lower()
           is_prerelease = '-' in version
