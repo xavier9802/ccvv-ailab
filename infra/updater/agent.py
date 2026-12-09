@@ -190,8 +190,8 @@ class GitHubAllowRedirect(urllib.request.HTTPRedirectHandler):
         from urllib.parse import urlsplit
         u=urlsplit(newurl)
         require(u.scheme=='https' and u.hostname in GITHUB_ASSET_HOSTS and not u.username and not u.password,'REDIRECT_REJECTED')
-        # Drop Authorization header when redirected to GitHub asset CDN
-        next_headers={k:v for k,v in req.header_items() if k.lower()!='authorization'}
+        # Drop Authorization and Host headers when redirected to GitHub asset CDN
+        next_headers={k:v for k,v in req.header_items() if k.lower() not in ('authorization','host')}
         return urllib.request.Request(newurl,headers=next_headers)
 
 def fetch_github_bytes(url, *, token=None, allow_asset_redirect=False, limit=MAX, accept='application/octet-stream'):
@@ -661,7 +661,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             else: raise Reject('OPERATION_UNSUPPORTED')
             status=200
         except Reject as e: status=409; data={'error':str(e)}
-        except Exception: status=503; data={'error':'UPDATER_UNAVAILABLE'}
+        except Exception as e:
+            import sys
+            print(f'updater error: {type(e).__name__}', file=sys.stderr, flush=True)
+            status=503; data={'error':'UPDATER_UNAVAILABLE'}
         raw=json.dumps(data,ensure_ascii=False).encode(); self.send_response(status); self.send_header('Content-Type','application/json'); self.send_header('Content-Length',str(len(raw))); self.end_headers(); self.wfile.write(raw)
 
 def main():
