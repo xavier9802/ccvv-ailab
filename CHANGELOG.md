@@ -1,3 +1,7 @@
+# 0.9.1 — Fix JSONB Canonical Release Spec Comparison & Redirect Host Header
+- Fix `sameRelease()`, `compatibleReplacement()`, `installer-engine.mjs` (`activate` / `cleanupInstall`), and marketplace immutable-release checks to use deep recursive key-sorted `canonicalEqual()` instead of shallow top-level key sorting, eliminating false `ARCHIVE_SPEC_MISMATCH` / `INSTALLER_SPEC_MISMATCH` failures when upgrading, stopping, or uninstalling stateful or configured plugins stored in PostgreSQL `JSONB`.
+- Include the `GitHubAllowRedirect` fix (#56) that strips `Host` alongside `Authorization` when following GitHub Release asset 302 redirects.
+
 # 0.9.0 — Plugin Operations Loop, One-Click SSO & Portal Refresh
 - **Unified App Management Drawer & Aligned Actions**: Standardize every app row in「应用管理」to「访问应用」「应用后台」「管理」, and consolidate lifecycle controls, read-only redacted live container logs + CPU/memory stats, incremental configuration rotation, and backup/restore into a tabbed right-side Management Drawer.
 - **Automatic & Overridable `adminPath`**: Auto-detect `/manage` or `/admin` routes during `ailab pack` when `ailab.json` omits `adminPath`, and allow admins to set or override `adminPath` (and `icon`) directly in the console for both managed plugins and external apps.
