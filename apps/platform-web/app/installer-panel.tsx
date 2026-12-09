@@ -137,7 +137,6 @@ export default function InstallerPanel() {
 
   const [preview, setPreview] = useState<UploadPreview | null>(null);
   const [values, setValues] = useState<Record<string, string>>({});
-  const [existing, setExisting] = useState(false);
   const [reading, setReading] = useState(false);
   const previewGeneration = useRef(0);
 
@@ -190,7 +189,6 @@ export default function InstallerPanel() {
     setReading(false);
     setPreview(null);
     setValues({});
-    setExisting(false);
     setIntent(next);
     setFile(null);
     setTrusted(false);
@@ -205,7 +203,6 @@ export default function InstallerPanel() {
     setFile(null);
     setPreview(null);
     setValues({});
-    setExisting(false);
     setTrusted(false);
     setStatefulApproved(false);
     setProgress(0);
@@ -267,7 +264,7 @@ export default function InstallerPanel() {
       }
 
       const configDigest = preview?.digest ?? null;
-      const needsConfig = Boolean(hasConfigDeclarations && configDigest && j.operation !== 'attach' && !existing);
+      const needsConfig = Boolean(hasConfigDeclarations && configDigest && j.operation !== 'attach');
       const configEnvelope = needsConfig
         ? await encryptApplicationConfiguration(values, j.id, configDigest!, data?.configKey)
         : undefined;
@@ -349,7 +346,6 @@ export default function InstallerPanel() {
     Boolean(
       hasConfigDeclarations &&
         actualIntent.operation !== 'attach' &&
-        !existing &&
         (!data?.configKey || preview?.declarations.some((c) => c.required && !values[c.name]?.trim()))
     );
 
@@ -476,42 +472,29 @@ export default function InstallerPanel() {
         {hasConfigDeclarations && actualIntent.operation !== 'attach' && (
           <div className="release-block">
             <h3>应用运行配置</h3>
-            <p>填写应用声明的服务端配置。配置值经浏览器端公钥加密提交，不进入插件包。</p>
-            <label>
-              <input
-                type="checkbox"
-                checked={existing}
-                disabled={busy}
-                onChange={(e) => {
-                  setExisting(e.target.checked);
-                  setValues({});
-                }}
-              />{' '}
-              使用运维已配置的该发行版本密钥
-            </label>
-            {!existing &&
-              (!data?.configKey ? (
-                <p>安全配置通道未启用，请先由运维初始化，或使用已配置的密钥。</p>
-              ) : (
-                preview!.declarations.map((c) => {
-                  const meta = preview!.configMeta[c.name];
-                  return (
-                    <label key={c.name}>
-                      {meta?.label ? `${meta.label} (${c.name})` : c.name} {c.required ? '（必填）' : ''}
-                      {meta?.description && <small style={{ display: 'block' }}>{meta.description}</small>}
-                      <input
-                        type={c.secret ? 'password' : 'text'}
-                        autoComplete="off"
-                        spellCheck={false}
-                        maxLength={8192}
-                        disabled={busy}
-                        value={values[c.name] || ''}
-                        onChange={(e) => setValues((v) => ({ ...v, [c.name]: e.target.value }))}
-                      />
-                    </label>
-                  );
-                })
-              ))}
+            <p>填写应用声明的服务端配置，提交时自动加密传输，不写入插件包。</p>
+            {!data?.configKey ? (
+              <p>正在等待安装引擎（installer）就绪，请稍候点击右上角「刷新」或检查 installer 容器状态。</p>
+            ) : (
+              preview!.declarations.map((c) => {
+                const meta = preview!.configMeta[c.name];
+                return (
+                  <label key={c.name}>
+                    {meta?.label ? `${meta.label} (${c.name})` : c.name} {c.required ? '（必填）' : ''}
+                    {meta?.description && <small style={{ display: 'block' }}>{meta.description}</small>}
+                    <input
+                      type={c.secret ? 'password' : 'text'}
+                      autoComplete="off"
+                      spellCheck={false}
+                      maxLength={8192}
+                      disabled={busy}
+                      value={values[c.name] || ''}
+                      onChange={(e) => setValues((v) => ({ ...v, [c.name]: e.target.value }))}
+                    />
+                  </label>
+                );
+              })
+            )}
           </div>
         )}
 

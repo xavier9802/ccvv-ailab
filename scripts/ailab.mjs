@@ -317,7 +317,7 @@ export async function initPlugin(slug, options = {}) {
 
   await writeFile(
     join(targetDir, 'next.config.mjs'),
-    `/** @type {import('next').NextConfig} */\nconst nextConfig = {\n  output: 'standalone',\n  basePath: ${JSON.stringify(basePath)},\n};\n\nexport default nextConfig;\n`
+    `/** @type {import('next').NextConfig} */\nconst nextConfig = {\n  output: 'standalone',\n  basePath: ${JSON.stringify(basePath)},\n  images: { unoptimized: true },\n  outputFileTracingExcludes: {\n    '*': ['node_modules/sharp/**', 'node_modules/@img/**'],\n  },\n};\n\nexport default nextConfig;\n`
   );
 
   await writeFile(
