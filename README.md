@@ -70,6 +70,9 @@ node scripts/ailab.mjs pack ./my-tool
 
 # 3. 校验插件包后，在 AILAB 后台直接上传安装
 node scripts/ailab.mjs inspect ./my-tool/dist/my-tool-1.0.0.zip
+
+# 宿主机首次一键开启 V0.8.0 免签名有状态插件模式（含数据库自动建库与目录级持久存储）
+sudo bash infra/selfhost/scripts/enable-plugin-mode.sh --approve
 ```
 
 兼容旧版 App ZIP 1.0（`scripts/native-builder.mjs` + `scripts/app-zip.mjs`）和签名 NPKG3 路线，详见 [快速开发指南](apps/platform-web/public/developer/app-zip-guide.md) 与 [ailab.example.json](apps/platform-web/public/developer/ailab.example.json)。

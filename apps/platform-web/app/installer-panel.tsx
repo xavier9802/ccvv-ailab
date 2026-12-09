@@ -121,6 +121,45 @@ const formatLabels: Record<string, string> = {
   npkg2: '签名 NPKG2',
 };
 
+const errorMessages: Record<string, string> = {
+  INSTALLER_DISABLED: '安装引擎尚未启用，请先启动 installer 容器并在环境变量中开启 NP_INSTALLER_ENABLED=true。',
+  INSTALLER_BUSY: '当前有安装或维护任务正在执行，请等待完成或取消后再试。',
+  UNSIGNED_STATEFUL_NOT_APPROVED:
+    '宿主机尚未开启免签名有状态插件权限：请在服务器执行 sudo bash infra/selfhost/scripts/enable-plugin-mode.sh --approve（或在 installer-trust.json 中启用 allowAdminUnsignedStateful）。',
+  STATEFUL_CAPABILITY_CONFIRMATION_REQUIRED: '请先勾选上方的有状态能力（数据库 / 持久化存储）授权确认框后再上传。',
+  APP_STORAGE_NOT_PROVISIONED:
+    '宿主机尚未开启目录级自动存储，且未预分配配额卷：请执行 sudo bash infra/selfhost/scripts/enable-plugin-mode.sh --approve，或运行 scripts/provision-app-storage.mjs。',
+  DB_PROVISIONING_DISABLED:
+    '宿主机尚未启用独立 PostgreSQL 数据库自动分配：请执行 sudo bash infra/selfhost/scripts/enable-plugin-mode.sh --approve（使用 compose.database.yaml 启动 installer）。',
+  DB_PUBLIC_CONNECT_REQUIRES_REVIEW:
+    '宿主机 PostgreSQL 仍存在 PUBLIC CONNECT 权限，已拒绝自动建库：请执行 sudo bash infra/selfhost/scripts/enable-plugin-mode.sh --approve 收紧默认库权限。',
+  DB_RESOURCE_EXISTS_REQUIRES_REVIEW:
+    '目标应用的独立数据库或角色已存在于 PostgreSQL 中（可能来自早先未清理的安装）：请运维核对数据库状态后再试。',
+  NATIVE_V5_HOST_READINESS_REQUIRED:
+    '宿主机策略尚未开启 enableNativeV5：请执行 sudo bash infra/selfhost/scripts/enable-plugin-mode.sh --approve 或升级宿主机配置。',
+  RUNTIME_NOT_APPROVED:
+    '宿主机未配置已批准的 Node.js 运行时镜像（runtimes.ailab-node22-v1），请检查 runtime/policy/installer-trust.json。',
+  HEALTH_IDENTITY_FAILED:
+    '应用容器启动后健康检查或就绪检查（/api/health 或 /api/ready）未通过：请确认接口返回 HTTP 200 且 JSON 包含 status:"ok"、appId、version、basePath，并检查容器日志。',
+  LITE_CAPACITY_EXCEEDED: '已达到当前主机 Lite 容量预算上限（容器数、内存或 CPU 配额不足），请先停止或卸载闲置应用。',
+  HOST_MEMORY_LOW: '宿主机可用内存不足，无法安全启动新容器。',
+  HOST_DISK_LOW: '宿主机上传卷剩余磁盘空间不足（需满足最低预留空间）。',
+  APP_OR_ROUTE_CONFLICT: '应用 ID、Slug 或访问路径（/apps/<slug>）与已安装应用冲突。若要更新已有应用，请点击该应用的「上传更新」。',
+  APP_CONFIG_INGRESS_DISABLED: '加密配置通道尚未就绪：请重启 installer 容器或检查宿主机配置。',
+  APP_CONFIG_REQUIRED: '该应用声明了必填服务端运行配置，请填写完整后再提交。',
+  APP_CONFIG_KEY_MISMATCH: '加密配置密钥已更新，请点击右上角「刷新」后重新提交。',
+  APP_CONFIG_ENVELOPE_INVALID: '加密配置校验失败，请点击右上角「刷新」后重新填写并提交。',
+  APP_ZIP_NON_LINUX_NATIVE_BINARY:
+    '安装包包含非 Linux 原生二进制（如 macOS/Windows 编译产物）：请开发者使用 ailab pack --docker 重新打包。',
+  INSTALLER_EXECUTION_ERROR: '安装执行阶段发生异常，请检查宿主机 installer 容器日志排查具体原因。',
+};
+
+function formatInstallerError(code?: string): string {
+  if (!code) return '';
+  const mapped = errorMessages[code];
+  return mapped ? `${mapped}（${code}）` : code;
+}
+
 const gib = (x: number) => (x / 1024 ** 3).toFixed(2) + ' GiB';
 
 export default function InstallerPanel() {
@@ -366,13 +405,7 @@ export default function InstallerPanel() {
 
       {error && (
         <div className="alert error" role="alert">
-          {error === 'INSTALLER_DISABLED'
-            ? '安装引擎尚未启用，请由运维完成首次配置及验收。'
-            : error === 'UNSIGNED_STATEFUL_NOT_APPROVED'
-              ? '当前宿主机策略未开启免签名有状态插件（allowAdminUnsignedStateful），请在宿主机 installer-trust.json 中启用或改用签名 NPKG3。'
-              : error === 'APP_STORAGE_NOT_PROVISIONED'
-                ? '宿主机尚未初始化该应用的持久存储卷：请运行 scripts/provision-app-storage.mjs 分配配额卷，或在 installer-trust.json 中开启 allowAdminUnsignedStorageDirectory 以启用目录级自动存储。'
-                : error}
+          {formatInstallerError(error)}
         </div>
       )}
 
@@ -565,7 +598,7 @@ export default function InstallerPanel() {
           )}
           {data.job.error && (
             <p role="alert">
-              {data.job.error}{' '}
+              {formatInstallerError(data.job.error)}{' '}
               {data.job.status === 'NEEDS_ATTENTION'
                 ? '需要运维核对资源后恢复；不会自动重试。'
                 : data.job.step === 'RESTORED'
@@ -860,7 +893,7 @@ export default function InstallerPanel() {
                   <td>{j.appId || '—'}</td>
                   <td>
                     {states[j.status] || j.status}
-                    <small>{j.error}</small>
+                    {j.error && <small>{formatInstallerError(j.error)}</small>}
                   </td>
                   <td>{j.createdAt || '—'}</td>
                 </tr>

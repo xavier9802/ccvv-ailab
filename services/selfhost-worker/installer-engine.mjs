@@ -61,6 +61,9 @@ export async function prepareNativeCache(payload, entrypoint) {
 }
 
 export function requireNativeV5Policy(info, policy) {
+  // Plugin ZIP 2.0 (ailab.json) natively uses the unified V5 layout without
+  // requiring the legacy NPKG3 readiness toggle on pre-V0.8.0 hosts.
+  if (info.unsigned && info.formatVersion === 2) return;
   const m = info.index.manifest;
   if (
     (info.index.format === 3 || (m.entrypoint !== undefined && m.entrypoint !== 'server.js')) &&

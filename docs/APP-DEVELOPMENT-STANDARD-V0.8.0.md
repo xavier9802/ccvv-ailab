@@ -105,7 +105,7 @@ AILAB V0.8.0 采用类似 **Discuz! 插件体系** 的极简交付体验：**约
 ### 5.1 独立 PostgreSQL 数据库（`capabilities.database`）
 - 声明 `"database": true`（或 `{"dataVersion": "1"}`）后：
   - 平台自动创建该应用专属的独立数据库与最小权限角色（无 `SUPERUSER` / `CREATEDB` / `CREATEROLE`，无法连接其他数据库），并在容器启动前经只读文件注入 `process.env.DATABASE_URL`。
-  - 应用必须提供 `GET /apps/<slug>/api/ready` 就绪接口（验证数据库连接正常返回 HTTP 200）。
+  - 应用必须提供 `GET /apps/<slug>/api/ready` 就绪接口（验证数据库连接正常返回 HTTP 200 + `Cache-Control: no-store`，且 JSON 必须包含 `status: "ok"`、`appId`、`version`、`basePath` 字段以通过安装器身份探针校验）。
   - **表结构管理二选一**：
     - **应用自管表结构（最简）**：不写 `dbSchema`，直接在应用代码中用 SQL/ORM 建表，平台默认赋予 `dbDataVersion: "1"`，支持自动快照升级与回滚。
     - **平台托管增量迁移**：可选声明 `capabilities.dbSchema`（仅支持安全的 `createTable` / `addColumn` 增量操作，禁止破坏性 DDL）。
@@ -127,7 +127,7 @@ AILAB V0.8.0 采用类似 **Discuz! 插件体系** 的极简交付体验：**约
 ## 6. Next.js 工程约定
 
 1. **输出与路由**：`next.config.*` 必须设置 `output: 'standalone'` 与 `basePath: '/apps/<slug>'`；使用 Node.js Server Runtime（不依赖 Edge Runtime）。
-2. **健康接口**：必须实现 `GET /apps/<slug>/api/health`（返回 HTTP 200 + `Cache-Control: no-store`，建议包含 `status: "ok"`、`appId`、`version`、`basePath`）。使用数据库时额外实现 `GET /apps/<slug>/api/ready`。
+2. **健康接口**：必须实现 `GET /apps/<slug>/api/health`（返回 HTTP 200 + `Cache-Control: no-store`，JSON 必须包含 `status: "ok"`、`appId`、`version`、`basePath`，可优先读取 `AILAB_APP_ID` / `AILAB_APP_VERSION` / `AILAB_BASE_PATH`）。使用数据库时额外实现 `GET /apps/<slug>/api/ready`（同样返回 `status: "ok"`、`appId`、`version`、`basePath`）。
 3. **环境变量读取**：运行时平台自动注入 `AILAB_APP_ID`、`AILAB_APP_VERSION`、`AILAB_BASE_PATH`、`AILAB_CACHE_NAMESPACE`、`PORT=3000`、`HOSTNAME=0.0.0.0`、`NODE_ENV=production`。
 4. **PWA（按需可选）**：若提供 `public/manifest.webmanifest`、`public/sw.js` 及本地图标，则 `id`、`scope`、`start_url` 与图标路径必须严格限定在 `/apps/<slug>/` 内，Service Worker 不得缓存鉴权响应或敏感业务数据。
 5. **工程质量**：遵循 [docs/QUALITY_STANDARD.md](QUALITY_STANDARD.md)（响应迅速、明确的空态/加载/错误态、服务端输入校验、禁止伪造后端成功状态）。

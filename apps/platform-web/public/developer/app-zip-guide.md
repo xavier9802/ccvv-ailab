@@ -53,7 +53,7 @@ node /path/to/ccvv-ailab/scripts/ailab.mjs pack .
 登录 AILAB 管理后台 → **应用安装与插件中心** → 选择 `dist/<slug>-<version>.zip`：
 1. 后台自动解析 `ailab.json`，展示应用名称、版本、路由路径、资源配额和申请能力；
 2. 若声明了 `config` 配置项，直接在表单填写（经浏览器端公钥加密传输，绝不写入插件包）；
-3. 若申请了独立 PostgreSQL 数据库或 `/data` 持久化存储，勾选权限授权确认框（需宿主机 `runtime/policy/installer-trust.json` 开启 `"allowAdminUnsignedStateful": true`）；
+3. 若申请了独立 PostgreSQL 数据库或 `/data` 持久化存储，勾选权限授权确认框（宿主机可通过一行命令一键开启完整插件模式：`sudo bash infra/selfhost/scripts/enable-plugin-mode.sh --approve`）；
 4. 点击 **上传并安装**，完成隔离运行与健康检查后即上线。后续迭代提高 `version` 重新打包上传即可一键升级与回滚。
 
 ---
