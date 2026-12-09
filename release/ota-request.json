@@ -3,7 +3,7 @@
   "channel": "stable",
   "stage": "stable",
   "worker": true,
-  "notes": "CCVV AILAB V0.8.5：统一应用管理、adminPath、数据库保留卸载确认、系统更新界面、Compose 数据库配置及历史 CloudBase 清理。保留 V0.8.1 安装修复及 Direct Deploy / OTA 信任链。 已修复统一应用管理 ConsoleManifest 类型冲突；按当前 main 重新执行完整门禁。GitHub Release 宿主来源证明验证未完成，暂不启用新更新通道。",
+  "notes": "CCVV AILAB V0.8.5：统一应用管理、adminPath、数据库保留卸载确认、系统更新界面、Compose 数据库配置及历史 CloudBase 清理。保留 V0.8.1 安装修复及 Direct Deploy / OTA 信任链。 已修复统一应用管理 ConsoleManifest 类型冲突；按当前 main 重新执行完整门禁。GitHub Release 宿主来源证明验证未完成，暂不启用新更新通道。 修复 Sharp Linux 平台锁文件缺失 libc 选择条件，保留 glibc/musl 正确的可选依赖及既有许可证审查。",
   "rollbackCompatible": true,
   "waivers": {},
   "catchupCompatibility": null
