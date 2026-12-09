@@ -168,7 +168,7 @@ V0.8.0 专业开发规范、Plugin ZIP 2.0 契约、App Builder Skill、AGENTS.m
 | V0.8.0 Direct Deploy / OTA | 尚未核实正式部署描述包、Feed 签发或生产安装 |
 | 最后确认的生产版本 | V0.7.0；[正式 Direct Deploy 构建](https://github.com/xavier9802/ccvv-ailab/actions/runs/48079101938) |
 
-当前 release/direct-deploy.json 仍绑定 V0.6.0。向已部署 V0.7.0 的环境发行 V0.8.0 前，应按真实生产 Core / Worker 不可变摘要更新升级基线并完成正式发行验证。源码合并与 CI 归档成功不等于部署中心已可一键更新。
+release/direct-deploy.json 绑定已确认部署的 V0.7.0 正式发行 Core / Worker 不可变镜像（构建 48079101938）。V0.8.0 正式发行仍须通过精确基线烟测、来源证明与部署中心预检。源码合并与 CI 归档成功不等于部署中心已可一键更新。
 
 ## 本地开发
 
