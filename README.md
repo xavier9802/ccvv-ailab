@@ -8,7 +8,7 @@ CCVV AILAB 将独立开发的 Next.js 应用集中到统一门户与管理后台
 
 **当前源码版本：V0.8.0 · Plugin ZIP 2.0。** 借鉴 Discuz! 插件开发体验：开发者在自己的环境中开发、构建并打包 Next.js 插件，管理员在 AILAB 后台上传 ZIP、确认权限并安装。普通插件无需发行者签名；有状态插件也可在宿主策略明确允许且管理员确认后免签名安装。
 
-[V0.8.0 快速开发指南](apps/platform-web/public/developer/app-zip-guide.md) · [App Builder Skill](.agents/skills/ailab-app-builder/SKILL.md) · [开发者入口](apps/platform-web/public/developer/guide.md) · [部署中心](infra/deployment-center/README.md) · [更新日志](CHANGELOG.md)
+[专业开发规范 V0.8.0](docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md) · [Plugin ZIP 2.0 契约](docs/PLUGIN-ZIP-2.0.md) · [V0.8.0 快速开发指南](apps/platform-web/public/developer/app-zip-guide.md) · [App Builder Skill](.agents/skills/ailab-app-builder/SKILL.md) · [开发者入口](apps/platform-web/public/developer/guide.md) · [部署中心](infra/deployment-center/README.md) · [更新日志](CHANGELOG.md)
 
 ## V0.8.0 有什么新变化
 
@@ -128,14 +128,16 @@ V0.8.0 不再把发行者签名作为管理员直装有状态插件的唯一途�
 | [Plugin ZIP 2.0 快速指南](apps/platform-web/public/developer/app-zip-guide.md) | V0.8.0 默认开发、构建与安装流程 |
 | [ailab.json 完整示例](apps/platform-web/public/developer/ailab.example.json) | 配置与可选能力声明 |
 | [跨平台 CLI 源码](scripts/ailab.mjs) | init / pack / inspect |
-| [App Builder Skill](.agents/skills/ailab-app-builder/SKILL.md) | AI Agent 开发入口；使用时以 V0.8.0 CLI 和契约为准 |
+| [专业开发规范 V0.8.0](docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md) | 当前权威应用与插件开发规范 |
+| [Plugin ZIP 2.0 契约](docs/PLUGIN-ZIP-2.0.md) | 插件包结构、Manifest、权限与安全校验 |
+| [App Builder Skill](.agents/skills/ailab-app-builder/SKILL.md) | V0.8.0 Agent 开发工作流与反回退约束 |
 | [Plugin ZIP / App ZIP 实现](packages/contracts/app-zip.mjs) | 包格式、校验与能力声明的实际代码 |
 | [Runtime SDK](sdk/native/README.md) | 应用身份、健康接口及批准能力 |
 | [Native Builder 3.0](apps/platform-web/public/developer/native-builder-guide.md) | 传统构建与签名 NPKG3 路线 |
 | [V0.7.0 专业开发规范](docs/APP-DEVELOPMENT-STANDARD-V0.7.0.md) / [App ZIP 1.0 契约](docs/APP-ZIP-1.0.md) | 历史兼容参考；不能覆盖 V0.8.0 新插件规则 |
 | [质量规范](docs/QUALITY_STANDARD.md) / [AGENTS.md](AGENTS.md) | Performance First、PWA 推荐实践及工程约束 |
 
-V0.8.0 快速指南与实际代码是当前插件开发入口。完整专业规范仍为 V0.7.0 文件，Skill 中仍存在旧版构建及持久化说明，后续需单独同步；不要照搬其中与 Plugin ZIP 2.0 冲突的要求。
+V0.8.0 专业开发规范、Plugin ZIP 2.0 契约、App Builder Skill、AGENTS.md 与快速指南统一采用新版开发流程。V0.7.0 文档仅供历史兼容参考；平台能力以实际代码和验证结果为准。
 
 ## 应用交付与平台发行
 
@@ -209,4 +211,4 @@ CCVV AILAB 为对外品牌，Next Platform 为内部开发代号。项目并非 
 
 原创部分尚未选定或批准公开许可；仓库可访问不等于开源授权。请阅读 [LICENSE](LICENSE)、[NOTICE](NOTICE)、[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)、[COMPLIANCE.md](COMPLIANCE.md) 和 [TRADEMARK.md)。对外分发需权利人批准及真实依赖、镜像、素材权利审核。
 
-历史版本介绍可在 Git 提交记录及相应版本文档查阅。当前开发以 V0.8.0 实际代码、插件快速指南及已验证契约为准；历史规范用于兼容参考。
+历史版本介绍可在 Git 提交记录及相应版本文档查阅。当前开发以 V0.8.0 实际代码、[专业开发规范](docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md) 与 [Plugin ZIP 2.0 契约](docs/PLUGIN-ZIP-2.0.md) 为准；历史规范用于兼容参考。

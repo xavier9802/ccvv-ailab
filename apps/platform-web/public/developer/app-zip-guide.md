@@ -2,6 +2,8 @@
 
 **默认路线：Plugin ZIP 2.0（`ailab.json`）。** 对标 Discuz! 插件开发体验：开发者或 AI Agent 只需要按约定写标准 Next.js 应用 + 极简 `ailab.json`，在 **macOS / Windows / Linux** 上一条命令打包成 `.zip`，管理员在后台上传并确认权限即可上线，无需签名、无需手填服务器镜像摘要、不强制 SBOM 或 PWA。
 
+完整权威规范：[CCVV AILAB 应用与插件开发规范 V0.8.0](https://github.com/xavier9802/ccvv-ailab/blob/main/docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md) · [Plugin ZIP 2.0 协议契约](https://github.com/xavier9802/ccvv-ailab/blob/main/docs/PLUGIN-ZIP-2.0.md) · [AI Agent Skill](https://github.com/xavier9802/ccvv-ailab/blob/main/.agents/skills/ailab-app-builder/SKILL.md)。
+
 平台仍完全保留容器强隔离（非 root、只读根文件系统、无宿主端口、CPU/内存/PID 限额）、ZIP 安全校验、加密配置通道，以及 App ZIP 1.0 和签名 NPKG2/NPKG3 向后兼容。
 
 ---

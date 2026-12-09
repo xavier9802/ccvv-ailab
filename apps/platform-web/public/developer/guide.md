@@ -9,7 +9,9 @@ AILAB V0.8.0 默认采用 **Plugin ZIP 2.0（`ailab.json`）**：面向 Next.js 
 - [Native Builder 3.0 与签名 NPKG3 指南](./native-builder-guide.md)
 - [兼容 App ZIP 1.0 Manifest 示例](./app-zip-manifest.example.json)
 - [Native Builder 输入 Manifest 示例](./native-builder-manifest.example.json)
-- [专业开发规范](https://github.com/xavier9802/ccvv-ailab/blob/main/docs/APP-DEVELOPMENT-STANDARD-V0.7.0.md)
+- [V0.8.0 权威开发规范](https://github.com/xavier9802/ccvv-ailab/blob/main/docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md)
+- [Plugin ZIP 2.0 包契约](https://github.com/xavier9802/ccvv-ailab/blob/main/docs/PLUGIN-ZIP-2.0.md)
+- [AI Agent Skill（ailab-app-builder）](https://github.com/xavier9802/ccvv-ailab/blob/main/.agents/skills/ailab-app-builder/SKILL.md)
 
 ## 如何选择包格式
 

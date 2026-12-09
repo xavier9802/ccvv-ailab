@@ -192,7 +192,7 @@ function validateLifecycleTransition(a, operation, input) {
   return true;
 }
 
-export async function installerHandler(req, store, env = process.env) {
+export async function installerHandler(req, store, env = process.env, { statfsImpl = statfs } = {}) {
   try {
     const root = env.NP_INSTALLER_INCOMING || '/installer-incoming';
     const file = (id) => incoming(id, root);
@@ -216,7 +216,7 @@ export async function installerHandler(req, store, env = process.env) {
         job: publicInstallerJob(s.installerJob),
         history: (s.installerHistory ?? []).map(publicInstallerJob),
         configKey: s.installerConfigKey ?? null,
-        resources: resourceSummary(s, await statfs(root)),
+        resources: resourceSummary(s, await statfsImpl(root)),
         apps: s.apps.filter((a) => a.installer).map(mapInstallerApp),
       });
     }
@@ -340,7 +340,7 @@ export async function installerHandler(req, store, env = process.env) {
             }
           }
 
-          const fs = await statfs(root);
+          const fs = await statfsImpl(root);
           if (fs.bavail * fs.bsize < input.size + 5 * 1024 ** 3) fail('HOST_DISK_LOW');
           const id = randomUUID();
           const f = await open(file(id), 'wx', 0o640);
