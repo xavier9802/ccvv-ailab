@@ -280,5 +280,17 @@ class GitHubReleaseTests(unittest.TestCase):
   self.assertEqual(st['job']['status'],'ROLLED_BACK')
   self.assertEqual(st['version'],'0.8.5')
   self.assertEqual(h.ref,self.old_core)
+ def test_github_redirect_strips_host_and_authorization_headers(self):
+  import urllib.request
+  from agent import GitHubAllowRedirect
+  req=urllib.request.Request('https://github.com/xavier9802/ccvv-ailab/releases/download/v0.9.0/ailab-release.json',headers={'Authorization':'Bearer secret-token','Accept':'application/octet-stream','User-Agent':'ccvv-ailab-updater'})
+  req.add_unredirected_header('Host','github.com')
+  req.add_header('Host','github.com')
+  redirected=GitHubAllowRedirect().redirect_request(req,None,302,'Found',{},'https://release-assets.githubusercontent.com/github-production-release-asset/1/2')
+  lower_keys={k.lower() for k,_ in redirected.header_items()}
+  self.assertNotIn('host',lower_keys)
+  self.assertNotIn('authorization',lower_keys)
+  self.assertIn('accept',lower_keys)
+  self.assertRaisesRegex(Reject,'REDIRECT_REJECTED',GitHubAllowRedirect().redirect_request,req,None,302,'Found',{},'https://evil.example/a')
 
 if __name__=='__main__':unittest.main()
