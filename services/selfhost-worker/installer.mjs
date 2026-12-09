@@ -497,7 +497,11 @@ async function tick() {
         discard.push(app.previousRelease.archive);
       }
     } else {
-      const result = await activate(spec, j.operation, { ...ctx, prepared: temp });
+      const result = await activate(spec, j.operation, {
+        ...ctx,
+        prepared: temp,
+        ...(j.operation === 'uninstall' && j.confirmDatabaseRetain === true ? { preserveDatabase: true } : {}),
+      });
       await update(j.id, (s, r) => {
         const a = s.apps.find((x) => x.id === spec.appId && x.installer);
         if (!a) throw Error('APP_NOT_FOUND');

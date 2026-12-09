@@ -103,10 +103,14 @@ function mapInstallerApp(a) {
   return {
     id: a.id,
     name: a.name,
+    description: a.description || '',
+    category: a.category || '其他',
+    visible: Boolean(a.visible),
     version: a.version,
     kind: a.installer.kind,
     status: a.managed.status,
     basePath: a.managed.basePath,
+    adminPath: a.installer.adminPath ?? null,
     database: a.installer.database ?? null,
     dbDataVersion: a.installer.dbSchema?.dataVersion ?? a.installer.dbDataVersion ?? null,
     dbRevision: a.installer.dbSchema?.migrations?.length ?? null,
@@ -147,7 +151,7 @@ function validateLifecycleTransition(a, operation, input) {
   if (!a || !validOps.includes(operation)) return false;
 
   if (a.installer.database) {
-    if (operation === 'uninstall') return false;
+    if (operation === 'uninstall') return input?.confirmDatabaseRetain === true;
     const curVer = a.installer.dbSchema?.dataVersion ?? a.installer.dbDataVersion;
     const curRev = a.installer.dbSchema?.migrations?.length ?? null;
     const prevRev = a.previousRelease?.spec?.dbSchema?.migrations?.length ?? null;
@@ -410,6 +414,7 @@ export async function installerHandler(req, store, env = process.env, { statfsIm
             id: randomUUID(),
             appId: a.id,
             operation,
+            ...(input.confirmDatabaseRetain === true ? { confirmDatabaseRetain: true } : {}),
             status: 'QUEUED',
             createdAt: new Date().toISOString(),
           };

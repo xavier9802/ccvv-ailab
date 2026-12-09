@@ -9,11 +9,7 @@
   "scripts": {
     "test:local": "node --test tests/unit/*.test.mjs",
     "test:schema": "python3 tests/unit/test_schema.py",
-    "test:worker": "node --test tests/unit/worker.test.mjs",
     "demo:local": "node scripts/demo-local.mjs",
-    "probe:cloud": "node tests/cloudbase/discover.mjs",
-    "worker:once": "node services/deployment-worker/index.mjs once",
-    "worker:start": "node services/deployment-worker/index.mjs start",
     "dev": "pnpm --filter @next-platform/web dev",
     "build": "pnpm --filter @next-platform/web build",
     "typecheck": "pnpm --filter @next-platform/web typecheck && pnpm --filter @next-platform/notes typecheck",

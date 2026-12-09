@@ -14,11 +14,11 @@ test('release image builder injects the requested version into Core image',()=>{
 });
 test('login native form is POST-only and fields are disabled until hydration',()=>{
  const src=read('apps/platform-web/app/console.tsx');
- const login=src.split('const login=')[1].split('</form>')[0];
- assert.match(login,/^<form method="post"/);
+ const login=src.split(/const login\s*=\s*\(?/)[1].split('</form>')[0].trim();
+ assert.match(login,/^<form[\s\S]*?method="post"/);
  assert.match(login,/name="name"[^>]+disabled=\{!hydrated\}/);
  assert.match(login,/name="password"[^>]+disabled=\{!hydrated\}/);
- assert.match(login,/type="submit" disabled=\{!hydrated\|\|busy\}/);
+ assert.match(login,/type="submit"\s+disabled=\{!hydrated\s*\|\|\s*busy\}/);
 });
 test('update controls include queued states and recovery gating',()=>{
  const src=read('apps/platform-web/app/update-panel.tsx');

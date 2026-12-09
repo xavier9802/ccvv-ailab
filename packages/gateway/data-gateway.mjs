@@ -1,5 +1,8 @@
-import { randomUUID } from 'node:crypto';
-import { tokenHash } from '../providers/cloudbase-nosql.mjs';
+import { createHash, randomUUID } from 'node:crypto';
+
+function tokenHash(token) {
+  return createHash('sha256').update(String(token ?? '')).digest('hex');
+}
 
 // Platform Data Gateway — the ONLY supported path for ordinary applications to
 // reach NoSQL collections. It performs app authentication, install-instance
