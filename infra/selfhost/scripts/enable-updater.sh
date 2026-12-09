@@ -4,6 +4,9 @@
 # GitHub Release + immutable GHCR digests (no offline Ed25519 key required), enables
 # ailab-updater.service, sets NP_UPDATE_ENABLED=true, and refreshes Core.
 set -euo pipefail
+# V0.8.5: prevent migration before trusted host verification of GitHub attestations.
+echo 'GITHUB_RELEASE_PROVENANCE_REQUIRED: 请继续使用现有部署中心；新通道待宿主来源证明验收。' >&2
+exit 1
 cd "$(dirname "$0")/../../.."
 
 APPROVE=false

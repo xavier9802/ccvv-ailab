@@ -21,6 +21,7 @@ require(os.geteuid() == 0, 'ROOT_REQUIRED')
 os.umask(0o077)
 c = json.loads(Path(a.config).read_text('utf-8'))
 feed_mode = c.get('feedMode', 'legacy')
+require(feed_mode != 'github-release', 'GITHUB_RELEASE_PROVENANCE_REQUIRED')
 require(feed_mode in ['legacy', 'by-source', 'github-release'], 'FEED_MODE_INVALID')
 
 if feed_mode == 'github-release':

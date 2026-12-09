@@ -617,6 +617,6 @@ def main():
     p=argparse.ArgumentParser(); p.add_argument('--home',required=True); args=p.parse_args(); home=Path(args.home).resolve(); os.umask(0o077)
     require(fcntl is not None and _POSIX_IPC,'AGENT_REQUIRES_POSIX_HOST')
     fd=os.open(home/'agent.lock',os.O_CREAT|os.O_RDWR,0o600); fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
-    cfg=parse((home/'config.json').read_bytes()); e=Engine(home,cfg); sock=Path(cfg['project'])/'runtime/updater-ipc/agent.sock'; sock.unlink(missing_ok=True)
+    cfg=parse((home/'config.json').read_bytes()); require(cfg.get('feedMode','legacy')!='github-release','GITHUB_RELEASE_PROVENANCE_REQUIRED'); e=Engine(home,cfg); sock=Path(cfg['project'])/'runtime/updater-ipc/agent.sock'; sock.unlink(missing_ok=True)
     server=UnixServer(str(sock),Handler); server.engine=e; server.token=(sock.parent/'token').read_bytes(); server.nonces={}; server.nlock=threading.Lock(); os.chown(sock,0,1000); os.chmod(sock,0o660); server.serve_forever()
 if __name__=='__main__': main()

@@ -1,18 +1,20 @@
 {
   "project": "/opt/next-platform",
   "origin": "https://ailab.example.invalid",
-  "feedMode": "github-release",
-  "githubRepo": "xavier9802/ccvv-ailab",
+  "feed": "https://release.example.invalid/stable.json",
+  "keyId": "owner-release-1",
+  "channel": "stable",
   "repositories": {
     "core": [
-      "ghcr.io/xavier9802/ccvv-ailab-core"
+      "registry.example.invalid/ailab/core"
     ],
     "worker": [
-      "ghcr.io/xavier9802/ccvv-ailab-worker"
+      "registry.example.invalid/ailab/worker"
     ],
     "runtime": [
-      "ghcr.io/xavier9802/ailab-node22-v1"
+      "registry.example.invalid/ailab/runtime"
     ]
   },
-  "databaseOverlay": false
+  "databaseOverlay": false,
+  "feedMode": "by-source"
 }
