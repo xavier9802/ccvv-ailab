@@ -72,6 +72,12 @@ const labels: Record<string, string> = {
   RELEASE_SEQUENCE: '没有适用的新版本，或发行序号不符合升级路径。',
   SIGNATURE_INVALID: '发行签名无效。',
   GITHUB_ASSET_MISSING: '该 GitHub Release 缺少 ailab-release.json 清单附件，请等待发布流水线完成。',
+  GITHUB_ATTESTATION_MISSING: '该 GitHub Release 缺少 ailab-release.attestation.jsonl 来源证明附件，已拒绝未验签版本。',
+  GITHUB_RELEASE_TRUST_NOT_CONFIGURED: '宿主机缺少 /usr/bin/gh 或本地信任根（direct-trusted-root.jsonl），请先运行 enable-updater.sh 初始化。',
+  GITHUB_RELEASE_ATTESTATION_INVALID: 'GitHub SLSA 构建来源证明验签失败（非官方工作流或文件被篡改），已拒绝升级。',
+  GITHUB_RELEASE_REPOSITORY_IDENTITY: '来源证明的仓库数字 ID 与宿主机锁定配置不一致，已拒绝升级。',
+  GITHUB_RELEASE_PACKAGE_FIELDS: '离线更新包必须同时包含 base64 编码的 manifest 与 attestation 来源证明。',
+  SOURCE_REF_INVALID: '发布清单的 sourceRef 不在允许范围（仅允许 refs/heads/main 或对应 refs/tags/<tag>）。',
   GITHUB_REPO_MISMATCH: '发布清单中的仓库地址与宿主机信任配置不一致。',
   RELEASE_TAG_INVALID: '版本标签格式无效（需形如 v0.9.0）。',
   BASELINE_STATE_MISMATCH: '宿主机当前运行的 Core 镜像与更新代理记录不一致，请重新运行 enable-updater.sh 同步基线。',
@@ -204,7 +210,7 @@ export default function UpdatePanel({ onVersion }: { onVersion?: (version: strin
         <h2>系统更新</h2>
         <p>
           {isGitHubMode
-            ? '自动检查 GitHub Release 发布的不可变 GHCR 镜像摘要；升级仅重建 Core 与 Installer，不重启数据库、网关与已安装的业务插件，失败自动回滚。'
+            ? '自动检查 GitHub Release 并通过宿主机本地 gh 与信任根校验 SLSA 构建来源证明；升级仅重建 Core 与 Installer，不重启数据库、网关与已安装的业务插件，失败自动回滚。'
             : '自动检查新版本。更新由独立代理完成下载、校验、备份、版本切换及健康检查。'}
         </p>
         <h3>
@@ -247,7 +253,9 @@ export default function UpdatePanel({ onVersion }: { onVersion?: (version: strin
           <details>
             <summary>高级恢复选项</summary>
             <label>
-              {isGitHubMode ? '离线预载清单（ailab-release.json，镜像须已预拉）' : '离线签名发行清单（镜像须预载）'}
+              {isGitHubMode
+                ? '离线预载证明包（含 manifest + attestation 的 JSON，镜像须已预拉）'
+                : '离线签名发行清单（镜像须预载）'}
               <input
                 type="file"
                 style={{ maxWidth: '100%' }}

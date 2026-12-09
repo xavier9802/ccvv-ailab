@@ -2,13 +2,27 @@
 """Run once as root on the actual server, after reviewing source and approved config.
 
 Supports both:
-  - Modern GitHub Release mode (feedMode: "github-release", no offline Ed25519 key needed)
+  - GitHub Release mode (feedMode: "github-release", verifies SLSA Build Provenance
+    via root-owned /usr/bin/gh + /var/lib/ailab-updater/direct-trusted-root.jsonl)
   - Legacy OTA Signed Feed mode (feedMode: "legacy" | "by-source", requires --public-key)
 """
 import argparse, json, os, re, secrets, subprocess
 from pathlib import Path
 from urllib.parse import urlsplit
-from agent import atomic, dump, require, VERSION, IMAGE, GITHUB_REPO, Host, release_feed
+from agent import (
+    atomic,
+    dump,
+    require,
+    root_file,
+    VERSION,
+    IMAGE,
+    GITHUB_REPO,
+    GITHUB_REPO_ID_RE,
+    DIRECT_REPO,
+    DIRECT_REPO_ID,
+    Host,
+    release_feed,
+)
 
 p = argparse.ArgumentParser()
 p.add_argument('--config', required=True)
@@ -21,14 +35,23 @@ require(os.geteuid() == 0, 'ROOT_REQUIRED')
 os.umask(0o077)
 c = json.loads(Path(a.config).read_text('utf-8'))
 feed_mode = c.get('feedMode', 'legacy')
-require(feed_mode != 'github-release', 'GITHUB_RELEASE_PROVENANCE_REQUIRED')
 require(feed_mode in ['legacy', 'by-source', 'github-release'], 'FEED_MODE_INVALID')
 
 if feed_mode == 'github-release':
-    allowed = {'project', 'origin', 'githubRepo', 'githubTokenFile', 'repositories', 'databaseOverlay', 'feedMode'}
+    allowed = {'project', 'origin', 'githubRepo', 'githubRepoId', 'githubTokenFile', 'repositories', 'databaseOverlay', 'feedMode'}
     required = {'project', 'origin', 'githubRepo', 'repositories', 'databaseOverlay', 'feedMode'}
     require(required <= set(c) <= allowed, 'CONFIG_FIELDS')
     require(isinstance(c['githubRepo'], str) and GITHUB_REPO.fullmatch(c['githubRepo']), 'GITHUB_REPO_INVALID')
+    repo_id = c.get('githubRepoId') or (DIRECT_REPO_ID if c['githubRepo'] == DIRECT_REPO else None)
+    require(isinstance(repo_id, str) and GITHUB_REPO_ID_RE.fullmatch(repo_id), 'GITHUB_REPO_ID_REQUIRED')
+    c['githubRepoId'] = repo_id
+    gh = Path('/usr/bin/gh')
+    require(gh.is_file() and root_file(gh), 'GITHUB_CLI_REQUIRED')
+    helptext = subprocess.run([str(gh), 'attestation', 'verify', '--help'], capture_output=True, text=True, check=True, timeout=15).stdout
+    require(
+        all(flag in helptext for flag in ('--source-digest', '--source-ref', '--custom-trusted-root', '--cert-identity', '--deny-self-hosted-runners')),
+        'GH_ATTESTATION_VERSION_REQUIRED',
+    )
 else:
     require(set(c) - {'feedMode'} == {'project', 'origin', 'feed', 'keyId', 'channel', 'repositories', 'databaseOverlay'}, 'CONFIG_FIELDS')
     require(a.public_key, 'PUBLIC_KEY_REQUIRED')
@@ -67,6 +90,13 @@ if a.public_key:
     der = subprocess.run(['openssl', 'pkey', '-pubin', '-outform', 'DER'], input=key, capture_output=True, check=True).stdout
     require(len(der) == 44 and der.startswith(bytes.fromhex('302a300506032b6570032100')), 'ED25519_REQUIRED')
 
+roots = None
+if feed_mode == 'github-release':
+    roots = subprocess.run(['/usr/bin/gh', 'attestation', 'trusted-root'], capture_output=True, check=True, timeout=120).stdout
+    require(0 < len(roots) <= 2 * 1024 * 1024, 'TRUSTED_ROOT_SIZE')
+    for line in roots.splitlines():
+        require(isinstance(json.loads(line), dict), 'TRUSTED_ROOT_FORMAT')
+
 home = Path('/var/lib/ailab-updater')
 code = Path('/usr/local/lib/ailab-updater')
 unit = Path('/etc/systemd/system/ailab-updater.service')
@@ -92,6 +122,8 @@ dump(home / 'state.json', {
 })
 if key is not None:
     atomic(home / 'release-public.pem', key)
+if roots is not None:
+    atomic(home / 'direct-trusted-root.jsonl', roots, 0o600)
 atomic(ipc / 'token', secrets.token_bytes(32), 0o440)
 os.chown(ipc / 'token', 0, 1000)
 atomic(code / 'agent.py', Path(__file__).with_name('agent.py').read_bytes(), 0o644)

@@ -107,6 +107,8 @@ def release_feed(cfg, state):
 
 GITHUB_REPO=re.compile(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\Z')
 GITHUB_TAG=re.compile(r'v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?\Z')
+GITHUB_REPO_ID_RE=re.compile(r'[1-9]\d{0,19}\Z')
+GITHUB_RELEASE_WORKFLOW_PATH='.github/workflows/release-images.yml'
 GITHUB_ASSET_HOSTS={'github.com','api.github.com','objects.githubusercontent.com','release-assets.githubusercontent.com','github-releases.githubusercontent.com'}
 
 def semver_key(v):
@@ -117,8 +119,47 @@ def semver_key(v):
     parts=tuple((0,int(p)) if p.isdigit() else (1,p) for p in pre.split('.'))
     return (major,minor,patch,0,parts)
 
-def verify_github_release(m, cfg, state, *, allow_same_or_older=False):
-    fields={'format','product','version','tag','repository','sourceCommit','publishedAt','components','migrations','notes','rollbackCompatible'}
+def require_github_release_trust(home):
+    cli=Path('/usr/bin/gh');root=Path(home)/'direct-trusted-root.jsonl'
+    require(cli.is_file() and root.is_file() and root_file(cli) and root_file(root),'GITHUB_RELEASE_TRUST_NOT_CONFIGURED')
+    return cli,root
+
+def verify_github_release_attestation(raw, bundle, m, cfg, home):
+    cli,root=require_github_release_trust(home)
+    require(isinstance(raw,(bytes,bytearray)) and 0<len(raw)<=32*1024,'GITHUB_RELEASE_SIZE')
+    require(isinstance(bundle,(bytes,bytearray)) and 0<len(bundle)<=128*1024,'GITHUB_RELEASE_BUNDLE_SIZE')
+    repo=cfg['githubRepo']
+    expected_repo_id=cfg.get('githubRepoId') or (DIRECT_REPO_ID if repo==DIRECT_REPO else None)
+    require(isinstance(expected_repo_id,str) and GITHUB_REPO_ID_RE.fullmatch(expected_repo_id),'GITHUB_REPO_ID_REQUIRED')
+    cert_identity=f'https://github.com/{repo}/{GITHUB_RELEASE_WORKFLOW_PATH}@{m["sourceRef"]}'
+    with tempfile.TemporaryDirectory(prefix='ailab-ghrel-') as temp:
+        p=Path(temp);artifact=p/'ailab-release.json';proof=p/'ailab-release.attestation.jsonl'
+        artifact.write_bytes(raw);proof.write_bytes(bundle)
+        r=subprocess.run([str(cli),'attestation','verify',str(artifact),'--repo',repo,
+            '--bundle',str(proof),'--custom-trusted-root',str(root),'--source-digest',m['sourceCommit'],
+            '--source-ref',m['sourceRef'],'--cert-identity',cert_identity,
+            '--deny-self-hosted-runners','--predicate-type','https://slsa.dev/provenance/v1',
+            '--format','json','--jq','.[].verificationResult.signature.certificate.sourceRepositoryIdentifier'],
+            env={'PATH':'/usr/bin:/bin','HOME':str(p),'GH_PROMPT_DISABLED':'1','GH_NO_UPDATE_NOTIFIER':'1','GH_NO_EXTENSION_UPDATE_NOTIFIER':'1','LANG':'C.UTF-8'},
+            stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=25)
+        require(r.returncode==0,'GITHUB_RELEASE_ATTESTATION_INVALID')
+        ids=r.stdout.decode().splitlines()
+        require(bool(ids) and all(x.strip()==expected_repo_id for x in ids),'GITHUB_RELEASE_REPOSITORY_IDENTITY')
+
+def unpack_github_release_package(package):
+    require(isinstance(package,dict) and set(package)=={'manifest','attestation'},'GITHUB_RELEASE_PACKAGE_FIELDS')
+    try:
+        raw=base64.b64decode(package['manifest'],validate=True)
+        bundle=base64.b64decode(package['attestation'],validate=True)
+    except Exception:
+        raise Reject('GITHUB_RELEASE_PACKAGE_ENCODING')
+    require(0<len(raw)<=32*1024 and 0<len(bundle)<=128*1024,'GITHUB_RELEASE_PACKAGE_SIZE')
+    return raw,bundle
+
+def verify_github_release(raw, bundle, cfg, state, home, *, allow_same_or_older=False):
+    require(isinstance(raw,(bytes,bytearray)) and 0<len(raw)<=32*1024,'GITHUB_RELEASE_SIZE')
+    m=parse(raw)
+    fields={'format','product','version','tag','repository','sourceCommit','sourceRef','publishedAt','components','migrations','notes','rollbackCompatible'}
     require(isinstance(m,dict) and set(m)==fields,'MANIFEST_FIELDS')
     require(m['format']==2 and m['product']=='ccvv-ailab','RELEASE_INCOMPATIBLE')
     require(m['rollbackCompatible'] is True,'ROLLBACK_COMPATIBILITY_REQUIRED')
@@ -127,6 +168,7 @@ def verify_github_release(m, cfg, state, *, allow_same_or_older=False):
     require(isinstance(m['version'],str) and len(m['version'])<=64 and VERSION.fullmatch(m['version']),'VERSION_INVALID')
     require(m['tag']=='v'+m['version'],'RELEASE_TAG_MISMATCH')
     require(isinstance(m['sourceCommit'],str) and COMMIT.fullmatch(m['sourceCommit']),'SOURCE_COMMIT_INVALID')
+    require(m['sourceRef'] in ('refs/heads/main','refs/tags/'+m['tag']),'SOURCE_REF_INVALID')
     require(type(m['publishedAt']) is int and m['publishedAt']>0,'PUBLISHED_AT_INVALID')
     if not allow_same_or_older and semver_key(m['version'])<=semver_key(state['version']):
         raise Reject('NO_RELEASE_FOR_SOURCE')
@@ -140,8 +182,8 @@ def verify_github_release(m, cfg, state, *, allow_same_or_older=False):
     for op in m['migrations']:
         require(isinstance(op,dict) and set(op)=={'id','table','column','type'} and all(isinstance(v,str) for v in op.values()),'MIGRATION_INVALID')
         require(IDENT.fullmatch(op['id']) and op['id'] not in ids and op['table'] in ['np_catalog','np_catalog_audit'] and IDENT.fullmatch(op['column']) and op['type'] in ['text','bigint','boolean','jsonb','timestamptz'],'MIGRATION_UNSAFE'); ids.add(op['id'])
-    canonical=json.dumps(m,sort_keys=True,separators=(',',':')).encode()
-    return m,hashlib.sha256(canonical).hexdigest()
+    verify_github_release_attestation(raw,bundle,m,cfg,home)
+    return m,hashlib.sha256(raw).hexdigest()
 
 class GitHubAllowRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,req,fp,code,msg,headers,newurl):
@@ -152,20 +194,23 @@ class GitHubAllowRedirect(urllib.request.HTTPRedirectHandler):
         next_headers={k:v for k,v in req.header_items() if k.lower()!='authorization'}
         return urllib.request.Request(newurl,headers=next_headers)
 
-def fetch_github_json(url, *, token=None, allow_asset_redirect=False, limit=MAX):
+def fetch_github_bytes(url, *, token=None, allow_asset_redirect=False, limit=MAX, accept='application/octet-stream'):
     import urllib.error
     from urllib.parse import urlsplit
     require(isinstance(url,str) and url.startswith('https://'),'HTTPS_REQUIRED')
     u=urlsplit(url); require(u.hostname in GITHUB_ASSET_HOSTS and not u.username and not u.password and not u.fragment,'URL_INVALID')
-    headers={'Accept':'application/vnd.github+json','User-Agent':'ccvv-ailab-updater','Accept-Encoding':'identity'}
+    headers={'Accept':accept,'User-Agent':'ccvv-ailab-updater','Accept-Encoding':'identity'}
     if token: headers['Authorization']='Bearer '+token
     opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),GitHubAllowRedirect() if allow_asset_redirect else NoRedirect())
     try:
         with opener.open(urllib.request.Request(url,headers=headers),timeout=15) as r:
-            raw=r.read(limit+1); require(len(raw)<=limit,'RESPONSE_TOO_LARGE'); return parse(raw)
+            raw=r.read(limit+1); require(len(raw)<=limit,'RESPONSE_TOO_LARGE'); return raw
     except urllib.error.HTTPError as e:
         if e.code==404: raise Reject('NO_RELEASE_FOR_SOURCE') from e
         raise
+
+def fetch_github_json(url, *, token=None, allow_asset_redirect=False, limit=MAX):
+    return parse(fetch_github_bytes(url,token=token,allow_asset_redirect=allow_asset_redirect,limit=limit,accept='application/vnd.github+json'))
 
 def fetch_github_release(cfg, tag=None):
     repo=cfg.get('githubRepo','')
@@ -184,7 +229,11 @@ def fetch_github_release(cfg, tag=None):
     assets=rel.get('assets') or []
     asset=next((a for a in assets if isinstance(a,dict) and a.get('name')=='ailab-release.json'),None)
     require(asset is not None and isinstance(asset.get('browser_download_url'),str),'GITHUB_ASSET_MISSING')
-    return fetch_github_json(asset['browser_download_url'],token=token,allow_asset_redirect=True)
+    attest=next((a for a in assets if isinstance(a,dict) and a.get('name')=='ailab-release.attestation.jsonl'),None)
+    require(attest is not None and isinstance(attest.get('browser_download_url'),str),'GITHUB_ATTESTATION_MISSING')
+    raw_manifest=fetch_github_bytes(asset['browser_download_url'],token=token,allow_asset_redirect=True,limit=32*1024)
+    raw_bundle=fetch_github_bytes(attest['browser_download_url'],token=token,allow_asset_redirect=True,limit=128*1024)
+    return raw_manifest,raw_bundle
 
 def fetch_release(cfg,state):
     import urllib.error
@@ -459,11 +508,11 @@ class Engine:
             self.available(); self.baseline(); self.plan=None; self.direct=None; self.adoption=None
             if self.cfg.get('feedMode')=='github-release':
                 offline=envelope is not None and not online_package
-                manifest=fetch_github_release(self.cfg,tag=tag) if envelope is None else envelope
-                m,h=verify_github_release(manifest,self.cfg,self.state); self.host.preflight(m)
+                raw,bundle=fetch_github_release(self.cfg,tag=tag) if envelope is None else unpack_github_release_package(envelope)
+                m,h=verify_github_release(raw,bundle,self.cfg,self.state,self.home); self.host.preflight(m)
                 if offline:
                     for v in m['components'].values(): self.host.image(v)
-                self.plan=(m,h,offline); return {'release':m,'digest':h,'offline':offline,'mode':'github-release'}
+                self.plan=((raw,bundle),h,offline); return {'release':m,'digest':h,'offline':offline,'mode':'github-release'}
             require(self.state.get('deploymentMode','ota')=='ota','DIRECT_OTA_RECONCILIATION_REQUIRED')
             require(not online_package or envelope is not None,'SIGNED_PACKAGE_REQUIRED')
             offline=envelope is not None and not online_package
@@ -510,8 +559,8 @@ class Engine:
                 m,h,direct=direct_plan(self.direct[0],self.home,self.cfg,self.state,self.host)
                 require(h==hash_,'PLAN_CHANGED');self.host.preflight(m);offline=False
             elif self.cfg.get('feedMode')=='github-release':
-                require(isinstance(hash_,str) and self.plan and hash_==self.plan[1],'CHECK_REQUIRED'); manifest,_,offline=self.plan
-                m,h=verify_github_release(manifest,self.cfg,self.state); require(h==hash_,'PLAN_CHANGED'); self.host.preflight(m)
+                require(isinstance(hash_,str) and self.plan and hash_==self.plan[1],'CHECK_REQUIRED'); (raw,bundle),_,offline=self.plan
+                m,h=verify_github_release(raw,bundle,self.cfg,self.state,self.home); require(h==hash_,'PLAN_CHANGED'); self.host.preflight(m)
             else:
                 require(self.state.get('deploymentMode','ota')=='ota','DIRECT_OTA_RECONCILIATION_REQUIRED')
                 require(isinstance(hash_,str) and self.plan and hash_==self.plan[1],'CHECK_REQUIRED'); envelope,_,offline=self.plan
@@ -617,6 +666,8 @@ def main():
     p=argparse.ArgumentParser(); p.add_argument('--home',required=True); args=p.parse_args(); home=Path(args.home).resolve(); os.umask(0o077)
     require(fcntl is not None and _POSIX_IPC,'AGENT_REQUIRES_POSIX_HOST')
     fd=os.open(home/'agent.lock',os.O_CREAT|os.O_RDWR,0o600); fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
-    cfg=parse((home/'config.json').read_bytes()); require(cfg.get('feedMode','legacy')!='github-release','GITHUB_RELEASE_PROVENANCE_REQUIRED'); e=Engine(home,cfg); sock=Path(cfg['project'])/'runtime/updater-ipc/agent.sock'; sock.unlink(missing_ok=True)
+    cfg=parse((home/'config.json').read_bytes())
+    if cfg.get('feedMode','legacy')=='github-release': require_github_release_trust(home)
+    e=Engine(home,cfg); sock=Path(cfg['project'])/'runtime/updater-ipc/agent.sock'; sock.unlink(missing_ok=True)
     server=UnixServer(str(sock),Handler); server.engine=e; server.token=(sock.parent/'token').read_bytes(); server.nonces={}; server.nlock=threading.Lock(); os.chown(sock,0,1000); os.chmod(sock,0o660); server.serve_forever()
 if __name__=='__main__': main()
