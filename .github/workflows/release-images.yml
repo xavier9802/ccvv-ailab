@@ -45,6 +45,7 @@ jobs:
           INPUT_TAG: ${{ inputs.tag }}
           REF_NAME: ${{ github.ref_name }}
           REF_TYPE: ${{ github.ref_type }}
+          GITHUB_REF_FULL: ${{ github.ref }}
           REPO_OWNER: ${{ github.repository_owner }}
           REPO_FULL: ${{ github.repository }}
         run: |
@@ -54,9 +55,12 @@ jobs:
 
           pkg_ver = json.loads(Path('package.json').read_text('utf-8'))['version']
           ref_type = os.environ['REF_TYPE']
+          ref_full = os.environ['GITHUB_REF_FULL']
           tag = os.environ['REF_NAME'] if ref_type == 'tag' else (os.environ['INPUT_TAG'].strip() or f'v{pkg_ver}')
           if not re.fullmatch(r'v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?', tag):
               raise SystemExit(f'Invalid release tag: {tag}')
+          if ref_full not in ('refs/heads/main', f'refs/tags/{tag}'):
+              raise SystemExit(f'Release workflow may only run on refs/heads/main or refs/tags/{tag}, got {ref_full}')
           version = tag[1:]
           if ref_type == 'tag' and version != pkg_ver:
               raise SystemExit(f'Tag version ({version}) does not match package.json ({pkg_ver})')
@@ -66,6 +70,7 @@ jobs:
           with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as out:
               out.write(f'tag={tag}\n')
               out.write(f'version={version}\n')
+              out.write(f'source_ref={ref_full}\n')
               out.write(f'prerelease={"true" if is_prerelease else "false"}\n')
               out.write(f'core_repo=ghcr.io/{owner}/ccvv-ailab-core\n')
               out.write(f'worker_repo=ghcr.io/{owner}/ccvv-ailab-worker\n')
@@ -139,6 +144,7 @@ jobs:
         env:
           RELEASE_TAG: ${{ steps.meta.outputs.tag }}
           RELEASE_VERSION: ${{ steps.meta.outputs.version }}
+          SOURCE_REF: ${{ steps.meta.outputs.source_ref }}
           CORE_REPO: ${{ steps.meta.outputs.core_repo }}
           CORE_DIGEST: ${{ steps.core.outputs.digest }}
           WORKER_REPO: ${{ steps.meta.outputs.worker_repo }}
@@ -164,6 +170,7 @@ jobs:
               'tag': os.environ['RELEASE_TAG'],
               'repository': os.environ['REPO_FULL'],
               'sourceCommit': os.environ['COMMIT_SHA'],
+              'sourceRef': os.environ['SOURCE_REF'],
               'publishedAt': int(time.time()),
               'components': {
                   'core': core_ref,
@@ -178,11 +185,29 @@ jobs:
           PY
 
       - name: Attest ailab-release.json provenance
-        uses: actions/attest-build-provenance@1c608d11d69870c2092266b3f9a6f3abbf17002c # v2.2.3
+        id: attest
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be
         with:
           subject-path: ailab-release.json
 
-      - name: Publish GitHub Release with ailab-release.json
+      - name: Verify and package provenance attestation bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+          SOURCE_REF: ${{ steps.meta.outputs.source_ref }}
+        run: |
+          set -euo pipefail
+          gh attestation verify ailab-release.json \
+            --repo "$GITHUB_REPOSITORY" \
+            --bundle "$BUNDLE" \
+            --source-ref "$SOURCE_REF" \
+            --source-digest "$GITHUB_SHA" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release-images.yml" \
+            --deny-self-hosted-runners
+          cp "$BUNDLE" ailab-release.attestation.jsonl
+          test "$(wc -c < ailab-release.attestation.jsonl)" -le 131072
+
+      - name: Publish GitHub Release with attested ailab-release.json
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ steps.meta.outputs.tag }}
@@ -198,8 +223,8 @@ jobs:
           - **Core**: \`${CORE_REF}\`
           - **Worker / Installer**: \`${WORKER_REF}\`
 
-          ### Host Upgrade
-          - 管理后台 **系统更新** 可直接发现并一键升级到此版本（自动备份、零插件重启、失败自动回滚）。
+          ### Host Upgrade (SLSA Build Provenance Verified)
+          - 管理后台 **系统更新** 可直接发现、校验 GitHub SLSA 来源证明并一键升级到此版本（自动备份、零插件重启、失败自动回滚）。
           - 或在宿主机执行：
             \`\`\`bash
             sudo bash infra/selfhost/scripts/upgrade-platform.sh --version ${RELEASE_TAG}
@@ -207,14 +232,14 @@ jobs:
           EOF
 
           if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
-            gh release upload "${RELEASE_TAG}" ailab-release.json --clobber
+            gh release upload "${RELEASE_TAG}" ailab-release.json ailab-release.attestation.jsonl --clobber
             gh release edit "${RELEASE_TAG}" --notes-file release-body.md
           else
             EXTRA_FLAGS=""
             if [[ "${PRERELEASE}" == "true" ]]; then
               EXTRA_FLAGS="--prerelease"
             fi
-            gh release create "${RELEASE_TAG}" ailab-release.json \
+            gh release create "${RELEASE_TAG}" ailab-release.json ailab-release.attestation.jsonl \
               --title "CCVV AILAB ${RELEASE_TAG}" \
               --notes-file release-body.md \
               ${EXTRA_FLAGS}

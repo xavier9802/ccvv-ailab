@@ -1,6 +1,28 @@
-# AILAB Update Engine — V0.8.5
+# AILAB Update Engine — V0.8.5+
 
-> GitHub Release + GHCR 更新通道为待验收功能。当前宿主代码尚未验证 `ailab-release.json` 的构建来源证明，禁止启用或迁移至 `github-release`。继续使用现有 Direct Deploy / 签名 OTA；不得运行 `enable-updater.sh`，不得绕过来源证明与基线校验。
+## Recommended Mode: GitHub Release + Immutable GHCR + Host SLSA Attestation Verification
+
+Self-hosted instances can upgrade directly from official GitHub Releases without offline Ed25519 private keys, monotonic feed sequences, or manual `direct-deploy.json` baseline maintenance, while preserving full cryptographic provenance verification:
+
+1. **Publish**: Pushing a Git tag (`vX.Y.Z`) or triggering `workflow_dispatch` on `refs/heads/main` runs `.github/workflows/release-images.yml`, which pushes immutable `linux/amd64` `core` & `worker` images to GHCR (`@sha256:...`), generates `ailab-release.json`, signs SLSA Build Provenance via `actions/attest-build-provenance`, verifies it in CI, and uploads both `ailab-release.json` and `ailab-release.attestation.jsonl` to the GitHub Release.
+2. **Host cryptographic verification**: Before accepting any release (online or offline), `agent.py` verifies `ailab-release.json` against `ailab-release.attestation.jsonl` using root-owned `/usr/bin/gh attestation verify` and `/var/lib/ailab-updater/direct-trusted-root.jsonl` — pinning exact repository ID (`1485355549`), exact signer workflow (`.github/workflows/release-images.yml`), exact `sourceCommit`, restricted `sourceRef` (`refs/heads/main` or `refs/tags/<tag>`), hosted runners only, and approved GHCR image repositories.
+3. **One-time host setup (WorkBuddy / root)**:
+   ```sh
+   sudo bash infra/selfhost/scripts/enable-updater.sh --approve
+   ```
+   This verifies `/usr/bin/gh`, reuses or initializes `/var/lib/ailab-updater/direct-trusted-root.jsonl`, switches `/var/lib/ailab-updater/config.json` to `github-release`, enables `ailab-updater.service`, sets `NP_UPDATE_ENABLED=true`, and recreates `core` using the exact active Compose overlay.
+4. **Upgrade or Rollback**:
+   - **Admin UI**: Open **管理控制台 → 系统更新** → **检查最新版本** → **立即更新** (or **恢复上一版本**).
+   - **Host CLI**:
+     ```sh
+     sudo bash infra/selfhost/scripts/upgrade-platform.sh --latest --check-only
+     sudo bash infra/selfhost/scripts/upgrade-platform.sh --latest
+     sudo bash infra/selfhost/scripts/upgrade-platform.sh --rollback
+     ```
+
+---
+
+## Legacy OTA Signed Feed & Direct Deploy Mode (V5 baseline)
 
 
 This overlay preserves the V5 Blue Orbit/NPAS 2.1 baseline. Core, Worker and an approved runtime can be upgraded through **管理控制台 → 系统更新**. The agent is a dedicated **host systemd service**, not the container agent mentioned in the earlier implementation record. It is a high-trust root service (Docker administration is host-equivalent). Only a read-only Unix socket directory is mounted into Core. The updater itself, Compose definitions, PostgreSQL major versions, Traefik, and OS packages still require reviewed operator maintenance.

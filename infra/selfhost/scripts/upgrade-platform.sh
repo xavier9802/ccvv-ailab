@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # Atomic host CLI wrapper for AILAB platform upgrades and rollback.
 # Talks directly to the running ailab-updater agent over authenticated Unix IPC
-# so CLI upgrades and Web UI upgrades share identical validation, backup, health
-# probing, rollback, and state tracking.
+# so CLI upgrades and Web UI upgrades share identical SLSA provenance verification,
+# backup, health probing, rollback, and state tracking.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 
 ACTION=""
 TARGET_TAG=""
 MANIFEST_FILE=""
+ATTESTATION_FILE=""
 DRY_RUN=false
 
 while [[ $# -gt 0 ]]; do
@@ -16,6 +17,7 @@ while [[ $# -gt 0 ]]; do
     --latest) ACTION="upgrade"; TARGET_TAG=""; shift ;;
     --version) ACTION="upgrade"; TARGET_TAG="${2:?missing version tag, e.g. v0.9.0}"; shift 2 ;;
     --manifest) ACTION="upgrade"; MANIFEST_FILE="${2:?missing manifest json path}"; shift 2 ;;
+    --attestation) ATTESTATION_FILE="${2:?missing attestation jsonl path}"; shift 2 ;;
     --rollback) ACTION="rollback"; shift ;;
     --status) ACTION="status"; shift ;;
     --check-only) DRY_RUN=true; shift ;;
@@ -30,14 +32,14 @@ fi
 
 if [[ -z "$ACTION" ]]; then
   cat >&2 <<'USAGE'
-CCVV AILAB 宿主机原子升级与回滚工具（基于 ailab-updater 统一状态机）
+CCVV AILAB 宿主机原子升级与回滚工具（基于 ailab-updater 统一状态机 + SLSA 来源验签）
 
 用法：
   sudo bash infra/selfhost/scripts/upgrade-platform.sh --status               # 查看当前版本与任务状态
-  sudo bash infra/selfhost/scripts/upgrade-platform.sh --latest --check-only  # 仅预检最新 GitHub Release
+  sudo bash infra/selfhost/scripts/upgrade-platform.sh --latest --check-only  # 仅预检最新 GitHub Release 及 SLSA 证明
   sudo bash infra/selfhost/scripts/upgrade-platform.sh --latest               # 升级到最新 GitHub Release
   sudo bash infra/selfhost/scripts/upgrade-platform.sh --version v0.9.0       # 升级到指定版本 Tag
-  sudo bash infra/selfhost/scripts/upgrade-platform.sh --manifest ./ailab-release.json  # 离线预载清单升级
+  sudo bash infra/selfhost/scripts/upgrade-platform.sh --manifest ./ailab-release.json --attestation ./ailab-release.attestation.jsonl
   sudo bash infra/selfhost/scripts/upgrade-platform.sh --rollback             # 一键回滚到上一版本
 
 前置条件：先执行一次 sudo bash infra/selfhost/scripts/enable-updater.sh --approve
@@ -52,8 +54,8 @@ TOKEN="$(pwd -P)/runtime/updater-ipc/token"
   exit 1
 }
 
-SOCK="$SOCK" TOKEN="$TOKEN" ACTION="$ACTION" TARGET_TAG="$TARGET_TAG" MANIFEST_FILE="$MANIFEST_FILE" DRY_RUN="$DRY_RUN" python3 - <<'PY'
-import hashlib, hmac, http.client, json, os, secrets, socket, sys, time
+SOCK="$SOCK" TOKEN="$TOKEN" ACTION="$ACTION" TARGET_TAG="$TARGET_TAG" MANIFEST_FILE="$MANIFEST_FILE" ATTESTATION_FILE="$ATTESTATION_FILE" DRY_RUN="$DRY_RUN" python3 - <<'PY'
+import base64, hashlib, hmac, http.client, json, os, secrets, socket, sys, time
 from pathlib import Path
 
 sock_path = os.environ['SOCK']
@@ -61,6 +63,7 @@ token = Path(os.environ['TOKEN']).read_bytes()
 action = os.environ['ACTION']
 target_tag = os.environ.get('TARGET_TAG', '').strip()
 manifest_file = os.environ.get('MANIFEST_FILE', '').strip()
+attestation_file = os.environ.get('ATTESTATION_FILE', '').strip()
 dry_run = os.environ.get('DRY_RUN') == 'true'
 
 class UnixHTTPConnection(http.client.HTTPConnection):
@@ -127,13 +130,21 @@ if action == 'rollback':
 # Upgrade flow
 req = {'op': 'check', 'actor': 'host-cli'}
 if manifest_file:
-    req['envelope'] = json.loads(Path(manifest_file).read_text('utf-8'))
+    raw_manifest = Path(manifest_file).read_bytes()
+    if attestation_file:
+        raw_attest = Path(attestation_file).read_bytes()
+        req['envelope'] = {
+            'manifest': base64.b64encode(raw_manifest).decode('ascii'),
+            'attestation': base64.b64encode(raw_attest).decode('ascii'),
+        }
+    else:
+        req['envelope'] = json.loads(raw_manifest.decode('utf-8'))
 elif target_tag:
     if not target_tag.startswith('v'):
         target_tag = 'v' + target_tag
     req['tag'] = target_tag
 
-print(f'正在预检目标版本（{manifest_file or target_tag or "latest"}）...')
+print(f'正在预检目标版本及 SLSA 来源证明（{manifest_file or target_tag or "latest"}）...')
 code, plan = call(req)
 if code != 200:
     if plan.get('error') == 'NO_RELEASE_FOR_SOURCE':
@@ -142,7 +153,7 @@ if code != 200:
     raise SystemExit(f'预检失败 ({code}): {plan.get("error", plan)}')
 
 rel = plan['release']
-print(f'发现可升级版本：{rel["version"]} ({plan.get("mode", "ota")})')
+print(f'SLSA 来源证明校验通过！发现可升级版本：{rel["version"]} ({plan.get("mode", "ota")})')
 print(f'  Core  : {rel["components"].get("core")}')
 if 'worker' in rel['components']:
     print(f'  Worker: {rel["components"]["worker"]}')
