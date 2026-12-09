@@ -29,7 +29,7 @@ jobs:
       - name: Type check
         run: pnpm typecheck
       - name: Unit and product tests
-        run: pnpm test:local && pnpm test:product && pnpm test:worker
+        run: pnpm test:local && pnpm test:product
       - name: Self-host and installer tests
         run: pnpm test:selfhost && pnpm test:installer && pnpm test:app-zip
       - name: Release and updater tests

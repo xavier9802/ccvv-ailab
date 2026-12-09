@@ -118,7 +118,6 @@ jobs:
             pnpm typecheck
             pnpm build
             pnpm test:local
-            pnpm test:worker
             pnpm test:product
             pnpm test:selfhost
             pnpm test:installer

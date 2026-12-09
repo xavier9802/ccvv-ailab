@@ -12,17 +12,15 @@ CCVV AILAB 将独立开发的 Next.js 应用集中到统一门户与管理后台
 
 ## 核心能力
 
-| 模块 | V0.7.0 能力 |
+| 模块 | V0.8.0+ 核心能力 |
 | --- | --- |
-| 应用门户 | 统一入口、目录、账号与管理后台 |
-| App ZIP / Plugin ZIP | **V0.8.0 Plugin ZIP 2.0**：极简 `ailab.json`，自动绑定宿主机运行时，支持 macOS/Windows/Linux 一键打包，可选 PWA/SBOM，并支持策略授权的有状态插件（同时兼容 App ZIP 1.0） |
-| Native Runtime | Node.js 22 / Linux AMD64，独立容器、固定子路径、资源限制、健康检查 |
-| 应用生命周期 | 安装、启动、停止、更新、上一版本回滚及卸载，按包类型和已批准能力执行 |
-| PWA | 应用级 Manifest、Service Worker 与路径范围约束 |
-| 服务端配置 | 声明配置变量，管理员通过加密入口提交配置值 |
-| 有状态应用 | 经批准的签名 NPKG3 支持独立 PostgreSQL、持久化存储及受限迁移 |
-| 部署中心 | Direct Deploy 来源证明、精确基线校验、备份、镜像切换、健康检查与回滚 |
-| AI 辅助开发 | 专业开发规范、App Builder Skill、Native Builder、Runtime SDK、ZIP CLI |
+| 应用门户与后台 | 统一门户入口、账号权限、统一「应用管理」（整合插件安装、启停、更新、回滚与外部登记） |
+| Plugin ZIP 2.0 | 极简 `ailab.json`（可选 `adminPath`、`config`、`capabilities`），自动绑定宿主机运行时，支持 macOS/Windows/Linux 一键打包（同时兼容 App ZIP 1.0 与 NPKG2/3） |
+| Native Runtime | Node.js 22 / Linux AMD64，独立容器、固定子路径、资源限制、`/api/health` + `/api/ready` 身份探针 |
+| 服务端加密配置 | 声明配置变量，管理员通过自动启用的浏览器端加密通道提交配置值（支持轮换） |
+| 有状态插件 | 支持独立 PostgreSQL 数据库自动建库、目录级持久化存储 `/data`、快照备份与带库安全卸载 |
+| 平台一键更新 | GitHub Tag 自动构建不可变 GHCR 镜像 + GitHub Release（`ailab-release.json`），支持后台一键升级/回滚（零插件重启、失败自动回滚） |
+| AI 辅助开发 | 权威 V0.8.0 开发规范、App Builder Skill、跨平台 `ailab` CLI 与 Runtime SDK |
 
 ## 应用开发 · ZIP First
 
@@ -39,12 +37,12 @@ flowchart LR
 
 | 交付格式 | 用途 | 信任方式 |
 | --- | --- | --- |
-| App ZIP 1.0 | 默认无状态 Next.js 应用 | 管理员审核上传 |
-| NPKG3 | 有状态应用、发行者能力授权 | 独立发行者签名及服务器策略 |
-| NPKG2 | 历史应用兼容 | 原有签名校验 |
-| Direct Deploy / OTA | AILAB 平台自身更新 | 构建来源证明或签名 Feed |
+| **Plugin ZIP 2.0 (`ailab.json`)** | **默认推荐**：无状态与有状态 Next.js 插件（支持独立数据库、`/data`、`adminPath`） | 管理员审核上传 + 宿主机隔离策略授权 |
+| App ZIP 1.0 | 历史兼容无状态包 | 管理员审核上传 |
+| NPKG3 / NPKG2 | 公开应用市场与历史签名发行包 | 独立发行者 Ed25519 签名 |
+| GitHub Release + GHCR | AILAB 平台自身一键更新与回滚 | 固定仓库 + 不可变 `@sha256` 镜像摘要 |
 
-应用 ZIP 与平台部署 ZIP 不可混用。ZIP 导入不代表第三方发行者认证或代码安全认证；共享 Origin 仅适合可信应用。数据库、持久化文件、迁移等仍需获批的签名 NPKG3。
+应用插件 ZIP 与平台自身更新链路完全隔离。管理员自托管直装支持策略开启的免签名有状态能力（通过 `sudo bash infra/selfhost/scripts/enable-plugin-mode.sh --approve` 一键初始化）；公开应用市场仍要求签名 NPKG3。
 
 ### 开发者资源
 
@@ -81,13 +79,9 @@ sudo bash infra/selfhost/scripts/enable-plugin-mode.sh --approve
 
 默认生产目标：Linux / Docker Compose / PostgreSQL / Traefik。Core、Installer Worker 与宿主 Updater 职责分离，应用构建在生产环境之外执行。CloudBase 适配器作为历史模块保留，不再是默认生产依赖。
 
-- **已部署环境**：使用 [Deployment Center](infra/deployment-center/README.md) 检测版本或导入正式 ailab-deploy ZIP，通过预检后确认部署。包内包含 deployment.json 与 GitHub Attestation，按不可变摘要拉取镜像。
-- **新环境**：按 [Self-hosted 部署手册](infra/selfhost/README.md) 配置。安装器默认关闭，必须完成备份、HTTPS、运行时及信任策略验收后启用。
-- **故障恢复**：参见 [Updater 手册](infra/updater/README.md) 与 [安装器 Runbook](docs/INSTALLER-RUNBOOK.md)。保留数据库、配置、应用及 OTA 信任链；WorkBuddy 仅在首次初始化或需要服务器运维时介入。
-
-[V0.7.0 正式 Direct Deploy 构建](https://github.com/xavier9802/ccvv-ailab/actions/runs/48079101938) · [验收清单](docs/V0.7.0-ACCEPTANCE.md)
-
-本次发行绑定 V0.6.0 的实际 Core/Worker 不可变镜像。后续发行须绑定最新确认的生产基线，不以 Feed 发布版本代替。此次通过 Direct Deploy 交付，不宣称 OTA Feed 已更新至 V0.7.0。
+- **平台一键更新（推荐）**：推送 `vX.Y.Z` Git Tag 自动构建不可变 GHCR 镜像并发布 GitHub Release（[release-images.yml](.github/workflows/release-images.yml)）。宿主机首次执行 `sudo bash infra/selfhost/scripts/enable-updater.sh --approve` 后，即可在管理后台「系统更新」或通过 `sudo bash infra/selfhost/scripts/upgrade-platform.sh --latest` 一键升级与回滚（不重启业务插件容器）。
+- **新环境与插件模式**：按 [Self-hosted 部署手册](infra/selfhost/README.md) 完成基础部署后，执行 `sudo bash infra/selfhost/scripts/enable-plugin-mode.sh --approve` 一键开启免签名有状态插件模式。
+- **故障恢复与历史归档**：参见 [Updater 手册](infra/updater/README.md)、[安装器 Runbook](docs/INSTALLER-RUNBOOK.md) 与 [历史文档归档](docs/archive/README.md)（含 [V0.7.0 验收记录](docs/archive/V0.7.0-ACCEPTANCE.md)）。
 
 ## 本地开发
 

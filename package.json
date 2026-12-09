@@ -9,7 +9,6 @@
   "scripts": {
     "test:local": "node --test tests/unit/*.test.mjs",
     "test:schema": "python3 tests/unit/test_schema.py",
-    "demo:local": "node scripts/demo-local.mjs",
     "dev": "pnpm --filter @next-platform/web dev",
     "build": "pnpm --filter @next-platform/web build",
     "typecheck": "pnpm --filter @next-platform/web typecheck && pnpm --filter @next-platform/notes typecheck",

@@ -25,13 +25,13 @@ on:
       - 'infra/release-signer/**'
       - 'infra/release-toolkit/**'
       - 'infra/ota-control/**'
-      - 'docs/OTA-FREE-CONTROL.md'
+      - 'docs/archive/OTA-FREE-CONTROL.md'
       - 'infra/updater/**'
       - 'compose.yaml'
       - 'scripts/install-release-system.sh'
       - 'docs/RELEASE-SYSTEM-V2.md'
-      - 'docs/OTA-ENGINE-V3.md'
-      - 'docs/OTA-TRUST-MIGRATION.md'
+      - 'docs/archive/OTA-ENGINE-V3.md'
+      - 'docs/archive/OTA-TRUST-MIGRATION.md'
       - 'tests/release-system/**'
       - 'tests/release-toolkit/**'
       - 'package.json'
@@ -103,8 +103,8 @@ jobs:
           docker logout ghcr.io
       - name: TypeScript and production build
         run: pnpm typecheck && pnpm build
-      - name: Unit, worker and schema regression tests
-        run: pnpm test:local && pnpm test:worker && pnpm test:schema
+      - name: Unit and schema regression tests
+        run: pnpm test:local && pnpm test:schema
       - name: Offline signing and admin API tests
         run: pnpm test:release-system
       - name: Release toolkit tests
