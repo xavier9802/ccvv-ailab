@@ -11,3 +11,7 @@
 | CCVV AILAB 品牌及原创代码 | 权属及公开许可待确认 | LICENSE、TRADEMARK.md；不影响原上游许可 |
 
 其他第三方素材、模型或商业 SDK 应另行记录原始授权。不得把引用品牌、开源许可或 AI 生成内容视为商标许可。
+
+### V0.8.5 构建兼容修复
+
+Linux 自托管镜像采用 Debian bookworm（glibc）；锁文件为 Sharp / libvips 的 Linux 可选二进制记录明确的 `libc` 条件，防止 glibc 构建误装 musl 变体。保留全部原有版本和完整性摘要，不删除许可证门禁；musl 平台依赖仍可由匹配平台解析，若实际安装则需按其真实许可状态独立审查。依据：[上游平台构建说明](https://github.com/lovell/sharp-libvips)；[pnpm 锁文件平台条件](https://pnpm.io/lockfile-format)。此修复不授予公开再分发许可。
