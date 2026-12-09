@@ -317,7 +317,7 @@ export async function initPlugin(slug, options = {}) {
 
   await writeFile(
     join(targetDir, 'next.config.mjs'),
-    `/** @type {import('next').NextConfig} */\nconst nextConfig = {\n  output: 'standalone',\n  basePath: ${JSON.stringify(basePath)},\n};\n\nexport default nextConfig;\n`
+    `/** @type {import('next').NextConfig} */\nconst nextConfig = {\n  output: 'standalone',\n  basePath: ${JSON.stringify(basePath)},\n  images: { unoptimized: true },\n  outputFileTracingExcludes: {\n    '*': ['node_modules/sharp/**', 'node_modules/@img/**'],\n  },\n};\n\nexport default nextConfig;\n`
   );
 
   await writeFile(
@@ -366,7 +366,7 @@ export async function initPlugin(slug, options = {}) {
   if (withDb) {
     await writeFile(
       join(targetDir, 'app', 'api', 'ready', 'route.ts'),
-      `import { NextResponse } from 'next/server';\n\nexport const dynamic = 'force-dynamic';\n\nexport async function GET() {\n  const hasDb = Boolean(process.env.DATABASE_URL);\n  return NextResponse.json(\n    { status: hasDb ? 'ready' : 'not_configured' },\n    { status: hasDb ? 200 : 503, headers: { 'Cache-Control': 'no-store' } }\n  );\n}\n`
+      `import { NextResponse } from 'next/server';\n\nexport const dynamic = 'force-dynamic';\n\nexport async function GET() {\n  const hasDb = Boolean(process.env.DATABASE_URL);\n  return NextResponse.json(\n    {\n      status: hasDb ? 'ok' : 'not_configured',\n      ready: hasDb,\n      appId: process.env.AILAB_APP_ID ?? ${JSON.stringify(`app.ailab.${slug}`)},\n      version: process.env.AILAB_APP_VERSION ?? '1.0.0',\n      basePath: process.env.AILAB_BASE_PATH ?? ${JSON.stringify(basePath)},\n    },\n    { status: hasDb ? 200 : 503, headers: { 'Cache-Control': 'no-store' } }\n  );\n}\n`
     );
   }
 

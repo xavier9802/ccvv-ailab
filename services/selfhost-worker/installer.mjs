@@ -581,10 +581,9 @@ try {
   await fence();
 
   const startupPolicy = await policy();
-  if (
-    startupPolicy.enableNativeV5 === true &&
-    (env.NP_APP_CONFIG_UI_ENABLED === 'true' || startupPolicy.enableConfigIngress === true)
-  ) {
+  const configIngressDisabled =
+    startupPolicy.enableConfigIngress === false || env.NP_APP_CONFIG_UI_ENABLED === 'false';
+  if (!configIngressDisabled) {
     configIngress = await ensureConfigIngressKey();
   }
 

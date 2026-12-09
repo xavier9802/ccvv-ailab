@@ -94,8 +94,8 @@ Follow these rules while coding:
 - **Routing & Assets**: respect `basePath: '/apps/<slug>'` for internal links, API fetches, and static assets.
 - **Runtime**: use Node.js Server Runtime (not Edge Runtime). Prefer Server Components; use Client Components only for interactive UI.
 - **Health endpoints**:
-  - `GET /apps/<slug>/api/health` → HTTP 200 with `Cache-Control: no-store`.
-  - If `capabilities.database` is enabled: `GET /apps/<slug>/api/ready` → verify DB connectivity and return HTTP 200 (or 503 if not ready) with `Cache-Control: no-store`.
+  - `GET /apps/<slug>/api/health` → HTTP 200 with `Cache-Control: no-store` and JSON `{ status: "ok", appId, version, basePath }` (preferring `process.env.AILAB_APP_ID`, `AILAB_APP_VERSION`, `AILAB_BASE_PATH`).
+  - If `capabilities.database` is enabled: `GET /apps/<slug>/api/ready` → verify DB connectivity and return HTTP 200 (or 503 if not ready) with `Cache-Control: no-store` and the **exact same identity fields** `{ status: "ok", appId, version, basePath }` (installer probes `/api/ready` with the same identity checker as `/api/health`).
 - **Storage & Database**:
   - Use `process.env.APP_DATA_DIR` (container `/data`) for persistent files; never write persistent data to `/tmp` or `/app` (rootfs is read-only).
   - Use `process.env.DATABASE_URL` for PostgreSQL. You can either manage tables in app code (default `dbDataVersion: "1"` supports automatic snapshot upgrades) or declare additive migrations in `capabilities.dbSchema`.
