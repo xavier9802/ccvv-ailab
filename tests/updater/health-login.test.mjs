@@ -22,7 +22,7 @@ test('login native form is POST-only and fields are disabled until hydration',()
 });
 test('update controls include queued states and recovery gating',()=>{
  const src=read('apps/platform-web/app/update-panel.tsx');
- assert.match(src,/const locked=busy\|\|recovering/);
- assert.match(src,/'UPLOADING','QUEUED','RUNNING','NEEDS_ATTENTION'/);
- assert.match(src,/epoch!==generation\.current/);
+ assert.match(src,/const locked\s*=\s*busy\s*\|\|\s*recovering/);
+ assert.match(src,/'UPLOADING',\s*'QUEUED',\s*'RUNNING',\s*'NEEDS_ATTENTION'/);
+ assert.match(src,/epoch\s*!==\s*generation\.current/);
 });

@@ -1,4 +1,27 @@
-# AILAB Update Engine — operator runbook (V5 candidate)
+# AILAB Update Engine — operator runbook (V0.8.0+ GitHub Release & Legacy OTA)
+
+## Recommended Mode: GitHub Release + Immutable GHCR Digests (Zero Offline Signing)
+
+Starting in V0.8.0+, self-hosted instances no longer need offline Ed25519 signing keys, monotonic feed sequences, or an external Deployment Center subdomain for routine platform updates:
+
+1. **Publish**: Pushing a Git tag (`vX.Y.Z`) runs `.github/workflows/release-images.yml`, which tests the repository, pushes immutable `linux/amd64` `core` & `worker` images to GHCR (`@sha256:...`), and attaches `ailab-release.json` to the GitHub Release.
+2. **One-time host setup (WorkBuddy / root)**:
+   ```sh
+   sudo bash infra/selfhost/scripts/enable-updater.sh --approve
+   ```
+   This idempotently configures `/var/lib/ailab-updater` in `feedMode: "github-release"`, enables `ailab-updater.service`, sets `NP_UPDATE_ENABLED=true`, and smoothly recreates `core` without touching `db`, `gateway`, or installed plugin containers.
+3. **Upgrade or Rollback**:
+   - **Admin UI**: Open **管理控制台 → 系统更新** → **检查最新版本** → **立即更新** (or **恢复上一版本**).
+   - **Host CLI (shares identical IPC & state machine)**:
+     ```sh
+     sudo bash infra/selfhost/scripts/upgrade-platform.sh --latest
+     sudo bash infra/selfhost/scripts/upgrade-platform.sh --version v0.9.0
+     sudo bash infra/selfhost/scripts/upgrade-platform.sh --rollback
+     ```
+
+---
+
+## Legacy OTA Signed Feed Mode (V5 baseline)
 
 This overlay preserves the V5 Blue Orbit/NPAS 2.1 baseline. Core, Worker and an approved runtime can be upgraded through **管理控制台 → 系统更新**. The agent is a dedicated **host systemd service**, not the container agent mentioned in the earlier implementation record. It is a high-trust root service (Docker administration is host-equivalent). Only a read-only Unix socket directory is mounted into Core. The updater itself, Compose definitions, PostgreSQL major versions, Traefik, and OS packages still require reviewed operator maintenance.
 

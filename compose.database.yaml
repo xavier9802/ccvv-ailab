@@ -1,15 +1,10 @@
-# Optional database provisioning candidate; requires explicit operator setup and acceptance.
-# docker compose -f compose.yaml -f compose.database.yaml --profile installer ...
+# Legacy compatibility overlay: database network (`appdata`) and `NP_DATABASE_PROVISIONING`
+# are now unified directly in `compose.yaml` (enabled via `NP_DATABASE_PROVISIONING=true`
+# in `.env` and `./runtime/policy/db-admin-url` mounted read-only at `/policy/db-admin-url`).
+# Keeping this file ensures existing scripts passing `-f compose.yaml -f compose.database.yaml`
+# continue to work seamlessly.
 services:
-  db:
-    networks: [data, appdata]
   installer:
     environment:
       NP_DATABASE_PROVISIONING: 'true'
-      NP_DB_ADMIN_URL_FILE: /run/ailab-db-admin/url
-    volumes:
-      - ./runtime/policy/db-admin-url:/run/ailab-db-admin/url:ro
-networks:
-  appdata:
-    name: next-platform-appdata
-    internal: true
+      NP_DB_ADMIN_URL_FILE: /policy/db-admin-url

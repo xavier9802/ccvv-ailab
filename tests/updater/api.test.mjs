@@ -12,6 +12,7 @@ test('cross origin rejected',async()=>{assert.equal((await request({op:'check'},
 test('disabled by default',async()=>{assert.equal((await request(undefined,{}, {NP_UPDATE_ENABLED:'false'})).status,503)});
 test('apply requires confirmation and digest',async()=>{assert.equal((await request({op:'apply',digest:'b'.repeat(64)})).status,400);assert.equal((await request({op:'apply',confirm:true,digest:'bad'})).status,400);assert.equal((await request({op:'apply',confirm:true,digest:'b'.repeat(64)})).calls[0].digest,'b'.repeat(64))});
 test('no arbitrary operation or URL forwarding',async()=>{assert.equal((await request({op:'shell',cmd:'id'})).status,400);assert.deepEqual((await request({op:'check',url:'https://bad.example',cmd:'id'})).calls[0],{op:'check',actor:'admin'})});
+test('optional release tag is validated before forwarding to updater agent',async()=>{assert.equal((await request({op:'check',tag:'bad-tag'})).status,400);assert.equal((await request({op:'check',tag:'v0.9.0;rm -rf /'})).status,400);assert.deepEqual((await request({op:'check',tag:'v0.9.0'})).calls[0],{op:'check',actor:'admin',tag:'v0.9.0'})});
 test('offline envelope bounded',async()=>{assert.equal((await request({op:'check',envelope:{payload:'x'.repeat(300000)}})).status,413)});
 test('manual rollback explicit confirmation',async()=>{assert.equal((await request({op:'rollback'})).status,400);assert.equal((await request({op:'rollback',confirm:true})).status,200)});
 import {platformMaintenance} from '../../apps/platform-web/lib/maintenance.mjs';

@@ -1,0 +1,221 @@
+name: Release Platform Images (GHCR + GitHub Release)
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+-*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to publish (e.g. v0.8.1). Defaults to v<package.json version>.'
+        required: false
+        type: string
+      notes:
+        description: 'Optional release notes override'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+  packages: write
+  id-token: write
+  attestations: write
+
+concurrency:
+  group: release-platform-images-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify-and-publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22.16.0'
+
+      - name: Resolve release tag and version
+        id: meta
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REPO_OWNER: ${{ github.repository_owner }}
+          REPO_FULL: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re
+          from pathlib import Path
+
+          pkg_ver = json.loads(Path('package.json').read_text('utf-8'))['version']
+          ref_type = os.environ['REF_TYPE']
+          tag = os.environ['REF_NAME'] if ref_type == 'tag' else (os.environ['INPUT_TAG'].strip() or f'v{pkg_ver}')
+          if not re.fullmatch(r'v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?', tag):
+              raise SystemExit(f'Invalid release tag: {tag}')
+          version = tag[1:]
+          if ref_type == 'tag' and version != pkg_ver:
+              raise SystemExit(f'Tag version ({version}) does not match package.json ({pkg_ver})')
+
+          owner = os.environ['REPO_OWNER'].lower()
+          is_prerelease = '-' in version
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as out:
+              out.write(f'tag={tag}\n')
+              out.write(f'version={version}\n')
+              out.write(f'prerelease={"true" if is_prerelease else "false"}\n')
+              out.write(f'core_repo=ghcr.io/{owner}/ccvv-ailab-core\n')
+              out.write(f'worker_repo=ghcr.io/{owner}/ccvv-ailab-worker\n')
+          PY
+
+      - name: Install frozen dependencies
+        run: |
+          corepack enable
+          corepack prepare pnpm@10.11.0 --activate
+          pnpm install --frozen-lockfile
+
+      - name: Run quality and regression gates
+        run: |
+          pnpm typecheck
+          pnpm test:local
+          pnpm test:selfhost
+          pnpm test:installer
+          pnpm test:app-zip
+          pnpm test:updater
+          pnpm test:release-system
+          pnpm test:license
+          pnpm license:check
+
+      - name: Setup Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.11.1
+
+      - name: Login to GHCR
+        uses: docker/login-action@9780b0c442fbb1117ed29e0efdff1e18412f7567 # v3.3.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push Core image (linux/amd64)
+        id: core
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.17.0
+        with:
+          context: .
+          file: Dockerfile.selfhost
+          platforms: linux/amd64
+          push: true
+          provenance: mode=min
+          build-args: |
+            NP_BUILD_VERSION=${{ steps.meta.outputs.version }}
+          tags: |
+            ${{ steps.meta.outputs.core_repo }}:${{ steps.meta.outputs.tag }}
+            ${{ steps.meta.outputs.prerelease == 'false' && format('{0}:latest', steps.meta.outputs.core_repo) || '' }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ steps.meta.outputs.version }}
+
+      - name: Build and push Worker image (linux/amd64)
+        id: worker
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.17.0
+        with:
+          context: .
+          file: Dockerfile.worker
+          platforms: linux/amd64
+          push: true
+          provenance: mode=min
+          tags: |
+            ${{ steps.meta.outputs.worker_repo }}:${{ steps.meta.outputs.tag }}
+            ${{ steps.meta.outputs.prerelease == 'false' && format('{0}:latest', steps.meta.outputs.worker_repo) || '' }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ steps.meta.outputs.version }}
+
+      - name: Generate ailab-release.json manifest
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+          RELEASE_VERSION: ${{ steps.meta.outputs.version }}
+          CORE_REPO: ${{ steps.meta.outputs.core_repo }}
+          CORE_DIGEST: ${{ steps.core.outputs.digest }}
+          WORKER_REPO: ${{ steps.meta.outputs.worker_repo }}
+          WORKER_DIGEST: ${{ steps.worker.outputs.digest }}
+          REPO_FULL: ${{ github.repository }}
+          COMMIT_SHA: ${{ github.sha }}
+          INPUT_NOTES: ${{ inputs.notes }}
+        run: |
+          python3 - <<'PY'
+          import json, os, time
+          from pathlib import Path
+
+          core_ref = f"{os.environ['CORE_REPO']}@{os.environ['CORE_DIGEST']}"
+          worker_ref = f"{os.environ['WORKER_REPO']}@{os.environ['WORKER_DIGEST']}"
+          notes = os.environ.get('INPUT_NOTES', '').strip()
+          if not notes:
+              notes = f"CCVV AILAB {os.environ['RELEASE_TAG']} ({os.environ['COMMIT_SHA'][:12]})"
+
+          manifest = {
+              'format': 2,
+              'product': 'ccvv-ailab',
+              'version': os.environ['RELEASE_VERSION'],
+              'tag': os.environ['RELEASE_TAG'],
+              'repository': os.environ['REPO_FULL'],
+              'sourceCommit': os.environ['COMMIT_SHA'],
+              'publishedAt': int(time.time()),
+              'components': {
+                  'core': core_ref,
+                  'worker': worker_ref,
+              },
+              'migrations': [],
+              'notes': notes[:8000],
+              'rollbackCompatible': True,
+          }
+          Path('ailab-release.json').write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+          print(Path('ailab-release.json').read_text('utf-8'))
+          PY
+
+      - name: Attest ailab-release.json provenance
+        uses: actions/attest-build-provenance@1c608d11d69870c2092266b3f9a6f3abbf17002c # v2.2.3
+        with:
+          subject-path: ailab-release.json
+
+      - name: Publish GitHub Release with ailab-release.json
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+          RELEASE_VERSION: ${{ steps.meta.outputs.version }}
+          PRERELEASE: ${{ steps.meta.outputs.prerelease }}
+          CORE_REF: ${{ steps.meta.outputs.core_repo }}@${{ steps.core.outputs.digest }}
+          WORKER_REF: ${{ steps.meta.outputs.worker_repo }}@${{ steps.worker.outputs.digest }}
+        run: |
+          cat > release-body.md <<EOF
+          ## CCVV AILAB ${RELEASE_TAG}
+
+          ### Immutable GHCR Images (linux/amd64)
+          - **Core**: \`${CORE_REF}\`
+          - **Worker / Installer**: \`${WORKER_REF}\`
+
+          ### Host Upgrade
+          - 管理后台 **系统更新** 可直接发现并一键升级到此版本（自动备份、零插件重启、失败自动回滚）。
+          - 或在宿主机执行：
+            \`\`\`bash
+            sudo bash infra/selfhost/scripts/upgrade-platform.sh --version ${RELEASE_TAG}
+            \`\`\`
+          EOF
+
+          if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
+            gh release upload "${RELEASE_TAG}" ailab-release.json --clobber
+            gh release edit "${RELEASE_TAG}" --notes-file release-body.md
+          else
+            EXTRA_FLAGS=""
+            if [[ "${PRERELEASE}" == "true" ]]; then
+              EXTRA_FLAGS="--prerelease"
+            fi
+            gh release create "${RELEASE_TAG}" ailab-release.json \
+              --title "CCVV AILAB ${RELEASE_TAG}" \
+              --notes-file release-body.md \
+              ${EXTRA_FLAGS}
+          fi
