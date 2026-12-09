@@ -1,58 +1,73 @@
-# AILAB V0.7.0 应用开发与 ZIP 打包快速指南
+# AILAB V0.8.0 插件化应用开发与打包快速指南（Plugin ZIP 2.0）
 
-**默认路线：App ZIP 1.0。** 适用于管理员直接审核安装的无状态 Next.js standalone 应用，不需要逐应用发行者签名。ZIP 不是免审核包；管理员仍须审查源码、依赖、权限、SBOM、许可证并确认信任。
+**默认路线：Plugin ZIP 2.0（`ailab.json`）。** 对标 Discuz! 插件开发体验：开发者或 AI Agent 只需要按约定写标准 Next.js 应用 + 极简 `ailab.json`，在 **macOS / Windows / Linux** 上一条命令打包成 `.zip`，管理员在后台上传并确认权限即可上线，无需签名、无需手填服务器镜像摘要、不强制 SBOM 或 PWA。
 
-完整专业规范：[CCVV AILAB 应用开发规范 V0.7.0](https://github.com/xavier9802/ccvv-ailab/blob/main/docs/APP-DEVELOPMENT-STANDARD-V0.7.0.md)。
+平台仍完全保留容器强隔离（非 root、只读根文件系统、无宿主端口、CPU/内存/PID 限额）、ZIP 安全校验、加密配置通道，以及 App ZIP 1.0 和签名 NPKG2/NPKG3 向后兼容。
 
-## 适用范围
+---
 
-- Next.js standalone，Linux AMD64，Node.js 22 已批准共享运行时。
-- basePath 固定为 /apps/your-slug，应用有自己的 PWA Manifest 和 Service Worker。
-- 无状态应用；可选声明服务端配置变量，配置值由管理员通过加密入口录入。
-- 不包含 PostgreSQL、持久化文件、数据库迁移或发行者能力授权。
-- ZIP 不支持公开市场的已签名发行流程。
+## 三步上线
 
-需要数据库、持久化文件或迁移时，使用签名 NPKG3；不要把业务数据放进容器临时目录。
+### 1. 一键初始化插件项目
 
-## 构建前检查
+```sh
+node scripts/ailab.mjs init my-tool --name "我的工具"
+# 如需要持久化文件目录或独立数据库，可直接附带：
+node scripts/ailab.mjs init my-tool --name "我的工具" --with-storage --with-db
+```
 
-- 使用受控、一次性的 Linux AMD64 / Node.js 22 / 非 root 构建环境。
-- 工作区只保留一个锁文件：npm package-lock.json 或 pnpm pnpm-lock.yaml；pnpm 根 package.json 固定精确版本。
-- Next 配置 output: standalone、正确的 basePath；Monorepo 设置工作区内的 outputFileTracingRoot。
-- 应用目录提供 public/manifest.webmanifest、public/sw.js、本地 PWA 图标、licenses/。
-- 准备真实 SPDX 2.2/2.3 SBOM。Builder 不会自动生成 SBOM，也不会代替许可证审核。
-- runtimeDigest 必须从服务器只读信任策略中取得，不能使用示例中的全零摘要。
+生成的 `ailab.json` 只需最核心字段：
 
-## 标准命令
+```json
+{
+  "slug": "my-tool",
+  "name": "我的工具",
+  "version": "1.0.0",
+  "description": "一句话说明应用用途"
+}
+```
 
-从 AILAB 源码工具仓库根目录执行。OUT 必须是一个不存在的新目录。
+平台自动按约定推导：`id`（默认 `app.ailab.<slug>`）、`basePath`（固定 `/apps/<slug>`）、`entrypoint`（自动探测 `server.js`）、默认配额（`256 MiB / 0.25 CPU`）以及宿主机当前批准的不可变 Node.js 22 运行时镜像（无需填写 `runtimeDigest`）。
 
-~~~bash
-node scripts/native-builder.mjs doctor "$WORKSPACE" "$PROJECT" "$NPKG3_MANIFEST"
+### 2. 本地开发与一键打包（macOS / Windows / Linux 通用）
 
-node scripts/native-builder.mjs prepare \
-  "$WORKSPACE" "$PROJECT" "$NPKG3_MANIFEST" \
-  "$REVIEWED_SBOM" "$OUT" --build --install
+```sh
+cd my-tool
+npm install
+npm run dev
 
-node scripts/app-zip.mjs pack \
-  "$OUT/stage" "$OUT/manifest.json" "$OUT/app.zip"
+# 构建并打包为标准插件 ZIP（输出到 dist/my-tool-1.0.0.zip）
+node /path/to/ccvv-ailab/scripts/ailab.mjs pack .
+```
 
-node scripts/app-zip.mjs inspect "$OUT/app.zip"
-sha256sum "$OUT/app.zip"
-~~~
+- **纯 JS/TS Next.js 应用**：直接在 macOS / Windows / Linux 上一键打包即可。
+- **包含原生 C++ 二进制模块（如 `sharp`、`bcrypt`、`better-sqlite3`）**：`ailab pack` 会自动检测非 Linux 的 `.node`/`.dylib`/`.dll` 并提示追加 `--docker`，由 CLI 自动在 `linux/amd64` Node 22 容器中构建并打包：
+  ```sh
+  node /path/to/ccvv-ailab/scripts/ailab.mjs pack . --docker
+  ```
 
-doctor 只做静态预检；prepare 才会执行锁定依赖安装、真实 Next 构建和 standalone staging。--install 必须与 --build 一起使用。构建过程会执行项目脚本，不是沙箱；不得提供生产密钥、OTA 私钥或 Docker Socket。
+### 3. 后台上传启用
 
-## ZIP 结构与安全边界
+登录 AILAB 管理后台 → **应用安装与插件中心** → 选择 `dist/<slug>-<version>.zip`：
+1. 后台自动解析 `ailab.json`，展示应用名称、版本、路由路径、资源配额和申请能力；
+2. 若声明了 `config` 配置项，直接在表单填写（经浏览器端公钥加密传输，绝不写入插件包）；
+3. 若申请了独立 PostgreSQL 数据库或 `/data` 持久化存储，勾选权限授权确认框（需宿主机 `runtime/policy/installer-trust.json` 开启 `"allowAdminUnsignedStateful": true`）；
+4. 点击 **上传并安装**，完成隔离运行与健康检查后即上线。后续迭代提高 `version` 重新打包上传即可一键升级与回滚。
 
-~~~text
-app.zip
-├── manifest.json
-├── payload/
-├── licenses/
-└── sbom.spdx.json
-~~~
+---
 
-上限：压缩包 200 MiB、解压总量 384 MiB、单文件 96 MiB、最多 12,000 个条目。安装端还会校验路径、ZIP 结构、CRC、PWA、SPDX 和已批准运行时。
+## 按需扩展能力
 
-App ZIP 是 unsigned admin-admitted package：包摘要用于完整性识别，不代表发行者身份。管理员必须审核后上传。数据库、持久化存储、迁移和发行者能力仍使用签名 NPKG3。平台 Core/Worker OTA 与普通应用 ZIP 是两套独立机制。
+完整配置与能力示例见 [ailab.example.json](./ailab.example.json)：
+
+- **`config`**（可选）：声明服务端环境变量 `{ name, label?, description?, required?, secret? }`，配置值由管理员在后台加密录入。
+- **`capabilities.storage`**（可选）：设为 `true`（默认 256 MiB + 缓存）或 `{ quotaMiB, cache, dataVersion }`，容器内通过 `APP_DATA_DIR`（`/data`）读写持久化文件。默认要求宿主机通过 `scripts/provision-app-storage.mjs` 预分配独立 ext4 卷；若希望彻底免运维一键直装，可在宿主机 `runtime/policy/installer-trust.json` 中同时开启 `"allowAdminUnsignedStorageDirectory": true` 启用目录级自动存储。
+- **`capabilities.database`**（可选）：设为 `true` 或 `{ dataVersion: "1" }`，为应用分配独立隔离 PostgreSQL 数据库与受限角色（通过 `DATABASE_URL` 访问），需提供 `/api/ready` 接口；可自行管理表结构，也可配合 `capabilities.dbSchema` 声明增量化建表迁移，均支持带自动快照的升级与回滚。
+- **PWA**（可选）：在 `public/` 下放入 `manifest.webmanifest`、`sw.js` 与图标即自动启用，不放也可正常上线。
+- **SBOM / `licenses/`**（可选）：管理员直装不强制要求；公开发行至应用市场时仍须走签名 NPKG3 审核流程。
+
+## 安全边界说明
+
+- 插件包永远不能自行指定容器镜像、启动命令、宿主端口、网络或任意宿主机挂载目录。
+- ZIP 解压强制拦截路径穿越（`..`）、符号链接逃逸、ZIP64/加密项、大小写与路径碰撞、`.env*`/`.git` 敏感文件及超限体积（压缩包 ≤ 200 MiB、解压 ≤ 384 MiB、单文件 ≤ 96 MiB、条目 ≤ 12,000）。
+- 平台自身升级（Direct Deploy / OTA）与业务插件包完全分离，信任链保持不变。

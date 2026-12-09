@@ -1,9 +1,9 @@
 {
-  "version": "0.7.0",
+  "version": "0.8.0",
   "channel": "stable",
   "stage": "stable",
   "worker": true,
-  "notes": "CCVV AILAB V0.7.0：ZIP First 应用交付体系。管理员可直接导入经过审核的 Next.js standalone ZIP，无需逐应用发行者签名；保留应用隔离、PWA、配置加密、容量限制和健康检查。数据库、持久化存储、迁移及发布者能力仍使用签名 NPKG3。平台 OTA 信任链不变；本次通过 Deployment Center Direct Deploy 交付 Core / Worker，不发布或重写 OTA Feed。",
+  "notes": "CCVV AILAB V0.8.0：Plugin ZIP 2.0 极简插件交付体系（ailab.json）。支持 macOS/Windows/Linux 跨平台 ailab init/pack 一键打包、宿主机自动绑定运行时摘要（兼容运行时轮换）、可选 PWA/SBOM、策略授权的有状态数据库与存储插件，并完成核心代码可读性格式化与版本号统一。完整兼容 App ZIP 1.0、签名 NPKG2/NPKG3 与平台 OTA/Direct Deploy 信任链。",
   "rollbackCompatible": true,
   "waivers": {},
   "catchupCompatibility": null

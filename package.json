@@ -1,6 +1,6 @@
 {
   "name": "next-platform",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
   "packageManager": "pnpm@10.11.0",
   "engines": {
@@ -35,6 +35,7 @@
     "app:release": "node scripts/app-release.mjs",
     "fleet:agent": "node scripts/node-agent.mjs",
     "app:zip": "node scripts/app-zip.mjs",
+    "ailab": "node scripts/ailab.mjs",
     "test:app-zip": "node --test tests/installer/app-zip.test.mjs"
   },
   "license": "UNLICENSED"

@@ -1,14 +1,14 @@
-# Native Builder 3.0 · AILAB V0.7.0 应用构建指南
+# Native Builder 3.0 · AILAB V0.8.0 高级构建与签名 NPKG3 指南
 
-Native Builder 3.0 负责 Next.js 工程预检、锁定依赖安装、standalone 构建、应用目录 staging 和证据摘要。默认使用 App ZIP 1.0；仅有状态或发行者能力授权需求时才使用签名 NPKG3。
+> **提示**：日常个人/团队/AI 开发应用请优先使用更简单的 **Plugin ZIP 2.0（`ailab init` / `ailab pack`）**，见 [快速指南](./app-zip-guide.md)。本文档适用于需要严格外部 Linux 构建、SPDX 证据审核或公开应用市场 **签名 NPKG3** 发布的场景。
+
+Native Builder 3.0 负责 Next.js 工程预检、锁定依赖安装、standalone 构建、应用目录 staging 和证据摘要。
 
 ## 01. 先选择交付路线
 
-### App ZIP 1.0（默认）
+### Plugin ZIP 2.0（默认） / App ZIP 1.0（兼容）
 
-适用：无状态 Next.js standalone 应用、应用级 PWA、可选服务端配置声明。ZIP 不做发行者签名，由登录管理员审核并直接导入。
-
-不适用：PostgreSQL、持久化文件、数据库迁移、状态迁移或发行者能力授权。不能用于公开市场的签名发行。
+适用：管理员直接审核安装的 Next.js standalone 应用（无状态及宿主机策略授权的有状态插件）。ZIP 不做发行者签名，由登录管理员在后台确认权限后导入。不能用于公开市场的签名发行。
 
 ### NPKG3（有状态/授权能力）
 

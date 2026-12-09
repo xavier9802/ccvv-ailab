@@ -2,11 +2,11 @@
 
 **面向 Next.js 的轻量级应用管理与运行平台**
 
-![Version](https://img.shields.io/badge/version-V0.7.0-2563eb) ![Runtime](https://img.shields.io/badge/runtime-Node.js%2022-43853d) ![Delivery](https://img.shields.io/badge/app%20delivery-ZIP%20First-64748b)
+![Version](https://img.shields.io/badge/version-V0.8.0-2563eb) ![Runtime](https://img.shields.io/badge/runtime-Node.js%2022-43853d) ![Delivery](https://img.shields.io/badge/app%20delivery-Plugin%20ZIP%202.0-64748b)
 
 CCVV AILAB 将独立开发的 Next.js 应用集中到统一门户与管理后台，提供标准应用包、受控运行环境、应用生命周期管理及平台升级能力。面向个人开发者、团队和 AI Coding Agent，支持自托管部署。
 
-**当前版本：V0.7.0（ZIP First）。** 从 V0.6.0 升级的 Direct Deploy 构建已完成，平台部署已由项目管理员确认。普通无状态应用无需逐应用签名，管理员审核后即可上传标准 ZIP。平台部署成功不等于所有应用已完成生产验收。
+**当前版本：V0.8.0（Plugin ZIP 2.0 · 极简插件化交付）。** 开发者或 AI Agent 可在 macOS / Windows / Linux 上使用 `ailab init` / `ailab pack` 一键生成并打包标准 Next.js 插件 ZIP（仅需 `ailab.json` 3–4 个业务字段，无需签名、无需手填 `runtimeDigest`、PWA/SBOM 按需可选），管理员在后台预览权限并确认后即可一键部署（支持通过宿主机策略开关开启免签名有状态数据库/持久存储能力）。同时完全向后兼容 App ZIP 1.0、签名 NPKG2/NPKG3 与平台 Direct Deploy / OTA 信任链。
 
 [专业开发规范](docs/APP-DEVELOPMENT-STANDARD-V0.7.0.md) · [AI Agent Skill](.agents/skills/ailab-app-builder/SKILL.md) · [快速开发指南](apps/platform-web/public/developer/app-zip-guide.md) · [平台部署中心](infra/deployment-center/README.md)
 
@@ -15,7 +15,7 @@ CCVV AILAB 将独立开发的 Next.js 应用集中到统一门户与管理后台
 | 模块 | V0.7.0 能力 |
 | --- | --- |
 | 应用门户 | 统一入口、目录、账号与管理后台 |
-| App ZIP 1.0 | 管理员审核后直接导入无发行者签名的 Next.js standalone 应用 |
+| App ZIP / Plugin ZIP | **V0.8.0 Plugin ZIP 2.0**：极简 `ailab.json`，自动绑定宿主机运行时，支持 macOS/Windows/Linux 一键打包，可选 PWA/SBOM，并支持策略授权的有状态插件（同时兼容 App ZIP 1.0） |
 | Native Runtime | Node.js 22 / Linux AMD64，独立容器、固定子路径、资源限制、健康检查 |
 | 应用生命周期 | 安装、启动、停止、更新、上一版本回滚及卸载，按包类型和已批准能力执行 |
 | PWA | 应用级 Manifest、Service Worker 与路径范围约束 |
@@ -59,26 +59,20 @@ flowchart LR
 | [Runtime SDK](sdk/native/README.md) | 运行身份、健康接口及经授权能力 |
 | [质量规范](docs/QUALITY_STANDARD.md) / [AGENTS.md](AGENTS.md) | Performance First、PWA by Default、Agent 工程约束 |
 
-### 标准应用包
-
-```text
-app.zip
-├── manifest.json
-├── payload/
-├── licenses/
-└── sbom.spdx.json
-```
-
-在受控、非 root 的 Linux AMD64 / Node.js 22 外部环境构建。以下命令使用真实批准的 runtime digest、锁定依赖与审核后的 SPDX 文件；OUT 为工作区外尚不存在的目录。
+### 极简插件开发（三步上线）
 
 ```sh
-node scripts/native-builder.mjs doctor "$WORKSPACE" "$PROJECT" "$NPKG3_MANIFEST"
-node scripts/native-builder.mjs prepare "$WORKSPACE" "$PROJECT" "$NPKG3_MANIFEST" "$REVIEWED_SBOM" "$OUT" --build --install
-node scripts/app-zip.mjs pack "$OUT/stage" "$OUT/manifest.json" "$OUT/app.zip"
-node scripts/app-zip.mjs inspect "$OUT/app.zip"
+# 1. 初始化标准插件项目（可选 --with-storage / --with-db / --with-pwa）
+node scripts/ailab.mjs init my-tool --name "我的工具"
+
+# 2. 本地开发并一键打包（macOS / Windows / Linux 通用；含原生模块加 --docker）
+node scripts/ailab.mjs pack ./my-tool
+
+# 3. 校验插件包后，在 AILAB 后台直接上传安装
+node scripts/ailab.mjs inspect ./my-tool/dist/my-tool-1.0.0.zip
 ```
 
-Native Builder 输入 Manifest 使用 0.5.x ABI，ZIP packer 转换为 App ZIP 1.0（0.7.x）。构建工具不会替代真实 SBOM 与许可证审核。Skill 已进入源码仓库，外部 Agent 仍须导入或读取并获取工具；一站式 App Factory 2.0、完整 SBOM 自动生成及运行时摘要自动获取尚非正式交付能力。
+兼容旧版 App ZIP 1.0（`scripts/native-builder.mjs` + `scripts/app-zip.mjs`）和签名 NPKG3 路线，详见 [快速开发指南](apps/platform-web/public/developer/app-zip-guide.md) 与 [ailab.example.json](apps/platform-web/public/developer/ailab.example.json)。
 
 ## 平台部署与升级
 

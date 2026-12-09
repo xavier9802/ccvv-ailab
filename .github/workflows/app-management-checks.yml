@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - 'apps/platform-web/app/**'
+      - 'scripts/ailab.mjs'
+      - 'scripts/app-zip.mjs'
       - 'scripts/build-native.mjs'
       - 'scripts/native-builder.mjs'
       - 'scripts/provision-app-storage.mjs'
@@ -44,8 +46,8 @@ jobs:
         run: pnpm test:product && node --test tests/unit/routing.test.mjs tests/unit/identity.test.mjs
       - name: Self-host regression tests
         run: pnpm test:selfhost
-      - name: Installer regression tests
-        run: pnpm test:installer
+      - name: Installer and Plugin ZIP regression tests
+        run: pnpm test:installer && pnpm test:app-zip
 
       - name: Real Next standalone compatibility smoke (no publish)
         run: node tests/runtime-compat/standalone-smoke.mjs

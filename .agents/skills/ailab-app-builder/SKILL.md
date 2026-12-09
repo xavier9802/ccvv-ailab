@@ -1,9 +1,9 @@
 ---
 name: ailab-app-builder
-description: Build, modify, test and package deployable Next.js applications for CCVV AILAB V0.7.0. Use when the user describes an app idea, asks to create an AILAB app, or wants an existing AILAB app changed and packaged. Default to unsigned administrator-admitted App ZIP 1.0; use signed NPKG3 only for approved stateful/capability-bearing apps.
+description: Build, modify, test and package deployable Next.js plugin applications for CCVV AILAB V0.8.0. Use when the user describes an app idea, asks to create an AILAB plugin/app, or wants an existing AILAB app changed and packaged. Default to Plugin ZIP 2.0 (ailab.json) via scripts/ailab.mjs (supports macOS, Windows, and Linux; stateless and host-policy-approved stateful apps); use signed NPKG3 for public marketplace publishing.
 ---
 
-# AILAB App Builder Skill — V0.7.0
+# AILAB App Builder Skill — V0.8.0 (Plugin ZIP 2.0)
 
 ## Goal
 
@@ -38,20 +38,20 @@ Do not ask the user to fill a long form. Make safe, reversible assumptions and s
 
 ## 2. Choose the package profile
 
-### Default: App ZIP 1.0
+### Default: Plugin ZIP 2.0 (`ailab.json`, Discuz!-style simple plugin)
 
-Use for administrator-managed, stateless Next.js standalone apps:
-- Linux AMD64 / Node.js 22 approved shared runtime;
-- app-scoped basePath /apps/your-slug;
-- PWA manifest and service worker;
-- optional declared server configuration;
-- no database, persistent storage, schema migrations or publisher-scoped capabilities.
+Use for administrator-managed Next.js standalone plugins (both stateless and, when host policy enables `allowAdminUnsignedStateful`, stateful database/storage apps):
+- Create with `node scripts/ailab.mjs init <slug>` (add `--with-db`, `--with-storage`, `--with-pwa` as needed);
+- Only `slug`, `name`, and `version` are required in `ailab.json`; the host automatically binds the approved immutable Node.js 22 runtime (never ask the user for `runtimeDigest`);
+- `basePath` is `/apps/<slug>`; PWA (`manifest.webmanifest` + `sw.js`), `sbom.spdx.json`, and `licenses/` are optional (validated automatically if present);
+- Package on macOS, Windows, or Linux with `node scripts/ailab.mjs pack <dir>` (append `--docker` if native `.node` addons are used);
+- Upload `dist/<slug>-<version>.zip` in the AILAB admin installer UI, review capability badges, enter encrypted config values, confirm consent, and deploy.
 
-ZIP is unsigned. The authenticated AILAB administrator reviews the app and explicitly accepts the trust boundary before upload. ZIP SHA-256 is integrity identification, not publisher authentication. Do not publish unsigned ZIP through marketplace workflows.
+ZIP is unsigned (admin-admitted). Do not publish unsigned ZIPs through public marketplace workflows.
 
-### Escalate only when required: signed NPKG3
+### Escalate to signed NPKG3 only when required
 
-Use only if the product truly needs PostgreSQL, persistent file storage, schema migrations or publisher-delegated capabilities. Confirm the exact capability and platform approval first. NPKG3 needs an approved publisher key, app ID and policy permissions. Never create, request, store or invent a production private key. If the required policy/approval is absent, report BLOCKED rather than silently degrading the data model.
+Use signed NPKG3 when distributing through the public curated Application Marketplace or when the target host keeps `allowAdminUnsignedStateful` disabled for stateful apps. Never create, request, store or invent a production private key.
 
 Never confuse app packaging with platform OTA. ailab-deploy / Direct Deploy updates AILAB Core and Worker; App ZIP installs a business application.
 
