@@ -18,7 +18,7 @@ services:
       - pgdata:/var/lib/postgresql/data
       - ./infra/selfhost/001-init.sql:/docker-entrypoint-initdb.d/001-init.sql:ro
       - ./infra/selfhost/002-role.sh:/docker-entrypoint-initdb.d/002-role.sh:ro
-    networks: [data]
+    networks: [data, appdata]
     mem_limit: 256m
     memswap_limit: 256m
     cpus: '0.65'
@@ -147,6 +147,8 @@ services:
       NP_MANAGED_ENABLED: ${NP_MANAGED_ENABLED:-false}
       NP_INSTALLER_HOST_ROOT: ${NP_INSTALLER_HOST_ROOT:-/opt/next-platform/runtime/installer}
       NP_APP_CONFIG_UI_ENABLED: ${NP_APP_CONFIG_UI_ENABLED:-true}
+      NP_DATABASE_PROVISIONING: ${NP_DATABASE_PROVISIONING:-false}
+      NP_DB_ADMIN_URL_FILE: ${NP_DB_ADMIN_URL_FILE:-/policy/db-admin-url}
       NODE_OPTIONS: --max-old-space-size=80
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
@@ -187,6 +189,9 @@ networks:
   ingress:
     name: next-platform-ingress
   data:
+    internal: true
+  appdata:
+    name: next-platform-appdata
     internal: true
 volumes:
   pgdata:

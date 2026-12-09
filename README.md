@@ -2,13 +2,22 @@
 
 **面向 Next.js 的轻量级应用管理与运行平台**
 
-![Version](https://img.shields.io/badge/version-V0.8.1-2563eb) ![Runtime](https://img.shields.io/badge/runtime-Node.js%2022-43853d) ![Delivery](https://img.shields.io/badge/app%20delivery-Plugin%20ZIP%202.0-64748b)
+![Version](https://img.shields.io/badge/version-V0.8.5-2563eb) ![Runtime](https://img.shields.io/badge/runtime-Node.js%2022-43853d) ![Delivery](https://img.shields.io/badge/app%20delivery-Plugin%20ZIP%202.0-64748b)
 
 CCVV AILAB 将独立开发的 Next.js 应用集中到统一门户与管理后台，提供标准插件包、受控运行环境、应用生命周期管理及平台升级能力。面向个人开发者、团队与 AI Coding Agent，支持自托管部署。
 
-**当前源码版本：V0.8.1 · Plugin ZIP 2.0。** 借鉴 Discuz! 插件开发体验：开发者在自己的环境中开发、构建并打包 Next.js 插件，管理员在 AILAB 后台上传 ZIP、确认权限并安装。普通插件无需发行者签名；有状态插件也可在宿主策略明确允许且管理员确认后免签名安装。
+**当前源码版本：V0.8.5 · Plugin ZIP 2.0。** 借鉴 Discuz! 插件开发体验：开发者在自己的环境中开发、构建并打包 Next.js 插件，管理员在 AILAB 后台上传 ZIP、确认权限并安装。普通插件无需发行者签名；有状态插件也可在宿主策略明确允许且管理员确认后免签名安装。
 
 [专业开发规范 V0.8.0](docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md) · [Plugin ZIP 2.0 契约](docs/PLUGIN-ZIP-2.0.md) · [V0.8.0 快速开发指南](apps/platform-web/public/developer/app-zip-guide.md) · [App Builder Skill](.agents/skills/ailab-app-builder/SKILL.md) · [开发者入口](apps/platform-web/public/developer/guide.md) · [部署中心](infra/deployment-center/README.md) · [更新日志](CHANGELOG.md)
+
+## V0.8.5 更新内容
+
+- **统一应用管理**：整合安装、外部登记、应用信息编辑、启停、更新及回滚，管理台界面重构。
+- **插件管理入口**：Plugin ZIP 2.0 新增可选 `adminPath`，限定在应用自身路径；应用运行时提供独立管理入口。
+- **有状态应用卸载**：数据库插件卸载要求明确确认数据库保留；Compose 与数据库网络配置调整，需按生产实际配置核验。
+- **系统更新**：新增 GitHub Release / GHCR 更新界面和工具链原型。宿主尚缺少强制来源证明验证，V0.8.5 保持该通道禁用；继续使用已存在的 Direct Deploy 或签名 OTA。
+- **工程清理**：移除历史 CloudBase provider、旧 deployment-worker 及相应依赖/测试，归档历史文档。
+- **兼容修复**：保留 V0.8.1 的真实数据库就绪检查、配置原子写入和已登记版本配置保护。
 
 ## V0.8.1 安装体验修复
 
@@ -147,7 +156,7 @@ V0.8.0 不再把发行者签名作为管理员直装有状态插件的唯一途�
 | [Plugin ZIP / App ZIP 实现](packages/contracts/app-zip.mjs) | 包格式、校验与能力声明的实际代码 |
 | [Runtime SDK](sdk/native/README.md) | 应用身份、健康接口及批准能力 |
 | [Native Builder 3.0](apps/platform-web/public/developer/native-builder-guide.md) | 传统构建与签名 NPKG3 路线 |
-| [V0.7.0 专业开发规范](docs/APP-DEVELOPMENT-STANDARD-V0.7.0.md) / [App ZIP 1.0 契约](docs/APP-ZIP-1.0.md) | 历史兼容参考；不能覆盖 V0.8.0 新插件规则 |
+| [V0.7.0 专业开发规范](docs/archive/APP-DEVELOPMENT-STANDARD-V0.7.0.md) / [App ZIP 1.0 契约](docs/APP-ZIP-1.0.md) | 历史兼容参考；不能覆盖 V0.8.0 新插件规则 |
 | [质量规范](docs/QUALITY_STANDARD.md) / [AGENTS.md](AGENTS.md) | Performance First、PWA 推荐实践及工程约束 |
 
 V0.8.0 专业开发规范、Plugin ZIP 2.0 契约、App Builder Skill、AGENTS.md 与快速指南统一采用新版开发流程。V0.7.0 文档仅供历史兼容参考；平台能力以实际代码和验证结果为准。
@@ -165,7 +174,7 @@ V0.8.0 专业开发规范、Plugin ZIP 2.0 契约、App Builder Skill、AGENTS.m
 
 ## 平台部署与升级
 
-默认生产目标：Linux / Docker Compose / PostgreSQL / Traefik。Core、Installer Worker 与宿主 Updater 职责分离；CloudBase 作为历史适配器保留。
+默认生产目标：Linux / Docker Compose / PostgreSQL / Traefik。Core、Installer Worker 与宿主 Updater 职责分离；历史 CloudBase 适配器及旧 deployment-worker 已移除。
 
 - **已部署环境**：通过 [Deployment Center](infra/deployment-center/README.md) 检测版本或导入正式 ailab-deploy ZIP，完成预检后确认部署。标准制品包含 deployment.json 与 GitHub Attestation，按不可变镜像摘要拉取镜像。
 - **新环境**：按 [Self-hosted 部署手册](infra/selfhost/README.md) 配置，完成备份、HTTPS、运行时及信任策略验收后启用安装器（默认关闭）。
@@ -176,11 +185,12 @@ V0.8.0 专业开发规范、Plugin ZIP 2.0 契约、App Builder Skill、AGENTS.m
 | 事项 | 证据 |
 | --- | --- |
 | V0.8.0 正式 Direct Deploy | [构建 48218483894](https://github.com/xavier9802/ccvv-ailab/actions/runs/48218483894)，已生成来源证明 ZIP |
-| V0.8.1 正式发行 | 以对应提交的 [Actions](https://github.com/xavier9802/ccvv-ailab/actions) 结果及 ailab-deploy 制品为准 |
-| V0.8.1 升级基线 | 精确绑定上一正式发行 V0.8.0 Core / Worker 不可变镜像；生产预检须匹配实际部署状态 |
+| V0.8.1 正式发行 | [正式构建 48238098093](https://github.com/xavier9802/ccvv-ailab/actions/runs/48238098093)，已生成 [Direct Deploy ZIP](https://github.com/xavier9802/ccvv-ailab/actions/runs/48238098093/artifacts/16253831299) |
+| V0.8.5 正式发行 | 以合并提交的 [Actions](https://github.com/xavier9802/ccvv-ailab/actions) 成功结果及 ailab-deploy 制品为准 |
+| V0.8.5 升级基线 | 精确绑定上一正式发行 V0.8.1 Core / Worker 不可变镜像；生产预检须匹配实际部署状态 |
 | 生产状态 | 由管理员在部署中心执行并验收，不以源码合并或 CI 构建替代 |
 
-若服务器仍为 V0.7.0，先使用上一正式 V0.8.0 部署包，再应用 V0.8.1。禁止绕过版本、镜像与来源证明校验。平台 Direct Deploy 不自动执行宿主机插件模式初始化脚本。
+若服务器仍为 V0.8.0 或更早版本，应先按正式发行顺序升级至 V0.8.1，再应用 V0.8.5。Direct Deploy 不自动替换宿主 Compose、更新代理或初始化脚本。禁止绕过版本、镜像与来源证明校验。平台 Direct Deploy 不自动执行宿主机插件模式初始化脚本。
 
 ## 本地开发
 
@@ -223,4 +233,4 @@ CCVV AILAB 为对外品牌，Next Platform 为内部开发代号。项目并非 
 
 原创部分尚未选定或批准公开许可；仓库可访问不等于开源授权。请阅读 [LICENSE](LICENSE)、[NOTICE](NOTICE)、[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)、[COMPLIANCE.md](COMPLIANCE.md) 和 [TRADEMARK.md)。对外分发需权利人批准及真实依赖、镜像、素材权利审核。
 
-历史版本介绍可在 Git 提交记录及相应版本文档查阅。当前开发以 V0.8.x 实际代码、[专业开发规范](docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md) 与 [Plugin ZIP 2.0 契约](docs/PLUGIN-ZIP-2.0.md) 为准；历史规范用于兼容参考。
+历史版本介绍可在 Git 提交记录及相应版本文档查阅。当前开发以 V0.8.5 实际代码、[专业开发规范](docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md) 与 [Plugin ZIP 2.0 契约](docs/PLUGIN-ZIP-2.0.md) 为准；历史规范用于兼容参考。

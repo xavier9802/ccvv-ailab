@@ -1,4 +1,7 @@
-# AILAB Update Engine — operator runbook (V5 candidate)
+# AILAB Update Engine — V0.8.5
+
+> GitHub Release + GHCR 更新通道为待验收功能。当前宿主代码尚未验证 `ailab-release.json` 的构建来源证明，禁止启用或迁移至 `github-release`。继续使用现有 Direct Deploy / 签名 OTA；不得运行 `enable-updater.sh`，不得绕过来源证明与基线校验。
+
 
 This overlay preserves the V5 Blue Orbit/NPAS 2.1 baseline. Core, Worker and an approved runtime can be upgraded through **管理控制台 → 系统更新**. The agent is a dedicated **host systemd service**, not the container agent mentioned in the earlier implementation record. It is a high-trust root service (Docker administration is host-equivalent). Only a read-only Unix socket directory is mounted into Core. The updater itself, Compose definitions, PostgreSQL major versions, Traefik, and OS packages still require reviewed operator maintenance.
 

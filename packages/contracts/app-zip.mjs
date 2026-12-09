@@ -308,6 +308,7 @@ export function normalizePluginManifest(m, { detectedEntrypoint } = {}) {
     'databaseDataVersion',
     'dbSchema',
     'storage',
+    'adminPath',
   ];
   if (!m || typeof m !== 'object' || Array.isArray(m)) {
     fail('APP_ZIP_MANIFEST_INVALID');
@@ -373,6 +374,18 @@ export function normalizePluginManifest(m, { detectedEntrypoint } = {}) {
   const entry = nativeLayout(rawEntry).entrypoint;
   if (m.entrypoint !== undefined && entry !== m.entrypoint) {
     fail('APP_ZIP_ENTRYPOINT_INVALID');
+  }
+
+  let adminPath;
+  if (m.adminPath !== undefined) {
+    if (
+      typeof m.adminPath !== 'string' ||
+      m.adminPath.length > 120 ||
+      !/^\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+$/.test(m.adminPath)
+    ) {
+      fail('APP_ZIP_MANIFEST_INVALID');
+    }
+    adminPath = m.adminPath;
   }
 
   // Configuration: accept either `config` or `configuration`, not both
@@ -457,6 +470,7 @@ export function normalizePluginManifest(m, { detectedEntrypoint } = {}) {
     ...(database ? { database } : {}),
     ...(dbDataVersion ? { dbDataVersion } : {}),
     ...(dbSchema ? { dbSchema } : {}),
+    ...(adminPath ? { adminPath } : {}),
   };
 
   return { manifest: normalized, formatVersion: 2, configMeta, pwaMode };

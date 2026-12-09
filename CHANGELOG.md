@@ -1,3 +1,9 @@
+# 0.8.5 — Unified application management and updater groundwork
+- Integrate the V0.8.5 application management and system update UI, optional plugin adminPath, metadata editing and database-retention uninstall confirmation.
+- Update Compose database networking and provisioning configuration; remove legacy CloudBase provider/worker code and archive historical documentation.
+- Retain V0.8.1 config retry protection and real database readiness. Unify platform version metadata; bind Direct Deploy to exact V0.8.1 images.
+- GitHub Release update transport is not production-enabled until host-side provenance verification is complete. Existing Direct Deploy and signed OTA gates remain mandatory.
+
 # 0.8.1 — Plugin ZIP installation fixes
 - Enable encrypted configuration ingress by default unless explicitly disabled; simplify the installer configuration UI.
 - Remove the legacy Native V5 readiness toggle dependency for Plugin ZIP 2.0 while retaining runtime and stateful capability policy gates.

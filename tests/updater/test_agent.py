@@ -173,4 +173,80 @@ class Test(unittest.TestCase):
    e.queue(plan['digest'],'admin')
    self.assertEqual((e.status()['deploymentMode'],e.status()['sequence'],e.status()['highest']),('ota',2,2))
    self.assertNotIn('switch',h.calls)
+
+class GitHubReleaseTests(unittest.TestCase):
+ def setUp(self):
+  self.td=tempfile.TemporaryDirectory();self.home=Path(self.td.name)
+  self.core_repo='ghcr.io/xavier9802/ccvv-ailab-core'
+  self.worker_repo='ghcr.io/xavier9802/ccvv-ailab-worker'
+  self.old_core=self.core_repo+'@sha256:'+'1'*64
+  self.old_worker=self.worker_repo+'@sha256:'+'2'*64
+  self.new_core=self.core_repo+'@sha256:'+'a'*64
+  self.new_worker=self.worker_repo+'@sha256:'+'b'*64
+  self.cfg={'project':'/opt/next-platform','origin':'https://ailab.example','feedMode':'github-release','githubRepo':'xavier9802/ccvv-ailab','repositories':{'core':[self.core_repo],'worker':[self.worker_repo]},'databaseOverlay':False}
+  (self.home/'backups').mkdir()
+  (self.home/'state.json').write_text(json.dumps({'version':'0.8.0','sequence':0,'highest':0,'deploymentMode':'github-release','coreImage':self.old_core,'history':[]}))
+ def tearDown(self):self.td.cleanup()
+ def manifest(self,**overrides):
+  m={'format':2,'product':'ccvv-ailab','version':'0.9.0','tag':'v0.9.0','repository':'xavier9802/ccvv-ailab','sourceCommit':'c'*40,'publishedAt':1765260000,'components':{'core':self.new_core,'worker':self.new_worker},'migrations':[],'notes':'V0.9.0 release','rollbackCompatible':True}
+  m.update(overrides);return m
+ def host(self,fail_health=False):
+  h=FakeHost(fail=fail_health);h.ref=self.old_core
+  h.envdata=lambda:('',{'NP_CORE_IMAGE':h.ref,'NP_WORKER_IMAGE':self.old_worker if h.ref==self.old_core else self.new_worker})
+  h.restore=lambda backup,restore_runtime=False:(setattr(h,'ref',self.old_core) or {'core':self.old_core,'worker':self.old_worker})
+  h.health=lambda s,i: (_ for _ in ()).throw(Reject('HEALTH_TIMEOUT')) if (fail_health and h.ref==self.new_core) else None
+  return h
+ def test_verify_github_release_validation_and_version_ordering(self):
+  from agent import verify_github_release, release_feed
+  self.assertEqual(release_feed(self.cfg,{'sequence':0}),'https://api.github.com/repos/xavier9802/ccvv-ailab/releases/latest')
+  m,h=verify_github_release(self.manifest(),self.cfg,{'version':'0.8.0'})
+  self.assertEqual(m['version'],'0.9.0');self.assertEqual(len(h),64)
+  # Same or older version cleanly reports NO_RELEASE_FOR_SOURCE
+  self.assertRaisesRegex(Reject,'NO_RELEASE_FOR_SOURCE',verify_github_release,self.manifest(version='0.8.0',tag='v0.8.0'),self.cfg,{'version':'0.8.0'})
+  self.assertRaisesRegex(Reject,'NO_RELEASE_FOR_SOURCE',verify_github_release,self.manifest(version='0.7.0',tag='v0.7.0'),self.cfg,{'version':'0.8.0'})
+  # Stable beats prerelease of same version
+  m_stable,_=verify_github_release(self.manifest(version='0.9.0',tag='v0.9.0'),self.cfg,{'version':'0.9.0-rc.1'})
+  self.assertEqual(m_stable['version'],'0.9.0')
+  # Wrong repository or mutable tag or unapproved image rejected
+  self.assertRaisesRegex(Reject,'GITHUB_REPO_MISMATCH',verify_github_release,self.manifest(repository='evil/ccvv-ailab'),self.cfg,{'version':'0.8.0'})
+  self.assertRaisesRegex(Reject,'IMAGE_NOT_APPROVED',verify_github_release,self.manifest(components={'core':self.core_repo+':latest'}),self.cfg,{'version':'0.8.0'})
+  self.assertRaisesRegex(Reject,'IMAGE_NOT_APPROVED',verify_github_release,self.manifest(components={'core':'ghcr.io/evil/core@sha256:'+'a'*64}),self.cfg,{'version':'0.8.0'})
+  self.assertRaisesRegex(Reject,'MIGRATION_UNSAFE',verify_github_release,self.manifest(migrations=[{'id':'bad','table':'users','column':'x','type':'text'}]),self.cfg,{'version':'0.8.0'})
+ def test_github_release_upgrade_and_manual_rollback(self):
+  from unittest.mock import patch
+  h=self.host();e=Engine(self.home,self.cfg,h)
+  self.assertEqual(e.status()['feedMode'],'github-release')
+  self.assertEqual(e.status()['githubRepo'],'xavier9802/ccvv-ailab')
+  with patch('agent.fetch_github_release',return_value=self.manifest()):
+   plan=e.check()
+  self.assertEqual(plan['mode'],'github-release');self.assertEqual(plan['offline'],False)
+  e.queue(plan['digest'],'admin')
+  end=time.monotonic()+5
+  while e.status()['job']['status']=='RUNNING' and time.monotonic()<end:time.sleep(.01)
+  st=e.status()
+  self.assertEqual(st['job']['status'],'SUCCEEDED')
+  self.assertEqual(st['version'],'0.9.0')
+  self.assertEqual(st['deploymentMode'],'github-release')
+  self.assertEqual(st['previous']['version'],'0.8.0')
+  # One-click rollback returns cleanly to 0.8.0
+  e.queue(None,'admin',rollback=True)
+  end=time.monotonic()+5
+  while e.status()['job']['status']=='RUNNING' and time.monotonic()<end:time.sleep(.01)
+  st=e.status()
+  self.assertEqual(st['job']['status'],'SUCCEEDED')
+  self.assertEqual(st['version'],'0.8.0')
+  self.assertEqual(st['rolledBack'],True)
+ def test_github_release_failed_health_auto_rollbacks(self):
+  from unittest.mock import patch
+  h=self.host(fail_health=True);e=Engine(self.home,self.cfg,h)
+  with patch('agent.fetch_github_release',return_value=self.manifest()):
+   plan=e.check()
+  e.queue(plan['digest'],'admin')
+  end=time.monotonic()+5
+  while e.status()['job']['status']=='RUNNING' and time.monotonic()<end:time.sleep(.01)
+  st=e.status()
+  self.assertEqual(st['job']['status'],'ROLLED_BACK')
+  self.assertEqual(st['version'],'0.8.0')
+  self.assertEqual(h.ref,self.old_core)
+
 if __name__=='__main__':unittest.main()

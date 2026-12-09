@@ -133,6 +133,7 @@ export function specFrom(info, policy, { pinnedImage } = {}) {
   };
 
   if (info.unsigned) s.packageDigest = info.packageDigest;
+  if (typeof m.adminPath === 'string') s.adminPath = m.adminPath;
   if (m.pwa !== undefined) s.pwa = pwaProfile(m.pwa, m.basePath);
 
   if (m.kind === 'native') {

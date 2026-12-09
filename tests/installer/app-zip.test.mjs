@@ -17,7 +17,8 @@ import {
   packageConfigurationPreview,
   encryptApplicationConfiguration,
 } from '../../apps/platform-web/lib/config-envelope-browser.mjs';
-import { VERSION as CATALOG_VERSION, bootstrap, signSession, initial } from '../../apps/platform-web/lib/catalog.mjs';
+import { VERSION as CATALOG_VERSION, bootstrap, signSession, initial, mutate } from '../../apps/platform-web/lib/catalog.mjs';
+import { adminEntry } from '../../packages/contracts/routing.mjs';
 import { installerHandler } from '../../apps/platform-web/lib/installer.mjs';
 import { initPlugin, packPlugin, commandSpec, buildDockerBuildArgs } from '../../scripts/ailab.mjs';
 
@@ -442,7 +443,7 @@ test('platform version metadata is unified across root, web, worker, contracts, 
   const webPkg = JSON.parse(await readFile(new URL('../../apps/platform-web/package.json', import.meta.url), 'utf8'));
   const workerPkg = JSON.parse(await readFile(new URL('../../services/selfhost-worker/package.json', import.meta.url), 'utf8'));
   const otaReq = JSON.parse(await readFile(new URL('../../release/ota-request.json', import.meta.url), 'utf8'));
-  assert.equal(PLATFORM_VERSION, '0.8.1');
+  assert.equal(PLATFORM_VERSION, '0.8.5');
   assert.equal(CATALOG_VERSION, PLATFORM_VERSION);
   assert.equal(rootPkg.version, PLATFORM_VERSION);
   assert.equal(webPkg.version, PLATFORM_VERSION);
@@ -573,4 +574,121 @@ test('Zero-code blocker fixes: Plugin ZIP 2.0 skips legacy enableNativeV5 gate, 
   assert.ok(readySrc.includes('await sql`select 1`'));
   assert.match(readySrc, /connect_timeout: 3/);
   assert.match(readySrc, /sql\.end/);
+});
+
+test('Module B: Plugin ZIP 2.0 adminPath resolves via adminEntry, installed plugin metadata edit preserves url/version, and DB plugin uninstall requires confirmDatabaseRetain', async (t) => {
+  const { root, stage } = await minimalStage(t);
+  const zip = join(root, 'with-admin-path.zip');
+  await buildAppZip({
+    stage,
+    manifest: { slug: 'nav-hub', name: '导航中心', version: '1.0.0', adminPath: '/manage', capabilities: { database: true } },
+    out: zip,
+  });
+  const info = await inspectAppZip(zip);
+  assert.equal(info.index.manifest.adminPath, '/manage');
+
+  // Invalid adminPath rejected
+  await assert.rejects(
+    buildAppZip({
+      stage,
+      manifest: { slug: 'nav-bad', name: 'Bad', version: '1.0.0', adminPath: '/manage/../etc' },
+      out: join(root, 'bad-admin.zip'),
+    }),
+    /APP_ZIP_MANIFEST_INVALID/
+  );
+
+  const policy = {
+    enableNativeV5: true,
+    allowAdminUnsignedStateful: true,
+    runtimes: { 'ailab-node22-v1': approvedImage },
+  };
+  const spec = specFrom(info, policy);
+  assert.equal(spec.adminPath, '/manage');
+  assert.equal(adminEntry({ installer: spec, managed: { status: 'RUNNING' } }), '/apps/nav-hub/manage');
+  assert.equal(adminEntry({ installer: spec, managed: { status: 'STOPPED' } }), null);
+
+  // Catalog edit on installer-managed plugin updates display metadata without mutating url/version
+  const state = initial();
+  const env = {
+    NP_PUBLIC_ORIGIN: 'https://ailab.example',
+    NP_SESSION_SECRET: 's'.repeat(48),
+    NP_ADMIN_PASSWORD_HASH: 'hash',
+    NP_INSTALLER_ENABLED: 'true',
+    NP_MANAGED_ENABLED: 'false',
+    NP_STORAGE: 'postgres',
+    NP_INSTALLER_INCOMING: join(root, 'incoming'),
+  };
+  await mkdir(env.NP_INSTALLER_INCOMING, { recursive: true });
+  state.apps.push({
+    id: spec.appId,
+    name: '导航中心',
+    description: '旧简介',
+    category: '其他',
+    url: 'https://ailab.example/apps/nav-hub/',
+    version: '1.0.0',
+    visible: true,
+    archived: false,
+    managementMode: 'installed',
+    releases: [],
+    config: {},
+    installer: spec,
+    managed: { ...spec, status: 'RUNNING' },
+    createdAt: new Date().toISOString(),
+  });
+  const adminUser = bootstrap(env);
+  mutate(
+    state,
+    'edit',
+    {
+      id: spec.appId,
+      name: '新导航中心',
+      description: '更新后的简介',
+      category: '办公效率',
+      url: 'https://evil.example/',
+      version: '9.9.9',
+    },
+    adminUser,
+    env
+  );
+  assert.equal(state.apps[0].name, '新导航中心');
+  assert.equal(state.apps[0].category, '办公效率');
+  assert.equal(state.apps[0].description, '更新后的简介');
+  assert.equal(state.apps[0].url, 'https://ailab.example/apps/nav-hub/');
+  assert.equal(state.apps[0].version, '1.0.0');
+
+  // Safe DB plugin uninstall: blocked without confirmDatabaseRetain, allowed with explicit confirmation
+  const cookie = 'np_session=' + signSession(adminUser, env.NP_SESSION_SECRET);
+  const store = {
+    read: async () => state,
+    transact: async (fn) => {
+      const res = await fn(state);
+      return res.value;
+    },
+  };
+  const makeReq = (body) =>
+    new Request('https://ailab.example/api/installer', {
+      method: 'POST',
+      headers: {
+        cookie,
+        origin: env.NP_PUBLIC_ORIGIN,
+        'Content-Type': 'application/json',
+        'X-Installer-Action': 'lifecycle',
+      },
+      body: JSON.stringify(body),
+    });
+
+  const denied = await installerHandler(makeReq({ id: spec.appId, operation: 'uninstall' }), store, env, {
+    statfsImpl: async () => ({ bavail: 20 * 1024 * 1024, bsize: 4096 }),
+  });
+  assert.equal(denied.status, 409);
+
+  const allowed = await installerHandler(
+    makeReq({ id: spec.appId, operation: 'uninstall', confirmDatabaseRetain: true }),
+    store,
+    env,
+    { statfsImpl: async () => ({ bavail: 20 * 1024 * 1024, bsize: 4096 }) }
+  );
+  assert.equal(allowed.status, 200);
+  assert.equal(state.installerJob.operation, 'uninstall');
+  assert.equal(state.installerJob.confirmDatabaseRetain, true);
 });

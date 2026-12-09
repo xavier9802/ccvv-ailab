@@ -358,7 +358,10 @@ export function mutate(state, action, input, user, env = {}) {
   });
 
   let target = '';
-  if (state.apps.find((a) => a.id === input.id)?.installer && !['visibility', 'app-hard-delete'].includes(action)) {
+  if (
+    state.apps.find((a) => a.id === input.id)?.installer &&
+    !['visibility', 'edit', 'app-hard-delete'].includes(action)
+  ) {
     fail('INSTALLER_OPERATION_REQUIRED', 409);
   }
   if (
@@ -420,6 +423,14 @@ export function mutate(state, action, input, user, env = {}) {
 
     case 'edit': {
       const a = get();
+      if (a.installer) {
+        const nextName = text(input.name, 80);
+        const nextDesc = typeof input.description === 'string' ? input.description.slice(0, 500) : '';
+        const nextCat = categories.includes(input.category) ? input.category : '其他';
+        Object.assign(a, { name: nextName, description: nextDesc, category: nextCat, updatedAt: now() });
+        target = a.id;
+        break;
+      }
       const next = data();
       if (a.url !== next.url) clearAppIdentity(state, a.id, { remove: true });
       Object.assign(a, next, { updatedAt: now() });

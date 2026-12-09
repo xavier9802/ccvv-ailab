@@ -83,6 +83,7 @@ lines = env_path.read_text('utf-8').splitlines()
 updates = {
     'NP_INSTALLER_ENABLED': 'true',
     'NP_APP_CONFIG_UI_ENABLED': 'true',
+    'NP_DATABASE_PROVISIONING': 'true',
     'NP_INSTALLER_HOST_ROOT': host_root,
 }
 seen = set()
@@ -127,8 +128,8 @@ else:
     print('已生成 runtime/policy/db-admin-url (0400)。')
 PY
 
-docker compose -f compose.yaml -f compose.database.yaml up -d db
-docker compose -f compose.yaml -f compose.database.yaml exec -T db psql -X -v ON_ERROR_STOP=1 -U postgres -d postgres <<'SQL'
+docker compose up -d db
+docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U postgres -d postgres <<'SQL'
 REVOKE CONNECT, TEMPORARY ON DATABASE postgres FROM PUBLIC;
 REVOKE CONNECT, TEMPORARY ON DATABASE template1 FROM PUBLIC;
 DO $$
@@ -145,8 +146,8 @@ CROSS JOIN LATERAL aclexplode(COALESCE(d.datacl, acldefault('d', d.datdba))) a
 WHERE d.datallowconn AND a.grantee = 0 AND a.privilege_type = 'CONNECT';
 SQL
 
-echo '[5/5] 启动/刷新 db、core 与 installer（含独立数据库分配支持）...'
-docker compose -f compose.yaml -f compose.database.yaml --profile installer up -d db core installer
+echo '[5/5] 启动/刷新 db、core 与 installer（已统一使用主 compose.yaml）...'
+docker compose --profile installer up -d db core installer
 
 cat <<'DONE'
 完成！当前实例已开启 AILAB V0.8.0 极简插件直装模式：

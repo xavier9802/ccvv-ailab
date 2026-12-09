@@ -4,8 +4,6 @@ RUN corepack enable && corepack prepare pnpm@10.11.0 --activate
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
 COPY apps/platform-web/package.json apps/platform-web/package.json
 COPY apps/notes/package.json apps/notes/package.json
-COPY services/deployment-worker/package.json services/deployment-worker/package.json
-COPY packages/providers/package.json packages/providers/package.json
 COPY services/selfhost-worker/package.json services/selfhost-worker/package.json
 RUN pnpm --filter @next-platform/notes... install --frozen-lockfile
 COPY apps/notes apps/notes

@@ -1,9 +1,9 @@
 {
-  "version": "0.8.1",
+  "version": "0.8.5",
   "channel": "stable",
   "stage": "stable",
   "worker": true,
-  "notes": "CCVV AILAB V0.8.1：配置通道默认启用（尊重显式关闭），配置表单优化，失败重装原子写入且保护已登记版本配置，移除 Plugin ZIP 2.0 旧 Native V5 开关依赖，数据库 readiness 真实探测与身份响应，新增单独授权的宿主初始化脚本。保持 0.8.x 插件 ABI 及平台信任链。",
+  "notes": "CCVV AILAB V0.8.5：统一应用管理、adminPath、数据库保留卸载确认、系统更新界面、Compose 数据库配置及历史 CloudBase 清理。保留 V0.8.1 安装修复及 Direct Deploy / OTA 信任链。",
   "rollbackCompatible": true,
   "waivers": {},
   "catchupCompatibility": null

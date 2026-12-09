@@ -1,31 +1,64 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync,mkdtempSync,rmSync} from 'node:fs';
-import {tmpdir} from 'node:os';
-import {join} from 'node:path';
-import {createServer} from 'node:http';
-import {semanticErrors,artifactErrors} from '../../packages/contracts/manifest.mjs';
-import {LocalMockProvider} from '../../packages/providers/local-mock.mjs';
-import {LocalEngine} from '../../services/deployment-worker/local-engine.mjs';
-import {healthResponse} from '../../apps/platform-web/app/health.mjs';
-const manifest=()=>JSON.parse(readFileSync(new URL('../../examples/notes.manifest.json',import.meta.url),'utf8'));
-function fixture(t){const d=mkdtempSync(join(tmpdir(),'np-test-'));t.after(()=>rmSync(d,{recursive:true,force:true}));const pp=join(d,'provider.json'),ep=join(d,'engine.json');const p=new LocalMockProvider(pp);return {p,e:new LocalEngine(ep,p),pp,ep};}
-function submit(e,operation,key){return e.submit({instanceId:'notes',operation,key});}
-test('manifest semantics: valid example',()=>assert.deepEqual(semanticErrors(manifest()),[]));
-test('manifest semantics: invalid scaling',()=>{const m=manifest();m.deployment.scaling.minInstances=3;assert.ok(semanticErrors(m).includes('SCALING_RANGE'));});
-test('manifest semantics: migration without db',()=>{const m=manifest();m.capabilities.database='none';assert.ok(semanticErrors(m).includes('DATABASE_REQUIRED'));});
-test('manifest semantics: required database needs declaration',()=>{const m=manifest();delete m.database;assert.ok(semanticErrors(m).includes('DATABASE_DECLARATION_REQUIRED'));});
-test('manifest semantics: reserved platform collection rejected',()=>{const m=manifest();m.database.collections[0].name='np_jobs';assert.ok(semanticErrors(m).includes('DATABASE_RESERVED_COLLECTION'));});
-test('manifest semantics: unsupported database provider rejected',()=>{const m=manifest();m.database.provider='unsupported';assert.ok(semanticErrors(m).includes('DATABASE_PROVIDER_UNSUPPORTED'));});
-test('manifest semantics: missing migration path',()=>{const m=manifest();delete m.lifecycle.migrationPath;assert.ok(semanticErrors(m).includes('MIGRATION_PATH_REQUIRED'));});
-test('manifest artifact: placeholder rejected even with approved registry',()=>assert.deepEqual(artifactErrors(manifest(),['registry.example.invalid']),['PLACEHOLDER_IMAGE']));
-test('manifest artifact: unknown registry rejected',()=>{const m=manifest();m.artifact.image='example.com/notes@sha256:'+'a'.repeat(64);assert.deepEqual(artifactErrors(m,[]),['REGISTRY_NOT_APPROVED']);});
-test('same request key returns existing job; changed body conflicts',t=>{const{e}=fixture(t);const j=submit(e,'install','key');assert.equal(submit(e,'install','key').id,j.id);assert.throws(()=>submit(e,'disable','key'),/IDEMPOTENCY_CONFLICT/);});
-test('instance busy: conflicting concurrent submissions rejected',t=>{const{e}=fixture(t);submit(e,'install','a');assert.throws(()=>submit(e,'install','b'),/INSTANCE_BUSY/);});
-test('install/disable/enable/uninstall/reinstall preserve dataset in mock',t=>{const{e,p}=fixture(t);let dataset;for(const [n,op]of ['install','disable','enable','uninstall','install'].entries()){const j=e.run(submit(e,op,'k'+n).id);assert.equal(j.status,'SUCCEEDED');const i=e.snapshot().instances.notes;dataset??=i.dataset;assert.equal(i.dataset,dataset);assert.equal(i.observed,['READY','DISABLED','READY','ABSENT','READY'][n]);assert.equal(p.inspect('notes').access,[true,false,true,false,true][n]);}});
-test('crash after provider effect: re-open persisted stores and reconcile without duplicate effect',t=>{const{e,p,pp,ep}=fixture(t);const j=submit(e,'install','a');e.tick(j.id);assert.throws(()=>e.tick(j.id,{crashAfterEffect:true}),/SIMULATED/);assert.equal(p.store.read().effects.length,1);const recovered=new LocalEngine(ep,new LocalMockProvider(pp));assert.equal(recovered.run(j.id).status,'SUCCEEDED');assert.equal(p.store.read().effects.length,1);});
-test('provider failure is attention, not success',t=>{const{e,p}=fixture(t);p.ensure=()=>{throw Error('test');};assert.equal(e.run(submit(e,'install','a').id).status,'NEEDS_ATTENTION');assert.equal(e.snapshot().instances.notes.observed,'UNKNOWN');});
-test('production provider cannot be substituted into local engine',()=>assert.throws(()=>new LocalEngine('/unused',{mode:'CLOUD'}),/POC_MOCK_ONLY/));
-test('reject invalid operations and reserved keys',t=>{const{e}=fixture(t);assert.throws(()=>submit(e,'delete-data','a'),/INVALID_REQUEST/);assert.throws(()=>e.submit({instanceId:'constructor',operation:'install',key:'a'}),/INVALID_REQUEST/);});
-test('liveness HTTP response over real loopback transport (Node harness, not Next.js)',async t=>{const srv=createServer(async(req,res)=>{const r=healthResponse();res.writeHead(r.status,Object.fromEntries(r.headers));res.end(await r.text());});await new Promise((resolve,reject)=>{srv.once('error',reject);srv.listen(0,'127.0.0.1',resolve);});t.after(()=>new Promise(resolve=>srv.close(resolve)));const r=await fetch(`http://127.0.0.1:${srv.address().port}/api/health`);assert.equal(r.status,200);assert.equal(r.headers.get('cache-control'),'no-store');assert.equal((await r.json()).scope,'liveness');});
-test('uncertain provider state blocks subsequent mutation until manual reconciliation (not implemented)',t=>{const{e,p}=fixture(t);p.ensure=()=>{throw Error('test');};e.run(submit(e,'install','a').id);assert.throws(()=>submit(e,'install','b'),/RECONCILIATION_REQUIRED/);});
+import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { semanticErrors, artifactErrors } from '../../packages/contracts/manifest.mjs';
+import { healthResponse } from '../../apps/platform-web/app/health.mjs';
+
+const manifest = () =>
+  JSON.parse(readFileSync(new URL('../../examples/notes.manifest.json', import.meta.url), 'utf8'));
+
+test('manifest semantics: valid example', () => assert.deepEqual(semanticErrors(manifest()), []));
+test('manifest semantics: invalid scaling', () => {
+  const m = manifest();
+  m.deployment.scaling.minInstances = 3;
+  assert.ok(semanticErrors(m).includes('SCALING_RANGE'));
+});
+test('manifest semantics: migration without db', () => {
+  const m = manifest();
+  m.capabilities.database = 'none';
+  assert.ok(semanticErrors(m).includes('DATABASE_REQUIRED'));
+});
+test('manifest semantics: required database needs declaration', () => {
+  const m = manifest();
+  delete m.database;
+  assert.ok(semanticErrors(m).includes('DATABASE_DECLARATION_REQUIRED'));
+});
+test('manifest semantics: reserved platform collection rejected', () => {
+  const m = manifest();
+  m.database.collections[0].name = 'np_jobs';
+  assert.ok(semanticErrors(m).includes('DATABASE_RESERVED_COLLECTION'));
+});
+test('manifest semantics: unsupported database provider rejected', () => {
+  const m = manifest();
+  m.database.provider = 'unsupported';
+  assert.ok(semanticErrors(m).includes('DATABASE_PROVIDER_UNSUPPORTED'));
+});
+test('manifest semantics: missing migration path', () => {
+  const m = manifest();
+  delete m.lifecycle.migrationPath;
+  assert.ok(semanticErrors(m).includes('MIGRATION_PATH_REQUIRED'));
+});
+test('manifest artifact: placeholder rejected even with approved registry', () =>
+  assert.deepEqual(artifactErrors(manifest(), ['registry.example.invalid']), ['PLACEHOLDER_IMAGE']));
+test('manifest artifact: unknown registry rejected', () => {
+  const m = manifest();
+  m.artifact.image = 'example.com/notes@sha256:' + 'a'.repeat(64);
+  assert.deepEqual(artifactErrors(m, []), ['REGISTRY_NOT_APPROVED']);
+});
+test('liveness HTTP response over real loopback transport (Node harness, not Next.js)', async (t) => {
+  const srv = createServer(async (req, res) => {
+    const r = healthResponse();
+    res.writeHead(r.status, Object.fromEntries(r.headers));
+    res.end(await r.text());
+  });
+  await new Promise((resolve, reject) => {
+    srv.once('error', reject);
+    srv.listen(0, '127.0.0.1', resolve);
+  });
+  t.after(() => new Promise((resolve) => srv.close(resolve)));
+  const r = await fetch(`http://127.0.0.1:${srv.address().port}/api/health`);
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('cache-control'), 'no-store');
+  assert.equal((await r.json()).scope, 'liveness');
+});

@@ -1,6 +1,38 @@
 'use client';
 import { useEffect, useState, useRef } from 'react';
 import { inspectUploadPreview, encryptApplicationConfiguration } from '../lib/config-envelope-browser.mjs';
+import { adminEntry } from '../../../packages/contracts/routing.mjs';
+
+export type ConsoleApp = {
+  installer?: { kind: string; adminPath?: string | null; basePath?: string };
+  managed?: { status: string; basePath: string; image: string; memory: number; cpu: number };
+  route?: { basePath: string; service: string; origin: string; version: string; healthPath: string; status: string };
+  id: string;
+  name: string;
+  description: string;
+  category: string;
+  url: string;
+  version: string;
+  visible: boolean;
+  archived: boolean;
+  managementMode: string;
+  releases: { version: string; manifest: unknown; createdAt: string }[];
+  config: Record<string, string | number | boolean>;
+  createdAt: string;
+};
+
+type InstallerPanelProps = {
+  catalogApps?: ConsoleApp[];
+  onRefreshCatalog?: () => Promise<void> | void;
+  onRegisterExternal?: () => void;
+  onEditApp?: (app: ConsoleApp) => void;
+  onToggleVisibility?: (app: ConsoleApp) => void;
+  onPrepareDelete?: (app: ConsoleApp) => void;
+  onRestoreArchive?: (app: ConsoleApp) => void;
+  onArchiveApp?: (app: ConsoleApp) => void;
+  onOpenLegacyConfig?: (app: ConsoleApp) => void;
+  onReleaseRoute?: (app: ConsoleApp) => void;
+};
 
 type ConfigDecl = { name: string; required: boolean; secret: boolean };
 type ConfigMeta = Record<string, { label?: string; description?: string }>;
@@ -45,10 +77,14 @@ type Job = {
 type App = {
   id: string;
   name: string;
+  description?: string;
+  category?: string;
+  visible?: boolean;
   version: string;
   kind: string;
   status: string;
   basePath: string;
+  adminPath?: string | null;
   database?: string | null;
   dbDataVersion?: string | null;
   dbRevision?: number | null;
@@ -83,6 +119,8 @@ type State = {
   configKey?: ConfigKey | null;
 };
 type Intent = { operation: 'install' | 'attach' | 'upgrade'; appId?: string };
+
+const groups = ['办公效率', '知识管理', '内容运营', '开发工具', '其他'];
 
 const labels: Record<string, string> = {
   install: '安装',
@@ -130,13 +168,13 @@ const errorMessages: Record<string, string> = {
   APP_STORAGE_NOT_PROVISIONED:
     '宿主机尚未开启目录级自动存储，且未预分配配额卷：请执行 sudo bash infra/selfhost/scripts/enable-plugin-mode.sh --approve，或运行 scripts/provision-app-storage.mjs。',
   DB_PROVISIONING_DISABLED:
-    '宿主机尚未启用独立 PostgreSQL 数据库自动分配：请执行 sudo bash infra/selfhost/scripts/enable-plugin-mode.sh --approve（使用 compose.database.yaml 启动 installer）。',
+    '宿主机尚未启用独立 PostgreSQL 数据库自动分配：请执行 sudo bash infra/selfhost/scripts/enable-plugin-mode.sh --approve。',
   DB_PUBLIC_CONNECT_REQUIRES_REVIEW:
     '宿主机 PostgreSQL 仍存在 PUBLIC CONNECT 权限，已拒绝自动建库：请执行 sudo bash infra/selfhost/scripts/enable-plugin-mode.sh --approve 收紧默认库权限。',
   DB_RESOURCE_EXISTS_REQUIRES_REVIEW:
     '目标应用的独立数据库或角色已存在于 PostgreSQL 中（可能来自早先未清理的安装）：请运维核对数据库状态后再试。',
   NATIVE_V5_HOST_READINESS_REQUIRED:
-    '宿主机策略尚未开启 enableNativeV5：请执行 sudo bash infra/selfhost/scripts/enable-plugin-mode.sh --approve 或升级宿主机配置。',
+    '宿主机策略尚未开启 enableNativeV5：请执行 sudo bash infra/selfhost/scripts/enable-plugin-mode.sh --approve。',
   RUNTIME_NOT_APPROVED:
     '宿主机未配置已批准的 Node.js 运行时镜像（runtimes.ailab-node22-v1），请检查 runtime/policy/installer-trust.json。',
   HEALTH_IDENTITY_FAILED:
@@ -162,7 +200,18 @@ function formatInstallerError(code?: string): string {
 
 const gib = (x: number) => (x / 1024 ** 3).toFixed(2) + ' GiB';
 
-export default function InstallerPanel() {
+export default function InstallerPanel({
+  catalogApps = [],
+  onRefreshCatalog,
+  onRegisterExternal,
+  onEditApp,
+  onToggleVisibility,
+  onPrepareDelete,
+  onRestoreArchive,
+  onArchiveApp,
+  onOpenLegacyConfig,
+  onReleaseRoute,
+}: InstallerPanelProps = {}) {
   const [data, setData] = useState<State | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
@@ -171,6 +220,12 @@ export default function InstallerPanel() {
   const [statefulApproved, setStatefulApproved] = useState(false);
   const [progress, setProgress] = useState(0);
   const [intent, setIntent] = useState<Intent>({ operation: 'install' });
+  const [showUpload, setShowUpload] = useState(false);
+  const [expandedAppId, setExpandedAppId] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('全部');
+  const [typeFilter, setTypeFilter] = useState<'all' | 'plugin' | 'external'>('all');
+
   const running = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -210,6 +265,7 @@ export default function InstallerPanel() {
   async function refresh() {
     try {
       setData(await request());
+      setError('');
     } catch (e) {
       setError((e as Error).message);
     }
@@ -219,11 +275,11 @@ export default function InstallerPanel() {
     void refresh();
     const t = setInterval(() => {
       if (!running.current) void refresh();
-    }, 2500);
+    }, 3000);
     return () => clearInterval(t);
   }, []);
 
-  function choose(next: Intent) {
+  function choose(next: Intent, openDrawer = true) {
     previewGeneration.current++;
     setReading(false);
     setPreview(null);
@@ -233,8 +289,9 @@ export default function InstallerPanel() {
     setTrusted(false);
     setStatefulApproved(false);
     setProgress(0);
+    setShowUpload(openDrawer);
     if (inputRef.current) inputRef.current.value = '';
-    inputRef.current?.focus();
+    setTimeout(() => inputRef.current?.focus(), 0);
   }
 
   async function selectFile(next: File | null) {
@@ -269,6 +326,7 @@ export default function InstallerPanel() {
   const uploadInProgress = data?.job?.status === 'UPLOADING';
   const actualIntent = uploadInProgress ? { operation: data?.job?.operation, appId: data?.job?.appId } : intent;
   const r = data?.resources;
+  const uploadVisible = showUpload || uploadInProgress || intent.operation !== 'install';
 
   const hasConfigDeclarations = (preview?.declarations.length ?? 0) > 0;
   const needsStatefulConsent =
@@ -321,8 +379,9 @@ export default function InstallerPanel() {
         ...(approvedCapabilities ? { approvedCapabilities } : {}),
         ...(configEnvelope ? { configEnvelope } : {}),
       });
-      choose({ operation: 'install' });
+      choose({ operation: 'install' }, false);
       await refresh();
+      await onRefreshCatalog?.();
     } catch (e) {
       setValues({});
       setError((e as Error).message);
@@ -339,6 +398,7 @@ export default function InstallerPanel() {
     try {
       await request(action, input);
       await refresh();
+      await onRefreshCatalog?.();
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -388,20 +448,105 @@ export default function InstallerPanel() {
         (!data?.configKey || preview?.declarations.some((c) => c.required && !values[c.name]?.trim()))
     );
 
+  // Merge catalog metadata with live installer state
+  const catalogById = new Map(catalogApps.map((c) => [c.id, c]));
+  const installerApps = data?.apps || [];
+  const installerIds = new Set(installerApps.map((a) => a.id));
+  const externalOrLegacyApps = catalogApps.filter((c) => !installerIds.has(c.id) && !c.installer);
+
+  const q = query.trim().toLowerCase();
+  const matchesFilter = (name: string, id: string, desc: string, cat: string) =>
+    (categoryFilter === '全部' || cat === categoryFilter) &&
+    (!q || [name, id, desc].some((v) => v.toLowerCase().includes(q)));
+
+  const filteredPlugins =
+    typeFilter === 'external'
+      ? []
+      : installerApps.filter((a) => {
+          const cat = catalogById.get(a.id)?.category || a.category || '其他';
+          const desc = catalogById.get(a.id)?.description || a.description || '';
+          return matchesFilter(a.name, a.id, desc, cat);
+        });
+
+  const filteredExternal =
+    typeFilter === 'plugin'
+      ? []
+      : externalOrLegacyApps.filter((a) => matchesFilter(a.name, a.id, a.description || '', a.category || '其他'));
+
+  const showActiveJob = Boolean(
+    data?.job &&
+      (['UPLOADING', 'AWAITING_CONFIG', 'QUEUED', 'RUNNING', 'NEEDS_ATTENTION', 'FAILED'].includes(data.job.status) ||
+        Boolean(data.job.error))
+  );
+
   return (
     <section className="panel section installer-section">
-      <div className="sectionhead">
+      <div className="sectionhead" style={{ flexWrap: 'wrap', gap: 12 }}>
         <div>
-          <h2>应用安装与插件中心</h2>
-          <p>
-            支持直接上传极简插件 ZIP（Plugin ZIP 2.0 / <code>ailab.json</code>，免签名，自动绑定平台运行时），并完全兼容
-            App ZIP 1.0 与签名 NPKG2/V3。
-          </p>
+          <h2>应用管理</h2>
+          <p>统一安装插件包（Plugin ZIP 2.0 / <code>ailab.json</code>）、控制门户发布、运行状态与外部应用接入。</p>
         </div>
-        <button className="secondary" onClick={() => void refresh()}>
-          刷新
-        </button>
+        <div className="row-actions" style={{ flexWrap: 'wrap', gap: 8 }}>
+          <button
+            className="primary"
+            disabled={busy || !data}
+            onClick={() => {
+              if (uploadVisible && !uploadInProgress) {
+                choose({ operation: 'install' }, false);
+              } else {
+                choose({ operation: 'install' }, true);
+              }
+            }}
+          >
+            {uploadVisible && !uploadInProgress ? '收起上传面板' : '上传安装插件 (.zip)'}
+          </button>
+          {onRegisterExternal && (
+            <button className="secondary" onClick={onRegisterExternal}>
+              登记外部应用
+            </button>
+          )}
+          <button
+            className="secondary"
+            onClick={() => {
+              void refresh();
+              void onRefreshCatalog?.();
+            }}
+          >
+            刷新
+          </button>
+        </div>
       </div>
+
+      {r && (
+        <div
+          className="release-block"
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: '8px 20px',
+            alignItems: 'center',
+            padding: '12px 16px',
+          }}
+        >
+          <span>
+            <b>动态容器</b> {r.reserved.containers}/{r.limit.containers}（运行中 {r.running}）
+          </span>
+          <span>
+            <b>内存配额</b> {r.reserved.memoryMiB}/{r.limit.memoryMiB} MiB
+          </span>
+          <span>
+            <b>CPU 配额</b> {r.reserved.cpu}/{r.limit.cpu}
+          </span>
+          <span>
+            <b>磁盘可用</b> {gib(r.diskFreeBytes)}
+          </span>
+          {r.static > 0 && (
+            <span>
+              <b>静态应用</b> {r.static}
+            </span>
+          )}
+        </div>
+      )}
 
       {error && (
         <div className="alert error" role="alert">
@@ -409,163 +554,131 @@ export default function InstallerPanel() {
         </div>
       )}
 
-      {r && (
-        <div className="release-block">
-          <h3>Lite 容量预算</h3>
-          <p>动态应用登记配额（含停止的容器；不是实测内存）</p>
-          <div className="stepgrid capacity-grid">
-            <div>
-              <b>
-                {r.reserved.containers}/{r.limit.containers}
-              </b>
-              <small>动态容器</small>
-            </div>
-            <div>
-              <b>
-                {r.reserved.memoryMiB}/{r.limit.memoryMiB} MiB
-              </b>
-              <small>内存配额</small>
-            </div>
-            <div>
-              <b>
-                {r.reserved.cpu}/{r.limit.cpu}
-              </b>
-              <small>CPU 配额</small>
-            </div>
-            <div>
-              <b>{gib(r.diskFreeBytes)}</b>
-              <small>上传卷可用空间</small>
-            </div>
+      {uploadVisible && (
+        <div className="importbox installer-upload">
+          <div className="sectionhead">
+            <h3>
+              {labels[actualIntent.operation || 'install']}{' '}
+              {actualIntent.appId && data?.apps.find((a) => a.id === actualIntent.appId)?.name}
+            </h3>
+            {!uploadInProgress && (
+              <button className="secondary" onClick={() => choose({ operation: 'install' }, false)}>
+                取消
+              </button>
+            )}
           </div>
+
           <p>
-            静态应用 {r.static} 个 · 动态运行 {r.running} 个 · 磁盘最低预留 {gib(r.diskReserveBytes)}
+            {actualIntent.operation === 'attach'
+              ? '上传与当前安装版本完全匹配的原始制品，不会重新安装。'
+              : actualIntent.operation === 'upgrade'
+                ? '上传更高版本的同一应用包；更新会短暂中断访问，若健康检查失败将自动恢复原版本。'
+                : '开发者通过 ailab pack 打包标准 .zip 插件后，直接拖入或选择上传即可上线；所有包均在容器隔离沙箱内执行。'}
           </p>
+
+          <input
+            aria-label="选择 ZIP 或 NPKG 应用包"
+            ref={inputRef}
+            type="file"
+            accept=".zip,.npkg"
+            disabled={busy || reading || (locked && !uploadInProgress) || !data}
+            onChange={(e) => void selectFile(e.target.files?.[0] || null)}
+          />
+
+          {preview?.app && (
+            <div className="release-block">
+              <h3>
+                插件预览：{preview.app.name} <small>v{preview.app.version}</small>
+              </h3>
+              <p>
+                格式：{formatLabels[preview.format] || preview.format} · 路径：<code>{preview.app.basePath}</code> ·
+                配额：{preview.app.memoryMiB} MiB / {preview.app.cpu} CPU
+              </p>
+              {preview.app.description && <p>{preview.app.description}</p>}
+              <p>
+                申请能力：
+                {!preview.capabilities.database && !preview.capabilities.storage
+                  ? ' 无状态运行'
+                  : [
+                      preview.capabilities.database
+                        ? ` 独立 PostgreSQL 数据库${preview.capabilities.dbMigrations ? `（含 ${preview.capabilities.dbMigrations} 条迁移）` : ''}`
+                        : '',
+                      preview.capabilities.storage
+                        ? ` 持久化存储 /data（${preview.capabilities.storage.quotaMiB} MiB）`
+                        : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                {preview.capabilities.pwa ? ' · 启用 PWA' : ''}
+              </p>
+            </div>
+          )}
+
+          {hasConfigDeclarations && actualIntent.operation !== 'attach' && (
+            <div className="release-block">
+              <h3>应用运行配置</h3>
+              <p>填写应用声明的服务端配置，提交时自动加密传输，不写入插件包。</p>
+              {!data?.configKey ? (
+                <p>正在等待安装引擎（installer）就绪，请稍候点击右上角「刷新」或检查 installer 容器状态。</p>
+              ) : (
+                preview!.declarations.map((c) => {
+                  const meta = preview!.configMeta[c.name];
+                  return (
+                    <label key={c.name}>
+                      {meta?.label ? `${meta.label} (${c.name})` : c.name} {c.required ? '（必填）' : ''}
+                      {meta?.description && <small style={{ display: 'block' }}>{meta.description}</small>}
+                      <input
+                        type={c.secret ? 'password' : 'text'}
+                        autoComplete="off"
+                        spellCheck={false}
+                        maxLength={8192}
+                        disabled={busy}
+                        value={values[c.name] || ''}
+                        onChange={(e) => setValues((v) => ({ ...v, [c.name]: e.target.value }))}
+                      />
+                    </label>
+                  );
+                })
+              )}
+            </div>
+          )}
+
+          {needsStatefulConsent && (
+            <label>
+              <input
+                type="checkbox"
+                checked={statefulApproved}
+                onChange={(e) => setStatefulApproved(e.target.checked)}
+              />{' '}
+              我已确认授权此免签名插件使用
+              {[
+                preview?.capabilities.database ? '独立隔离 PostgreSQL 数据库' : '',
+                preview?.capabilities.storage
+                  ? `独立持久化存储目录 /data（${preview.capabilities.storage?.quotaMiB ?? 256} MiB）`
+                  : '',
+              ]
+                .filter(Boolean)
+                .join(' 和 ')}
+              。
+            </label>
+          )}
+
+          <label>
+            <input type="checkbox" checked={trusted} onChange={(e) => setTrusted(e.target.checked)} />{' '}
+            我已确认应用来源并允许其在 AILAB 隔离运行环境中执行。
+          </label>
+
+          {busy && <progress max={1} value={progress} style={{ width: '100%' }} />}
+
+          <button className="primary" disabled={submitDisabled} onClick={() => void upload()}>
+            {uploadInProgress ? '继续上传' : `上传并${labels[actualIntent.operation || 'install']}`}
+          </button>
         </div>
       )}
 
-      <div className="importbox installer-upload">
-        <div className="sectionhead">
-          <h3>
-            {labels[actualIntent.operation || 'install']}{' '}
-            {actualIntent.appId && data?.apps.find((a) => a.id === actualIntent.appId)?.name}
-          </h3>
-          {intent.operation !== 'install' && !locked && (
-            <button className="secondary" onClick={() => choose({ operation: 'install' })}>
-              取消选择
-            </button>
-          )}
-        </div>
-
-        <p>
-          {actualIntent.operation === 'attach'
-            ? '上传与当前安装版本完全匹配的原始制品，不会重新安装。'
-            : actualIntent.operation === 'upgrade'
-              ? '上传更高版本的同一应用包；更新会短暂中断访问，若健康检查失败将自动恢复原版本。'
-              : '开发者通过 ailab pack 打包标准 .zip 插件后，直接拖入或选择上传即可上线；所有包均在容器隔离沙箱内执行。'}
-        </p>
-
-        <input
-          aria-label="选择 ZIP 或 NPKG 应用包"
-          ref={inputRef}
-          type="file"
-          accept=".zip,.npkg"
-          disabled={busy || reading || (locked && !uploadInProgress) || !data}
-          onChange={(e) => void selectFile(e.target.files?.[0] || null)}
-        />
-
-        {preview?.app && (
-          <div className="release-block">
-            <h3>
-              插件预览：{preview.app.name} <small>v{preview.app.version}</small>
-            </h3>
-            <p>
-              格式：{formatLabels[preview.format] || preview.format} · 路径：<code>{preview.app.basePath}</code> ·
-              配额：{preview.app.memoryMiB} MiB / {preview.app.cpu} CPU
-            </p>
-            {preview.app.description && <p>{preview.app.description}</p>}
-            <p>
-              申请能力：
-              {!preview.capabilities.database && !preview.capabilities.storage
-                ? ' 无状态运行'
-                : [
-                    preview.capabilities.database
-                      ? ` 独立 PostgreSQL 数据库${preview.capabilities.dbMigrations ? `（含 ${preview.capabilities.dbMigrations} 条迁移）` : ''}`
-                      : '',
-                    preview.capabilities.storage
-                      ? ` 持久化存储 /data（${preview.capabilities.storage.quotaMiB} MiB）`
-                      : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-              {preview.capabilities.pwa ? ' · 启用 PWA' : ''}
-            </p>
-          </div>
-        )}
-
-        {hasConfigDeclarations && actualIntent.operation !== 'attach' && (
-          <div className="release-block">
-            <h3>应用运行配置</h3>
-            <p>填写应用声明的服务端配置，提交时自动加密传输，不写入插件包。</p>
-            {!data?.configKey ? (
-              <p>正在等待安装引擎（installer）就绪，请稍候点击右上角「刷新」或检查 installer 容器状态。</p>
-            ) : (
-              preview!.declarations.map((c) => {
-                const meta = preview!.configMeta[c.name];
-                return (
-                  <label key={c.name}>
-                    {meta?.label ? `${meta.label} (${c.name})` : c.name} {c.required ? '（必填）' : ''}
-                    {meta?.description && <small style={{ display: 'block' }}>{meta.description}</small>}
-                    <input
-                      type={c.secret ? 'password' : 'text'}
-                      autoComplete="off"
-                      spellCheck={false}
-                      maxLength={8192}
-                      disabled={busy}
-                      value={values[c.name] || ''}
-                      onChange={(e) => setValues((v) => ({ ...v, [c.name]: e.target.value }))}
-                    />
-                  </label>
-                );
-              })
-            )}
-          </div>
-        )}
-
-        {needsStatefulConsent && (
-          <label>
-            <input
-              type="checkbox"
-              checked={statefulApproved}
-              onChange={(e) => setStatefulApproved(e.target.checked)}
-            />{' '}
-            我已确认授权此免签名插件使用
-            {[
-              preview?.capabilities.database ? '独立隔离 PostgreSQL 数据库' : '',
-              preview?.capabilities.storage
-                ? `独立持久化存储目录 /data（${preview.capabilities.storage?.quotaMiB ?? 256} MiB）`
-                : '',
-            ]
-              .filter(Boolean)
-              .join(' 和 ')}
-            （需宿主机策略开启 allowAdminUnsignedStateful）。
-          </label>
-        )}
-
-        <label>
-          <input type="checkbox" checked={trusted} onChange={(e) => setTrusted(e.target.checked)} />{' '}
-          我已确认应用来源并允许其在 AILAB 隔离运行环境中执行。
-        </label>
-
-        {busy && <progress max={1} value={progress} style={{ width: '100%' }} />}
-
-        <button className="primary" disabled={submitDisabled} onClick={() => void upload()}>
-          {uploadInProgress ? '继续上传' : `上传并${labels[actualIntent.operation || 'install']}`}
-        </button>
-      </div>
-
-      {data?.job && (
+      {showActiveJob && data?.job && (
         <div className="release-block">
-          <h3>最近安装任务</h3>
+          <h3>当前安装 / 运维任务</h3>
           <p>
             <b>{labels[data.job.operation] || data.job.operation}</b> ·{' '}
             {states[data.job.status] || data.job.status} · {data.job.step || '等待'}
@@ -583,9 +696,6 @@ export default function InstallerPanel() {
                 取消未完成上传
               </button>
             </>
-          )}
-          {data.job.status === 'AWAITING_CONFIG' && data.job.marketId && (
-            <p>请返回应用市场提交配置或取消在线安装任务。</p>
           )}
           {data.job.status === 'AWAITING_CONFIG' && !data.job.marketId && (
             <button
@@ -627,283 +737,481 @@ export default function InstallerPanel() {
               />
             </label>
           ))}
-          <button
-            className="primary"
-            disabled={
-              busy ||
-              locked ||
-              !data?.configKey ||
-              !!rotation.configuration?.some((c) => c.required && !rotationValues[c.name]?.trim())
-            }
-            onClick={() => void rotate()}
-          >
-            加密提交并轮换
-          </button>
-          <button
-            className="secondary"
-            disabled={busy}
-            onClick={() => {
-              setRotation(null);
-              setRotationValues({});
-            }}
-          >
-            取消
-          </button>
+          <div className="row-actions" style={{ gap: 8 }}>
+            <button
+              className="primary"
+              disabled={
+                busy ||
+                locked ||
+                !data?.configKey ||
+                !!rotation.configuration?.some((c) => c.required && !rotationValues[c.name]?.trim())
+              }
+              onClick={() => void rotate()}
+            >
+              加密提交并轮换
+            </button>
+            <button
+              className="secondary"
+              disabled={busy}
+              onClick={() => {
+                setRotation(null);
+                setRotationValues({});
+              }}
+            >
+              取消
+            </button>
+          </div>
         </div>
       )}
 
-      <h3 className="installer-subhead">已安装应用</h3>
-      {!data?.apps.length && <p className="muted">暂无通过安装引擎接入的应用。</p>}
-      {data?.apps.map((a) => (
-        <div className="app-row" key={a.id}>
-          <div className="grow">
-            <b>{a.name}</b>
-            <small>
-              {a.version} · {a.kind} · {states[a.status] || a.status}
-            </small>
-            <small>
-              {a.database
-                ? `独立数据库 · ${a.dbDataVersion ? `兼容版本可更新${a.dbRevision ? ' · Schema ' + a.dbRevision : ''}` : '更新需运维处理'} · 卸载保留数据库需运维处理`
-                : a.storage
-                  ? `持久存储 · ${a.storage.quotaMiB} MiB · ${a.storage.dataVersion ? '兼容版本可更新' : '更新暂不可用'}`
-                  : a.previousVersion
-                    ? `上一版本 ${a.previousVersion}`
-                    : a.archivedRelease
-                      ? '已归档当前发行制品'
-                      : '旧版安装：须补录原始制品后才能更新'}
-            </small>
-            {a.status === 'RUNNING' && (
-              <a href={a.basePath + '/'} target="_blank" rel="noreferrer">
-                访问应用
-              </a>
-            )}
-          </div>
+      <div className="toolbar" style={{ flexWrap: 'wrap', gap: 10 }}>
+        <div className="search" style={{ flex: '1 1 220px' }}>
+          <input
+            placeholder="搜索应用名称、ID 或简介"
+            aria-label="搜索应用"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </div>
+        <select aria-label="按分类筛选" value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)}>
+          {['全部', ...groups].map((g) => (
+            <option key={g} value={g}>
+              {g}
+            </option>
+          ))}
+        </select>
+        {catalogApps.length > 0 && (
+          <select
+            aria-label="按接入类型筛选"
+            value={typeFilter}
+            onChange={(e) => setTypeFilter(e.target.value as 'all' | 'plugin' | 'external')}
+          >
+            <option value="all">全部类型</option>
+            <option value="plugin">托管插件</option>
+            <option value="external">外部 / 存量接入</option>
+          </select>
+        )}
+      </div>
 
-          <div className="row-actions">
-            {a.stateSnapshot && (
-              <small>
-                完整状态备份 {a.stateSnapshot.createdAt} · {Math.ceil(a.stateSnapshot.bytes / 1024 / 1024)} MiB
-              </small>
-            )}
-            {a.database && a.storage && a.status === 'STOPPED' && (
-              <>
-                <button
-                  className="secondary"
-                  disabled={busy || locked}
-                  onClick={() => void operation('lifecycle', { id: a.id, operation: 'backup-state' })}
-                >
-                  备份完整状态
-                </button>
-                {a.stateSnapshot && (
+      {!filteredPlugins.length && !filteredExternal.length && (
+        <p className="muted">暂无符合条件的应用，可点击上方「上传安装插件 (.zip)」或「登记外部应用」。</p>
+      )}
+
+      {filteredPlugins.map((a) => {
+        const catApp = catalogById.get(a.id);
+        const visible = catApp ? catApp.visible : Boolean(a.visible);
+        const category = catApp?.category || a.category || '其他';
+        const adminUrl =
+          a.status === 'RUNNING' && a.adminPath
+            ? a.basePath + a.adminPath
+            : catApp
+              ? adminEntry(catApp)
+              : null;
+        const expanded = expandedAppId === a.id;
+
+        return (
+          <div className="release-block" key={a.id} style={{ padding: '14px 16px' }}>
+            <div className="app-row" style={{ flexWrap: 'wrap', gap: 12, padding: 0, border: 'none' }}>
+              <div className="grow" style={{ minWidth: 240 }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+                  <b>{a.name}</b>
+                  <span className="pill">v{a.version}</span>
+                  <span className="pill">{states[a.status] || a.status}</span>
+                  <span className="pill">{visible ? '门户已发布' : '门户已隐藏'}</span>
+                  <small className="muted">{category}</small>
+                </div>
+                <small style={{ display: 'block', marginTop: 4 }}>
+                  {a.id} · <code>{a.basePath}/</code>
+                  {a.database ? ' · 独立数据库' : ''}
+                  {a.storage ? ` · 持久存储 ${a.storage.quotaMiB} MiB` : ''}
+                  {a.configuration?.length ? ` · ${a.configuration.length} 项加密配置` : ''}
+                </small>
+              </div>
+
+              <div className="row-actions" style={{ flexWrap: 'wrap', gap: 8 }}>
+                {a.status === 'RUNNING' && (
+                  <a className="button secondary" href={a.basePath + '/'} target="_blank" rel="noreferrer">
+                    访问应用
+                  </a>
+                )}
+                {adminUrl && (
+                  <a className="button primary" href={adminUrl} target="_blank" rel="noreferrer">
+                    管理应用
+                  </a>
+                )}
+                {catApp && onToggleVisibility && (
+                  <button className="secondary" disabled={busy} onClick={() => onToggleVisibility(catApp)}>
+                    {visible ? '隐藏' : '发布'}
+                  </button>
+                )}
+                {['RUNNING', 'STOPPED'].includes(a.status) && (
                   <button
                     className="secondary"
                     disabled={busy || locked}
-                    onClick={() => {
-                      if (confirm('恢复数据库和文件的同一时点备份？当前数据将保留，但不再作为应用活动数据。')) {
-                        void operation('lifecycle', {
-                          id: a.id,
-                          operation: 'restore-state',
-                          confirmDataRestore: true,
-                        });
-                      }
-                    }}
+                    onClick={() =>
+                      void operation('lifecycle', { id: a.id, operation: a.status === 'RUNNING' ? 'stop' : 'start' })
+                    }
                   >
-                    恢复完整状态
+                    {a.status === 'RUNNING' ? '停止' : '启动'}
                   </button>
                 )}
-              </>
-            )}
-
-            {a.databaseSnapshot && (
-              <small>
-                数据库备份 {a.databaseSnapshot.createdAt} · {Math.ceil(a.databaseSnapshot.bytes / 1024 / 1024)} MiB
-              </small>
-            )}
-            {a.database && !a.storage && a.status === 'STOPPED' && (
-              <>
                 <button
-                  className="secondary"
-                  disabled={busy || locked}
-                  onClick={() => void operation('lifecycle', { id: a.id, operation: 'backup-db' })}
+                  className="ghost"
+                  aria-expanded={expanded}
+                  onClick={() => setExpandedAppId(expanded ? null : a.id)}
                 >
-                  备份数据库
+                  {expanded ? '收起' : '更多操作'}
                 </button>
-                {a.databaseSnapshot && (
-                  <button
-                    className="secondary"
-                    disabled={busy || locked}
-                    onClick={() => {
-                      if (confirm('恢复最近数据库备份？当前数据库将保留为禁止连接的独立恢复库。')) {
-                        void operation('lifecycle', { id: a.id, operation: 'restore-db', confirmDataRestore: true });
-                      }
-                    }}
-                  >
-                    恢复数据库
-                  </button>
-                )}
-              </>
-            )}
+              </div>
+            </div>
 
-            {a.storageSnapshot && (
-              <small>
-                文件备份 {a.storageSnapshot.createdAt} · {Math.ceil(a.storageSnapshot.bytes / 1024 / 1024)} MiB
-              </small>
-            )}
-            {a.storage && !a.database && a.status === 'STOPPED' && (
-              <>
-                <button
-                  className="secondary"
-                  disabled={busy || locked}
-                  onClick={() => void operation('lifecycle', { id: a.id, operation: 'backup-data' })}
-                >
-                  备份文件
-                </button>
-                {a.storageSnapshot && (
-                  <button
-                    className="secondary"
-                    disabled={busy || locked}
-                    onClick={() => {
-                      if (confirm('恢复最近文件备份？当前数据将保留于独立恢复目录，可能需要额外磁盘空间。')) {
-                        void operation('lifecycle', { id: a.id, operation: 'restore-data', confirmDataRestore: true });
-                      }
-                    }}
-                  >
-                    恢复文件
-                  </button>
-                )}
-              </>
-            )}
-
-            {a.configuration && (
-              <small>运行配置：{a.configuration.map((c) => c.name).join('、')}（不显示配置值）</small>
-            )}
-            {a.configuration && a.archivedRelease && data?.configKey && ['RUNNING', 'STOPPED'].includes(a.status) && (
-              <button
-                className="secondary"
-                disabled={busy || locked}
-                onClick={() => {
-                  setRotation(a);
-                  setRotationValues({});
+            {expanded && (
+              <div
+                style={{
+                  marginTop: 12,
+                  paddingTop: 12,
+                  borderTop: '1px solid var(--line)',
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  gap: 8,
+                  alignItems: 'center',
                 }}
               >
-                轮换配置
-              </button>
-            )}
+                {catApp && onEditApp && (
+                  <button className="secondary" disabled={busy} onClick={() => onEditApp(catApp)}>
+                    编辑门户信息
+                  </button>
+                )}
 
-            {a.status === 'RUNNING' &&
-              (!a.database || !!a.dbDataVersion) &&
-              (!a.storage || !!a.storage.dataVersion) && (
-                <>
+                {a.status === 'RUNNING' &&
+                  (!a.database || !!a.dbDataVersion) &&
+                  (!a.storage || !!a.storage.dataVersion) && (
+                    <>
+                      <button
+                        className="secondary"
+                        disabled={busy || locked}
+                        onClick={() => choose({ operation: a.archivedRelease ? 'upgrade' : 'attach', appId: a.id }, true)}
+                      >
+                        {a.archivedRelease ? '上传更新' : '补录原包'}
+                      </button>
+                      {a.previousVersion && (!a.database || a.dbRevision === a.previousDbRevision) && (
+                        <button
+                          className="secondary"
+                          disabled={busy || locked}
+                          onClick={() => {
+                            if (confirm(`切换至 v${a.previousVersion}？访问会短暂中断。`)) {
+                              void operation('lifecycle', { id: a.id, operation: 'rollback' });
+                            }
+                          }}
+                        >
+                          回滚至 v{a.previousVersion}
+                        </button>
+                      )}
+                      {a.previousVersion && a.canRestorePreviousState && (
+                        <button
+                          className="secondary"
+                          disabled={busy || locked}
+                          onClick={() => {
+                            if (
+                              confirm(
+                                `恢复 v${a.previousVersion} 及其升级前数据？升级后新增的数据会备份保留供运维恢复。`
+                              )
+                            ) {
+                              void operation('lifecycle', {
+                                id: a.id,
+                                operation: 'rollback-data',
+                                confirmDataRestore: true,
+                              });
+                            }
+                          }}
+                        >
+                          恢复上一版本及数据
+                        </button>
+                      )}
+                    </>
+                  )}
+
+                {a.configuration && a.archivedRelease && data?.configKey && ['RUNNING', 'STOPPED'].includes(a.status) && (
                   <button
                     className="secondary"
                     disabled={busy || locked}
-                    onClick={() => choose({ operation: a.archivedRelease ? 'upgrade' : 'attach', appId: a.id })}
+                    onClick={() => {
+                      setRotation(a);
+                      setRotationValues({});
+                    }}
                   >
-                    {a.archivedRelease ? '上传更新' : '补录原包'}
+                    轮换运行配置
                   </button>
-                  {a.previousVersion && (!a.database || a.dbRevision === a.previousDbRevision) && (
-                    <button
-                      className="secondary"
-                      disabled={busy || locked}
-                      onClick={() => {
-                        if (confirm(`切换至 ${a.previousVersion}？访问会短暂中断。`)) {
-                          void operation('lifecycle', { id: a.id, operation: 'rollback' });
-                        }
-                      }}
-                    >
-                      回滚
-                    </button>
-                  )}
-                  {a.previousVersion && a.canRestorePreviousState && (
-                    <button
-                      className="secondary"
-                      disabled={busy || locked}
-                      onClick={() => {
-                        if (
-                          confirm(
-                            `恢复 ${a.previousVersion} 及其升级前数据？升级后新增或修改的数据不会保留在恢复后的活动状态中，但会备份保留供运维恢复。`
-                          )
-                        ) {
-                          void operation('lifecycle', {
-                            id: a.id,
-                            operation: 'rollback-data',
-                            confirmDataRestore: true,
-                          });
-                        }
-                      }}
-                    >
-                      恢复上一版本及数据
-                    </button>
-                  )}
-                </>
-              )}
+                )}
 
-            {['RUNNING', 'STOPPED'].includes(a.status) && (
-              <>
-                <button
-                  className="secondary"
-                  disabled={busy || locked}
-                  onClick={() =>
-                    void operation('lifecycle', { id: a.id, operation: a.status === 'RUNNING' ? 'stop' : 'start' })
-                  }
-                >
-                  {a.status === 'RUNNING' ? '停止' : '启动'}
-                </button>
-                {!a.database && (
+                {a.database && a.storage && a.status === 'STOPPED' && (
+                  <>
+                    <button
+                      className="secondary"
+                      disabled={busy || locked}
+                      onClick={() => void operation('lifecycle', { id: a.id, operation: 'backup-state' })}
+                    >
+                      备份完整状态
+                    </button>
+                    {a.stateSnapshot && (
+                      <button
+                        className="secondary"
+                        disabled={busy || locked}
+                        onClick={() => {
+                          if (confirm('恢复数据库和文件的同一时点备份？当前数据将保留为独立备份。')) {
+                            void operation('lifecycle', {
+                              id: a.id,
+                              operation: 'restore-state',
+                              confirmDataRestore: true,
+                            });
+                          }
+                        }}
+                      >
+                        恢复完整状态
+                      </button>
+                    )}
+                  </>
+                )}
+
+                {a.database && !a.storage && a.status === 'STOPPED' && (
+                  <>
+                    <button
+                      className="secondary"
+                      disabled={busy || locked}
+                      onClick={() => void operation('lifecycle', { id: a.id, operation: 'backup-db' })}
+                    >
+                      备份数据库
+                    </button>
+                    {a.databaseSnapshot && (
+                      <button
+                        className="secondary"
+                        disabled={busy || locked}
+                        onClick={() => {
+                          if (confirm('恢复最近数据库备份？当前库将保留为只读恢复库。')) {
+                            void operation('lifecycle', {
+                              id: a.id,
+                              operation: 'restore-db',
+                              confirmDataRestore: true,
+                            });
+                          }
+                        }}
+                      >
+                        恢复数据库
+                      </button>
+                    )}
+                  </>
+                )}
+
+                {a.storage && !a.database && a.status === 'STOPPED' && (
+                  <>
+                    <button
+                      className="secondary"
+                      disabled={busy || locked}
+                      onClick={() => void operation('lifecycle', { id: a.id, operation: 'backup-data' })}
+                    >
+                      备份文件
+                    </button>
+                    {a.storageSnapshot && (
+                      <button
+                        className="secondary"
+                        disabled={busy || locked}
+                        onClick={() => {
+                          if (confirm('恢复最近文件备份？当前文件将保留于独立恢复目录。')) {
+                            void operation('lifecycle', {
+                              id: a.id,
+                              operation: 'restore-data',
+                              confirmDataRestore: true,
+                            });
+                          }
+                        }}
+                      >
+                        恢复文件
+                      </button>
+                    )}
+                  </>
+                )}
+
+                {['RUNNING', 'STOPPED'].includes(a.status) && (
                   <button
                     className="ghost danger"
                     disabled={busy || locked}
                     onClick={() => {
-                      if (
+                      if (a.database) {
+                        if (
+                          confirm(
+                            `确认卸载「${a.name}」的容器、路由和目录记录？\n\n安全提示：独立 PostgreSQL 数据库将被保留（不会自动 DROP），如需彻底删库请由运维处理。`
+                          )
+                        ) {
+                          void operation('lifecycle', {
+                            id: a.id,
+                            operation: 'uninstall',
+                            confirmDatabaseRetain: true,
+                          });
+                        }
+                      } else if (
                         confirm(
                           a.storage
-                            ? '卸载应用及发行制品？持久化文件和备份将保留。'
-                            : '卸载此应用及其发行制品？'
+                            ? `确认卸载「${a.name}」？持久化目录 /data 和备份将被保留。`
+                            : `确认卸载「${a.name}」及其发行制品？`
                         )
                       ) {
                         void operation('lifecycle', { id: a.id, operation: 'uninstall' });
                       }
                     }}
                   >
-                    卸载
+                    卸载插件
                   </button>
                 )}
-              </>
+
+                {(a.stateSnapshot || a.databaseSnapshot || a.storageSnapshot) && (
+                  <small className="muted" style={{ width: '100%' }}>
+                    {a.stateSnapshot
+                      ? `完整状态备份 ${a.stateSnapshot.createdAt} (${Math.ceil(a.stateSnapshot.bytes / 1024 / 1024)} MiB)`
+                      : a.databaseSnapshot
+                        ? `数据库备份 ${a.databaseSnapshot.createdAt} (${Math.ceil(a.databaseSnapshot.bytes / 1024 / 1024)} MiB)`
+                        : a.storageSnapshot
+                          ? `文件备份 ${a.storageSnapshot.createdAt} (${Math.ceil(a.storageSnapshot.bytes / 1024 / 1024)} MiB)`
+                          : ''}
+                  </small>
+                )}
+              </div>
             )}
           </div>
-        </div>
-      ))}
+        );
+      })}
 
-      <h3 className="installer-subhead">任务历史（最近 50 条）</h3>
-      {data?.history.length ? (
-        <div className="table-scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>操作</th>
-                <th>应用</th>
-                <th>状态</th>
-                <th>时间</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.history.map((j) => (
-                <tr key={j.id}>
-                  <td>{labels[j.operation] || j.operation}</td>
-                  <td>{j.appId || '—'}</td>
-                  <td>
-                    {states[j.status] || j.status}
-                    {j.error && <small>{formatInstallerError(j.error)}</small>}
-                  </td>
-                  <td>{j.createdAt || '—'}</td>
+      {filteredExternal.map((a) => {
+        const adminUrl = adminEntry(a);
+        const expanded = expandedAppId === a.id;
+        const badge = a.route || a.managed ? '存量路径接入' : '外部应用';
+        const hasMore = Boolean(a.route || a.releases.length > 0 || !a.archived);
+
+        return (
+          <div className="release-block" key={a.id} style={{ padding: '14px 16px' }}>
+            <div className="app-row" style={{ flexWrap: 'wrap', gap: 12, padding: 0, border: 'none' }}>
+              <div className="grow" style={{ minWidth: 240 }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+                  <b>{a.name}</b>
+                  <span className="pill">v{a.version}</span>
+                  <span className="pill">{badge}</span>
+                  <span className="pill">{a.archived ? '已解绑' : a.visible ? '门户已发布' : '门户已隐藏'}</span>
+                  <small className="muted">{a.category || '其他'}</small>
+                </div>
+                <small style={{ display: 'block', marginTop: 4 }}>
+                  {a.id} ·{' '}
+                  <a href={a.url} target="_blank" rel="noopener noreferrer">
+                    {a.url}
+                  </a>
+                </small>
+              </div>
+
+              <div className="row-actions" style={{ flexWrap: 'wrap', gap: 8 }}>
+                {adminUrl && (
+                  <a className="button primary" href={adminUrl} target="_blank" rel="noopener noreferrer">
+                    管理应用
+                  </a>
+                )}
+                {onEditApp && (
+                  <button className="secondary" disabled={busy} onClick={() => onEditApp(a)}>
+                    编辑
+                  </button>
+                )}
+                {a.archived
+                  ? onRestoreArchive && (
+                      <button className="secondary" disabled={busy} onClick={() => onRestoreArchive(a)}>
+                        恢复
+                      </button>
+                    )
+                  : onToggleVisibility && (
+                      <button className="secondary" disabled={busy} onClick={() => onToggleVisibility(a)}>
+                        {a.visible ? '隐藏' : '发布'}
+                      </button>
+                    )}
+                {onPrepareDelete && (
+                  <button className="ghost danger" disabled={busy} onClick={() => onPrepareDelete(a)}>
+                    永久删除
+                  </button>
+                )}
+                {hasMore && (
+                  <button
+                    className="ghost"
+                    aria-expanded={expanded}
+                    onClick={() => setExpandedAppId(expanded ? null : a.id)}
+                  >
+                    {expanded ? '收起' : '更多'}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {expanded && (
+              <div
+                style={{
+                  marginTop: 12,
+                  paddingTop: 12,
+                  borderTop: '1px solid var(--line)',
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  gap: 8,
+                }}
+              >
+                {a.route && onReleaseRoute && (
+                  <button className="secondary" disabled={busy} onClick={() => onReleaseRoute(a)}>
+                    释放旧路由记录 ({a.route.basePath})
+                  </button>
+                )}
+                {a.releases.length > 0 && onOpenLegacyConfig && (
+                  <button className="secondary" disabled={busy} onClick={() => onOpenLegacyConfig(a)}>
+                    旧版平台配置
+                  </button>
+                )}
+                {!a.archived && onArchiveApp && (
+                  <button className="ghost danger" disabled={busy} onClick={() => onArchiveApp(a)}>
+                    解绑门户入口
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })}
+
+      <details style={{ marginTop: 16 }}>
+        <summary style={{ cursor: 'pointer', fontWeight: 600 }}>
+          安装与运维任务历史（最近 {data?.history.length ?? 0} 条）
+        </summary>
+        {data?.history.length ? (
+          <div className="table-scroll" style={{ marginTop: 10 }}>
+            <table>
+              <thead>
+                <tr>
+                  <th>操作</th>
+                  <th>应用</th>
+                  <th>状态</th>
+                  <th>时间</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <p className="muted">暂无历史任务</p>
-      )}
+              </thead>
+              <tbody>
+                {data.history.map((j) => (
+                  <tr key={j.id}>
+                    <td>{labels[j.operation] || j.operation}</td>
+                    <td>{j.appId || '—'}</td>
+                    <td>
+                      {states[j.status] || j.status}
+                      {j.error && <small style={{ display: 'block' }}>{formatInstallerError(j.error)}</small>}
+                    </td>
+                    <td>{j.createdAt || '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="muted" style={{ marginTop: 8 }}>
+            暂无历史任务
+          </p>
+        )}
+      </details>
     </section>
   );
 }

@@ -7,5 +7,5 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: |
-          echo 'Signing readiness moved to the isolated public controller. See docs/OTA-FREE-CONTROL.md.'
+          echo 'Signing readiness moved to the isolated public controller. See docs/archive/OTA-FREE-CONTROL.md.'
           exit 1
