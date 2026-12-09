@@ -68,12 +68,12 @@ async function ensureDirSafe(dir, mode, uid, gid) {
  * Auto-provision private per-app directories when the host policy explicitly enables
  * directory-backed storage (`storageMode: 'directory'`) for unsigned admin plugins.
  */
-export async function ensureDirectoryStorage(s, root = '/installer') {
+export async function ensureDirectoryStorage(s, root = '/installer', { statfsImpl = statfs } = {}) {
   if (s.storageMode !== 'directory') fail('APP_STORAGE_DIRECTORY_MODE_DISABLED');
   const spec = storageSchema(s.storage);
   const paths = storagePaths(s, root);
   await ensureDirSafe(paths.parent, 0o700);
-  const fs = await statfs(paths.parent);
+  const fs = await statfsImpl(paths.parent);
   if (fs.bavail * fs.bsize < spec.quotaMiB * 1024 ** 2 + 5 * 1024 ** 3) {
     fail('HOST_DISK_LOW');
   }

@@ -372,7 +372,8 @@ test('Plugin ZIP 2.0 stateful capabilities require explicit host policy approval
         body: action === 'chunk' ? body : JSON.stringify(body),
       }),
       store,
-      env
+      env,
+      { statfsImpl: async () => ({ bavail: 20 * 1024 * 1024, bsize: 4096 }) }
     );
 
   const begun = await (await call('begin', { size: 16 })).json();
@@ -507,11 +508,17 @@ test('P0-2 & P1-3: opt-in directory storage auto-provisions safely and schema-le
     /DATABASE_UPGRADE_UNSUPPORTED/
   );
 
-  // Real directory-backed storage auto-provisioning and verification
+  // Real directory-backed storage auto-provisioning and verification (deterministic disk check)
   const storageRoot = await mkdtemp(join(tmpdir(), 'ailab-dir-storage-'));
   t.after(() => rm(storageRoot, { recursive: true, force: true }));
   const realRoot = await (await import('node:fs/promises')).realpath(storageRoot);
-  await ensureDirectoryStorage(s1, realRoot);
+  await assert.rejects(
+    ensureDirectoryStorage(s1, realRoot, { statfsImpl: async () => ({ bavail: 1024, bsize: 4096 }) }),
+    /HOST_DISK_LOW/
+  );
+  await ensureDirectoryStorage(s1, realRoot, {
+    statfsImpl: async () => ({ bavail: 20 * 1024 * 1024, bsize: 4096 }),
+  });
   await checkStorage(s1, realRoot);
 });
 

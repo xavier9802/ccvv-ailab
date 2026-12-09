@@ -1,45 +1,45 @@
 # CCVV AILAB Repository Agent Instructions — V0.8.0
 
-**Current baseline: CCVV AILAB V0.8.0 (Plugin ZIP 2.0).** The default application delivery format is **Plugin ZIP 2.0 (`ailab.json`)**, built cross-platform on macOS/Windows/Linux via `scripts/ailab.mjs`. App ZIP 1.0 (`manifest.json`, V0.7.x) and signed NPKG2/NPKG3 remain fully backward compatible. Historical V0.3/V0.4/V0.5 documents must not override the current contract.
+**Current canonical baseline: CCVV AILAB V0.8.0 (Plugin ZIP 2.0).**  
+The default application delivery format is **Plugin ZIP 2.0 (`ailab.json`)**, built cross-platform on macOS, Windows, and Linux via `scripts/ailab.mjs`. Legacy App ZIP 1.0 (`manifest.json`, V0.7.x) and signed NPKG2/NPKG3 remain backward compatible for existing apps and public marketplace publishing, but **must NOT be used as the default workflow for new apps**. Historical V0.3/V0.4/V0.5/V0.7.0 documents must never override the current V0.8.0 contract.
 
 ## Mandatory reading
 
-For application development, read in this order:
+For application/plugin development, read in this order:
 
-1. docs/APP-DEVELOPMENT-STANDARD-V0.7.0.md
-2. docs/APP-ZIP-1.0.md
-3. .agents/skills/ailab-app-builder/SKILL.md
-4. apps/platform-web/public/developer/app-zip-guide.md
-5. apps/platform-web/public/developer/native-builder-guide.md
-6. sdk/native/README.md
-7. docs/QUALITY_STANDARD.md
+1. `docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md` (canonical V0.8.0 developer standard)
+2. `docs/PLUGIN-ZIP-2.0.md` (canonical Plugin ZIP 2.0 package contract)
+3. `.agents/skills/ailab-app-builder/SKILL.md` (AI Coding Agent workflow & anti-regression guardrails)
+4. `apps/platform-web/public/developer/app-zip-guide.md`
+5. `apps/platform-web/public/developer/ailab.example.json`
+6. `sdk/native/README.md`
+7. `docs/QUALITY_STANDARD.md`
 
 For platform installer/runtime/release code, inspect the current implementation and relevant tests before editing. Do not rely on old runbooks without checking their version and applicability.
 
-## Current application delivery rules
+## Current application delivery rules (V0.8.0)
 
-- Default new Next.js applications to **Plugin ZIP 2.0 (`ailab.json`)**: only `slug`, `name`, and `version` are required; platform automatically binds the host's currently approved Node.js 22 runtime digest (do not require manual `runtimeDigest`). PWA, `sbom.spdx.json`, and `licenses/` are optional for admin-admitted plugin uploads (validated automatically when present).
-- Unsigned admin-admitted stateful capabilities (`capabilities.database`, `capabilities.storage`, `capabilities.dbSchema`) are allowed **only** when the host policy explicitly enables `allowAdminUnsignedStateful` (or granular `adminUpload.*`) AND the administrator confirms the capability consent in the installer UI (`approvedCapabilities` verified by the worker). Public marketplace jobs continue to forbid all unsigned ZIPs.
-- Preserve App ZIP 1.0 and NPKG2/NPKG3 backward compatibility. Do not weaken ZIP archive security checks (traversal, symlinks, CRC, `.env`/`.git`, bounds) or container hardening.
-- Cross-platform packaging (`scripts/ailab.mjs init|pack|inspect`) supports macOS, Windows, and Linux; when non-Linux native `.node`/`.dylib`/`.dll` binaries are detected, require `--docker` Linux AMD64 builds.
-- Keep App ZIP manifest (format 1, platform 0.7.x), NPKG3 manifest (platform 0.5.x), PWA manifest.webmanifest, catalog Manifest 1.0 and platform deployment.json distinct.
-- Runtime digest must come from the real read-only host installer policy. Never invent or reuse placeholder digests.
-- Build outside production on disposable non-root Linux AMD64 / Node.js 22. Do not expose production credentials, signing keys, or Docker Socket to app build scripts.
-- Preserve app-scoped basePath and PWA scope; do not share Service Worker caches or sensitive data across apps.
-- Keep secrets out of source, client bundles, logs, package archives and SBOM. App ZIP configuration values are entered through the encrypted admin ingress; protect the host-side config files and backups.
-- Preserve non-root, read-only-rootfs, no-capability, no-new-privileges, bounded CPU/RAM/PIDs, no host ports, no arbitrary host mounts and no platform DB access for app containers.
-- Preserve platform OTA signing and Direct Deploy trust. App ZIP unsigned admission does not change the platform's own update verification.
+- **Default to Plugin ZIP 2.0 (`ailab.json`)**: only `slug`, `name`, and `version` are required. The host automatically binds the approved immutable Node.js 22 runtime image (do NOT require manual `runtimeDigest` in `ailab.json`, and preserve `pinnedImage` compatibility across runtime rotations).
+- **Optional compliance & PWA**: `sbom.spdx.json`, `licenses/`, and PWA (`manifest.webmanifest` + `sw.js`) are optional for admin-admitted Plugin ZIP 2.0 (validated automatically when present). Never block packaging on missing SBOM/licenses/PWA for standard admin plugins.
+- **Cross-platform CLI**: use `scripts/ailab.mjs init|pack|inspect` on macOS, Windows, and Linux. Automatically detect non-Linux `.node`/`.dylib`/`.dll` native binaries and use `--docker` (`linux/amd64` Node 22 container) when native addons are present. Never build apps on the production server.
+- **Admin-approved stateful plugins**: unsigned admin-admitted stateful capabilities (`capabilities.database`, `capabilities.storage`, `capabilities.dbSchema`) are allowed **only** when the host policy explicitly enables `allowAdminUnsignedStateful` (or granular `adminUpload.*`; plus optional `allowAdminUnsignedStorageDirectory` for directory-backed storage) AND the administrator confirms capability consent in the installer UI (`approvedCapabilities` verified by the worker). Public marketplace jobs continue to forbid all unsigned ZIPs.
+- **Backward compatibility**: preserve App ZIP 1.0 (`format: 1`, `platform: "0.7.x"`), NPKG2/NPKG3, and distinct manifest contracts (`ailab.json`, legacy `manifest.json`, PWA `manifest.webmanifest`, catalog Manifest 1.0, and platform `deployment.json`).
+- **Hard security boundaries (never weaken)**:
+  - Keep strict ZIP archive verification (traversal, symlinks, overlaps, case/path collisions, CRC, `.env`/`.git` blocking, size/file bounds).
+  - Keep secrets out of source, client bundles, `.env`, logs, and package archives; enter config values only through the encrypted admin ingress.
+  - Keep container hardening: non-root (`1000:1000`), read-only rootfs, `--cap-drop ALL`, `no-new-privileges`, bounded CPU/RAM/PIDs, no host ports, no arbitrary host mounts, and no platform DB access.
+  - Preserve app-scoped `basePath` (`/apps/<slug>`) and PWA scope when PWA is enabled.
+  - Preserve platform OTA signing and Direct Deploy trust; business Plugin ZIPs and platform deployment packages must never be confused.
 
 ## General engineering rules
 
-- Inspect existing source, contracts, SDK, tests, package manager and deployment behavior before changing code.
-- Preserve real app IDs, routes, business data, existing behavior and UI design language. Never fabricate data or success states.
-- Keep changes minimal, typed, tested and backward compatible. Update schema, docs, examples, Skill and tests together when contracts change.
-- Performance First and PWA by Default: follow docs/QUALITY_STANDARD.md; record budgets and evidence.
-- Do not label fixture tests as real production acceptance. Report PASS / FAIL / BLOCKED / NOT_RUN accurately.
-- Do not modify live production data, DNS, firewall, trust roots, OTA keys, external publication or paid services without explicit authorization.
-- Deployment-center update packages are for the AILAB platform; application ZIPs are for business apps. Do not substitute one for the other.
+- Inspect existing source, contracts, SDK, tests, package manager, and deployment behavior before changing code.
+- Preserve real app IDs, routes, business data, existing behavior, and UI design language. Never fabricate data or success states.
+- Keep changes minimal, typed, cleanly formatted, tested, and backward compatible. Update schema, docs, examples, Skill, and tests together when contracts change.
+- Follow `docs/QUALITY_STANDARD.md` for performance and UI quality; record budgets and evidence honestly.
+- Do not label fixture tests as real production acceptance. Report `PASS` / `FAIL` / `BLOCKED` / `NOT_RUN` accurately.
+- Do not modify live production data, DNS, firewall, trust roots, OTA keys, external publication, or paid services without explicit authorization.
 
 ## Versioned documentation
 
-docs/APP-DEVELOPMENT-STANDARD-V0.7.0.md is the canonical V0.7.0 developer contract. When implementation changes, update this file, public developer guides, the App Builder Skill, examples and relevant tests in the same change.
+`docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md` and `docs/PLUGIN-ZIP-2.0.md` are the canonical V0.8.0 developer contracts. When implementation changes, update these files, `.agents/skills/ailab-app-builder/SKILL.md`, public developer guides, examples, and relevant tests in the same change.
