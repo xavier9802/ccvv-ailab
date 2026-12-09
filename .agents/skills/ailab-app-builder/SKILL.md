@@ -1,9 +1,9 @@
 ---
 name: ailab-app-builder
-description: Build, modify, test, and package Next.js plugin applications for CCVV AILAB V0.9.0 using Plugin ZIP 2.0 (ailab.json) and scripts/ailab.mjs. Use whenever the user describes an app idea, asks to create a new AILAB app/plugin, or wants to update and package an existing AILAB app on macOS, Windows, or Linux.
+description: Build, modify, test, and package Next.js plugin applications for CCVV AILAB V0.9.1 using Plugin ZIP 2.0 (ailab.json) and scripts/ailab.mjs. Use whenever the user describes an app idea, asks to create a new AILAB app/plugin, or wants to update and package an existing AILAB app on macOS, Windows, or Linux.
 ---
 
-# AILAB App Builder Skill — V0.9.0 (Plugin ZIP 2.0)
+# AILAB App Builder Skill — V0.9.1 (Plugin ZIP 2.0)
 
 ## Goal
 
@@ -12,7 +12,7 @@ Turn the user's plain-language request into a working, tested Next.js plugin and
 ## Canonical references
 
 Read in this order if you need contract details:
-1. `docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md` — canonical V0.8.0 developer contract
+1. `docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md` — canonical V0.9.1 developer contract (path preserved for link stability)
 2. `docs/PLUGIN-ZIP-2.0.md` — Plugin ZIP 2.0 archive & manifest contract
 3. `apps/platform-web/public/developer/app-zip-guide.md` — quick developer guide
 4. `apps/platform-web/public/developer/ailab.example.json` — sample `ailab.json`
@@ -30,7 +30,7 @@ When building or updating a standard AILAB V0.8.0 plugin, **DO NOT**:
 - **DO NOT** block packaging or ask the user to manually write `sbom.spdx.json` or `licenses/` — compliance files are optional for admin-admitted Plugin ZIP 2.0.
 - **DO NOT** force PWA (`public/manifest.webmanifest`, `public/sw.js`, icons) unless the user wants PWA or mobile installability — PWA is optional and auto-enabled only when present.
 - **DO NOT** run the old 4-command `native-builder.mjs doctor / prepare` + `app-zip.mjs` flow — use `scripts/ailab.mjs init` and `scripts/ailab.mjs pack`.
-- **DO NOT** push signed NPKG3 / Ed25519 keys for self-hosted stateful apps — Plugin ZIP 2.0 supports `capabilities.database` and `capabilities.storage` with host policy + admin confirmation. Only escalate to signed NPKG3 if the user explicitly asks to publish to the public curated Application Marketplace.
+- **DO NOT** push signed NPKG3 / Ed25519 keys for self-hosted stateful apps or internal team distribution — Plugin ZIP 2.0 supports `capabilities.database`, `capabilities.storage`, `capabilities.auth`, and team GitHub Release distribution via `ailab release-manifest` (`format: 2`). Only escalate to signed NPKG3 (`format: 1`) if the user explicitly asks for multi-party public cryptographic signing.
 - **DO NOT** claim the user must build on a Linux server — `scripts/ailab.mjs pack` works on macOS, Windows, and Linux (and automatically flags non-Linux native `.node` addons with the `--docker` flag).
 
 ---
@@ -136,18 +136,22 @@ Follow these rules while coding:
      ```sh
      node /path/to/ccvv-ailab/scripts/ailab.mjs inspect <targetDir>/dist/<slug>-<version>.zip
      ```
+   - Optional team marketplace release descriptor (`format: 2` for GitHub Release distribution):
+     ```sh
+     node /path/to/ccvv-ailab/scripts/ailab.mjs release-manifest <targetDir>/dist/<slug>-<version>.zip --repo <owner/repo> --out <targetDir>/dist/ailab-release.json
+     ```
 
 ### Step 5 — Deliver concise report & upload instructions
 
 Give the user a clear, honest delivery summary:
-- **App identity**: `name`, `slug`, `id`, `version`, route `/apps/<slug>`;
-- **Implemented features & capabilities**: stateless / `storage` / `database` / `config` vars / optional PWA;
+- **App identity**: `name`, `slug`, `id`, `version`, route `/apps/<slug>`, plus `adminPath` and `icon` if present;
+- **Implemented features & capabilities**: stateless / `storage` / `database` / `auth` (SSO) / `config` vars / optional PWA;
 - **Artifact path & digests**: exact path to `dist/<slug>-<version>.zip`, `packageSha256`, `manifestSha256`, and size (only if the file actually exists and passed `inspect`);
 - **Verification**: explicit `PASS` / `FAIL` / `BLOCKED` / `NOT_RUN` status for build, tests, and packaging;
 - **3-step admin install guide**:
-  1. Open AILAB Admin → **应用安装与插件中心**.
+  1. Open AILAB Admin → **应用管理** → click **上传安装插件 (.zip)**.
   2. Upload `dist/<slug>-<version>.zip` and review the preview card (capabilities & resource budget).
-  3. Enter any declared config values, tick the confirmation checkbox(es), and click **上传并安装** (or **上传更新** for upgrades).
+  3. Enter any declared config values, tick the confirmation checkbox(es), and click **上传并安装** (or open **管理 → 上传更新包** for upgrades; live redacted logs, resource stats, incremental config rotation, and retained data management are all inside the right-side **管理** drawer).
   - *Note for stateful plugins*: remind the user once that the host `runtime/policy/installer-trust.json` needs `"allowAdminUnsignedStateful": true` (and `"allowAdminUnsignedStorageDirectory": true` for 1-click directory storage, or pre-provisioning via `scripts/provision-app-storage.mjs`).
 
 Never claim an app is "deployed to production" unless the target AILAB server actually installed it and passed live health checks. Never confuse business Plugin ZIPs with AILAB platform Direct Deploy / OTA packages.
