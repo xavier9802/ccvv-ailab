@@ -570,4 +570,7 @@ test('Zero-code blocker fixes: Plugin ZIP 2.0 skips legacy enableNativeV5 gate, 
   assert.match(readySrc, /AILAB_APP_ID/);
   assert.match(readySrc, /AILAB_APP_VERSION/);
   assert.match(readySrc, /AILAB_BASE_PATH/);
+  assert.ok(readySrc.includes('await sql`select 1`'));
+  assert.match(readySrc, /connect_timeout: 3/);
+  assert.match(readySrc, /sql\.end/);
 });
