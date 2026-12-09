@@ -111,6 +111,8 @@ function mapInstallerApp(a) {
     status: a.managed.status,
     basePath: a.managed.basePath,
     adminPath: a.adminPath || a.installer.adminPath || null,
+    icon: a.icon || a.installer.icon || null,
+    auth: a.installer.auth === true,
     publicConfig: a.publicConfig ?? {},
     configuredKeys: a.configuredKeys ?? [],
     database: a.installer.database ?? null,

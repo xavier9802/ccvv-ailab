@@ -7,11 +7,12 @@
 
 import { mkdir, writeFile, readFile, rm, mkdtemp, readdir, lstat, stat, realpath, copyFile, rename, open } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { join, resolve, dirname, relative, sep } from 'node:path';
+import { basename, join, resolve, dirname, relative, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { buildAppZip, inspectAppZip, normalizePluginManifest } from '../packages/contracts/app-zip.mjs';
+import { releaseDescriptor } from '../packages/contracts/marketplace.mjs';
 
 const SLUG_RE = /^[a-z][a-z0-9-]{1,39}$/;
 
@@ -237,6 +238,7 @@ export async function initPlugin(slug, options = {}) {
   const description = (options.description || `${name} — CCVV AILAB 插件应用`).trim();
   const withDb = Boolean(options.withDb);
   const withStorage = Boolean(options.withStorage);
+  const withAuth = Boolean(options.withAuth);
   const withPwa = Boolean(options.withPwa);
   const basePath = `/apps/${slug}`;
 
@@ -245,7 +247,7 @@ export async function initPlugin(slug, options = {}) {
     name,
     version: '1.0.0',
     description,
-    ...(withDb || withStorage
+    ...(withDb || withStorage || withAuth
       ? {
           capabilities: {
             ...(withDb
@@ -274,6 +276,7 @@ export async function initPlugin(slug, options = {}) {
                 }
               : {}),
             ...(withStorage ? { storage: true } : {}),
+            ...(withAuth ? { auth: true } : {}),
           },
         }
       : {}),
@@ -394,6 +397,215 @@ export async function initPlugin(slug, options = {}) {
     await writeFile(
       join(targetDir, 'public', 'icon.svg'),
       `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#2563eb"/><text x="32" y="42" text-anchor="middle" fill="#fff" font-size="28" font-family="sans-serif">${slug[0].toUpperCase()}</text></svg>\n`
+    );
+  }
+
+  if (withAuth) {
+    await mkdir(join(targetDir, 'lib'), { recursive: true });
+    for (const seg of ['login', 'callback', 'me', 'logout']) {
+      await mkdir(join(targetDir, 'app', 'api', 'ailab', seg), { recursive: true });
+    }
+    await writeFile(
+      join(targetDir, 'lib', 'ailab-auth.ts'),
+      `import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+
+export type AilabAuthClient = {
+  clientId: string;
+  clientSecret: string;
+  issuer: string;
+  internalIssuer: string;
+  redirectUri: string;
+  authorizeUrl: string;
+  tokenUrl: string;
+  profileUrl: string;
+  revokeUrl: string;
+};
+
+export type AilabUser = {
+  sub: string;
+  name: string;
+  appId: string;
+  role: 'member' | 'manager';
+  exp: number;
+};
+
+export const SESSION_COOKIE = 'ailab_app_session';
+export const PENDING_COOKIE = 'ailab_app_pending';
+
+export function loadAuthClient(): AilabAuthClient | null {
+  const file = process.env.AILAB_AUTH_FILE || '/run/ailab-auth/client.json';
+  try {
+    return JSON.parse(readFileSync(file, 'utf8')) as AilabAuthClient;
+  } catch {
+    return null;
+  }
+}
+
+export function createPkcePair() {
+  const state = randomBytes(32).toString('base64url');
+  const verifier = randomBytes(32).toString('base64url');
+  const challenge = createHash('sha256').update(verifier).digest('base64url');
+  return { state, verifier, challenge };
+}
+
+export function signPayload(payload: object, secret: string): string {
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = createHmac('sha256', secret).update(encoded).digest('base64url');
+  return \`\${encoded}.\${sig}\`;
+}
+
+export function verifyPayload<T>(token: string | undefined, secret: string): T | null {
+  if (!token || !token.includes('.')) return null;
+  const [encoded, sig] = token.split('.');
+  if (!encoded || !sig) return null;
+  const expected = createHmac('sha256', secret).update(encoded).digest('base64url');
+  if (sig.length !== expected.length || !timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return null;
+  try {
+    return JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as T;
+  } catch {
+    return null;
+  }
+}
+
+export function readCookie(req: Request, name: string): string | undefined {
+  return req.headers
+    .get('cookie')
+    ?.split(';')
+    .map((x) => x.trim())
+    .find((x) => x.startsWith(name + '='))
+    ?.slice(name.length + 1);
+}
+`
+    );
+
+    await writeFile(
+      join(targetDir, 'app', 'api', 'ailab', 'login', 'route.ts'),
+      `import { NextResponse } from 'next/server';
+import { createPkcePair, loadAuthClient, PENDING_COOKIE, signPayload } from '../../../../lib/ailab-auth';
+
+export const dynamic = 'force-dynamic';
+
+export async function GET() {
+  const client = loadAuthClient();
+  if (!client) {
+    return NextResponse.json({ error: 'AILAB_AUTH_NOT_PROVISIONED' }, { status: 503 });
+  }
+  const { state, verifier, challenge } = createPkcePair();
+  const target = new URL(client.authorizeUrl);
+  target.searchParams.set('clientId', client.clientId);
+  target.searchParams.set('redirectUri', client.redirectUri);
+  target.searchParams.set('state', state);
+  target.searchParams.set('challenge', challenge);
+
+  const res = NextResponse.redirect(target.href, 302);
+  const pending = signPayload({ state, verifier, exp: Date.now() + 300_000 }, client.clientSecret);
+  res.cookies.set(PENDING_COOKIE, pending, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: client.issuer.startsWith('https://'),
+    path: process.env.AILAB_BASE_PATH || ${JSON.stringify(basePath)},
+    maxAge: 300,
+  });
+  return res;
+}
+`
+    );
+
+    await writeFile(
+      join(targetDir, 'app', 'api', 'ailab', 'callback', 'route.ts'),
+      `import { NextResponse } from 'next/server';
+import {
+  loadAuthClient,
+  PENDING_COOKIE,
+  readCookie,
+  SESSION_COOKIE,
+  signPayload,
+  verifyPayload,
+} from '../../../../lib/ailab-auth';
+
+export const dynamic = 'force-dynamic';
+
+export async function GET(req: Request) {
+  const client = loadAuthClient();
+  if (!client) {
+    return NextResponse.json({ error: 'AILAB_AUTH_NOT_PROVISIONED' }, { status: 503 });
+  }
+  const url = new URL(req.url);
+  const code = url.searchParams.get('code');
+  const state = url.searchParams.get('state');
+  const pending = verifyPayload<{ state: string; verifier: string; exp: number }>(
+    readCookie(req, PENDING_COOKIE),
+    client.clientSecret
+  );
+  if (!code || !state || !pending || pending.exp < Date.now() || pending.state !== state) {
+    return NextResponse.json({ error: 'INVALID_SSO_STATE' }, { status: 400 });
+  }
+
+  const tokenRes = await fetch(client.tokenUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      clientId: client.clientId,
+      clientSecret: client.clientSecret,
+      code,
+      verifier: pending.verifier,
+      redirectUri: client.redirectUri,
+    }),
+  });
+  if (!tokenRes.ok) {
+    return NextResponse.json({ error: 'SSO_TOKEN_EXCHANGE_FAILED' }, { status: 401 });
+  }
+  const data = (await tokenRes.json()) as {
+    profile: { sub: string; name: string; appId: string; role: 'member' | 'manager' };
+  };
+  const basePath = process.env.AILAB_BASE_PATH || ${JSON.stringify(basePath)};
+  const sessionToken = signPayload({ ...data.profile, exp: Date.now() + 8 * 3600_000 }, client.clientSecret);
+  const res = NextResponse.redirect(new URL(basePath + '/', client.issuer), 302);
+  res.cookies.delete({ name: PENDING_COOKIE, path: basePath });
+  res.cookies.set(SESSION_COOKIE, sessionToken, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: client.issuer.startsWith('https://'),
+    path: basePath,
+    maxAge: 8 * 3600,
+  });
+  return res;
+}
+`
+    );
+
+    await writeFile(
+      join(targetDir, 'app', 'api', 'ailab', 'me', 'route.ts'),
+      `import { NextResponse } from 'next/server';
+import { AilabUser, loadAuthClient, readCookie, SESSION_COOKIE, verifyPayload } from '../../../../lib/ailab-auth';
+
+export const dynamic = 'force-dynamic';
+
+export async function GET(req: Request) {
+  const client = loadAuthClient();
+  if (!client) return NextResponse.json({ user: null });
+  const user = verifyPayload<AilabUser>(readCookie(req, SESSION_COOKIE), client.clientSecret);
+  if (!user || user.exp < Date.now()) return NextResponse.json({ user: null });
+  return NextResponse.json({ user: { sub: user.sub, name: user.name, role: user.role } });
+}
+`
+    );
+
+    await writeFile(
+      join(targetDir, 'app', 'api', 'ailab', 'logout', 'route.ts'),
+      `import { NextResponse } from 'next/server';
+import { SESSION_COOKIE } from '../../../../lib/ailab-auth';
+
+export const dynamic = 'force-dynamic';
+
+export async function POST() {
+  const basePath = process.env.AILAB_BASE_PATH || ${JSON.stringify(basePath)};
+  const res = NextResponse.json({ ok: true });
+  res.cookies.delete({ name: SESSION_COOKIE, path: basePath });
+  return res;
+}
+`
     );
   }
 
@@ -544,14 +756,52 @@ export async function packPlugin(projectDirArg = '.', options = {}) {
   }
 }
 
+/**
+ * Generate a GitHub Release `ailab-release.json` (format 2) descriptor for a Plugin ZIP 2.0 archive
+ * so teams can distribute plugins through AILAB's marketplace.
+ */
+export async function generateReleaseDescriptor(zipPathArg, { repository, out } = {}) {
+  const zipPath = resolve(zipPathArg);
+  const info = await inspectAppZip(zipPath);
+  if (info.formatVersion !== 2) {
+    fail('AILAB_RELEASE_DESCRIPTOR_REQUIRES_PLUGIN_V2');
+  }
+  const m = info.index.manifest;
+  const st = await lstat(zipPath);
+  const descriptor = releaseDescriptor({
+    format: 2,
+    repository,
+    tag: `v${m.version}`,
+    asset: basename(zipPath),
+    appId: m.id,
+    version: m.version,
+    name: m.name,
+    description: m.description || '',
+    kind: m.kind,
+    keyId: info.keyId,
+    sha256: info.packageDigest,
+    manifestDigest: info.manifestDigest,
+    size: st.size,
+    configuration: m.configuration ?? [],
+  });
+  if (out) {
+    const outPath = resolve(out);
+    await mkdir(dirname(outPath), { recursive: true });
+    await writeFile(outPath, JSON.stringify(descriptor, null, 2) + '\n');
+    return { descriptor, output: outPath };
+  }
+  return { descriptor };
+}
+
 function usage() {
   return [
-    'CCVV AILAB 插件 CLI (V0.8.0 · 支持 macOS / Windows / Linux)',
+    'CCVV AILAB 插件 CLI (V0.9.0 · 支持 macOS / Windows / Linux)',
     '',
     '用法:',
-    '  ailab init <slug> [--dir <目录>] [--name <名称>] [--with-db] [--with-storage] [--with-pwa]',
+    '  ailab init <slug> [--dir <目录>] [--name <名称>] [--with-db] [--with-storage] [--with-auth] [--with-pwa]',
     '  ailab pack [项目目录] [--out <输出.zip>] [--skip-build] [--docker]',
     '  ailab inspect <插件包.zip>',
+    '  ailab release-manifest <插件包.zip> --repo <owner/repo> [--out ailab-release.json]',
     '',
     '示例:',
     '  node scripts/ailab.mjs init invoice-helper --name "发票助手" --with-storage',
@@ -578,6 +828,7 @@ async function main() {
       description: flags.description,
       withDb: Boolean(flags['with-db']),
       withStorage: Boolean(flags['with-storage']),
+      withAuth: Boolean(flags['with-auth']),
       withPwa: Boolean(flags['with-pwa']),
     });
     process.stdout.write(JSON.stringify(result, null, 2) + '\n');
@@ -618,6 +869,19 @@ async function main() {
         2
       ) + '\n'
     );
+    return;
+  }
+
+  if (command === 'release-manifest') {
+    const [zipPath] = positional;
+    if (!zipPath || typeof flags.repo !== 'string') {
+      fail('USAGE: ailab release-manifest PACKAGE.zip --repo owner/repo [--out ailab-release.json]');
+    }
+    const result = await generateReleaseDescriptor(zipPath, {
+      repository: flags.repo,
+      out: typeof flags.out === 'string' ? flags.out : undefined,
+    });
+    process.stdout.write(JSON.stringify(result.descriptor, null, 2) + '\n');
     return;
   }
 

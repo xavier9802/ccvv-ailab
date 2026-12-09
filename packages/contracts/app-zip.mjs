@@ -277,6 +277,22 @@ function validateLegacyV1Manifest(m) {
   return { manifest: m, formatVersion: 1, configMeta: undefined };
 }
 
+export function normalizePluginIcon(raw) {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== 'string') fail('APP_ICON_INVALID');
+  const v = raw.trim();
+  if (!v) return null;
+  if (v.length > 64 || /[\x00-\x1f<>\"'`\\]/.test(v)) fail('APP_ICON_INVALID');
+  // 1. Named icon key (e.g. compass, book, bot, rocket)
+  if (/^[a-z][a-z0-9-]{1,23}$/.test(v)) return v;
+  // 2. Relative icon asset path inside the app (e.g. /icon.svg, /assets/logo.png)
+  if (/^\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+\.(?:svg|png|webp|jpg|jpeg|ico)$/.test(v)) return v;
+  // 3. Short emoji / symbol badge (no whitespace or URI delimiters)
+  const chars = [...v];
+  if (chars.length >= 1 && chars.length <= 8 && !/[\s:/;?&#=]/.test(v)) return v;
+  fail('APP_ICON_INVALID');
+}
+
 /**
  * Normalize and validate a Plugin ZIP 2.0 (`ailab.json`) manifest.
  * Only `slug`, `name`, and `version` are strictly required; everything else uses
@@ -308,7 +324,9 @@ export function normalizePluginManifest(m, { detectedEntrypoint } = {}) {
     'databaseDataVersion',
     'dbSchema',
     'storage',
+    'auth',
     'adminPath',
+    'icon',
   ];
   if (!m || typeof m !== 'object' || Array.isArray(m)) {
     fail('APP_ZIP_MANIFEST_INVALID');
@@ -342,7 +360,7 @@ export function normalizePluginManifest(m, { detectedEntrypoint } = {}) {
   if (m.kind !== undefined && m.kind !== 'native') {
     fail('APP_ZIP_MANIFEST_INVALID');
   }
-  if (m.platform !== undefined && m.platform !== '0.8.x') {
+  if (m.platform !== undefined && !['0.8.x', '0.9.x'].includes(m.platform)) {
     fail('APP_ZIP_MANIFEST_INVALID');
   }
   if (m.runtime !== undefined && !['node22', 'ailab-node22-v1'].includes(m.runtime)) {
@@ -388,6 +406,16 @@ export function normalizePluginManifest(m, { detectedEntrypoint } = {}) {
     adminPath = m.adminPath;
   }
 
+  let icon;
+  if (m.icon !== undefined) {
+    try {
+      const normalizedIcon = normalizePluginIcon(m.icon);
+      if (typeof normalizedIcon === 'string') icon = normalizedIcon;
+    } catch {
+      fail('APP_ZIP_MANIFEST_INVALID');
+    }
+  }
+
   // Configuration: accept either `config` or `configuration`, not both
   if (m.config !== undefined && m.configuration !== undefined) {
     fail('APP_ZIP_MANIFEST_INVALID');
@@ -406,7 +434,7 @@ export function normalizePluginManifest(m, { detectedEntrypoint } = {}) {
   if (caps !== undefined && (typeof caps !== 'object' || Array.isArray(caps) || caps === null)) {
     fail('APP_ZIP_MANIFEST_INVALID');
   }
-  const allowedCapKeys = ['database', 'databaseDataVersion', 'storage', 'dbSchema'];
+  const allowedCapKeys = ['database', 'databaseDataVersion', 'storage', 'dbSchema', 'auth'];
   if (Object.keys(caps).some((k) => !allowedCapKeys.includes(k))) {
     fail('APP_ZIP_MANIFEST_INVALID');
   }
@@ -414,10 +442,17 @@ export function normalizePluginManifest(m, { detectedEntrypoint } = {}) {
     (caps.database !== undefined && m.database !== undefined) ||
     (caps.databaseDataVersion !== undefined && m.databaseDataVersion !== undefined) ||
     (caps.storage !== undefined && m.storage !== undefined) ||
-    (caps.dbSchema !== undefined && m.dbSchema !== undefined)
+    (caps.dbSchema !== undefined && m.dbSchema !== undefined) ||
+    (caps.auth !== undefined && m.auth !== undefined)
   ) {
     fail('APP_ZIP_MANIFEST_INVALID');
   }
+
+  const rawAuth = caps.auth ?? m.auth;
+  if (rawAuth !== undefined && typeof rawAuth !== 'boolean') {
+    fail('APP_ZIP_MANIFEST_INVALID');
+  }
+  const auth = rawAuth === true;
 
   const storage = normalizeStorageInput(caps.storage ?? m.storage);
   const { database, dbSchema, dbDataVersion } = normalizeDatabaseInput(
@@ -470,7 +505,9 @@ export function normalizePluginManifest(m, { detectedEntrypoint } = {}) {
     ...(database ? { database } : {}),
     ...(dbDataVersion ? { dbDataVersion } : {}),
     ...(dbSchema ? { dbSchema } : {}),
+    ...(auth ? { auth: true } : {}),
     ...(adminPath ? { adminPath } : {}),
+    ...(icon ? { icon } : {}),
   };
 
   return { manifest: normalized, formatVersion: 2, configMeta, pwaMode };

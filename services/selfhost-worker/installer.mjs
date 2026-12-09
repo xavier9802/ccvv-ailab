@@ -24,6 +24,7 @@ import { createDatabaseSnapshot, restoreDatabaseSnapshot, verifyDatabaseSnapshot
 import { createStorageSnapshot, restoreStorageSnapshot, verifyStorageSnapshot } from './app-storage-snapshot.mjs';
 import { command, containerName } from './docker.mjs';
 import { provisionConfiguration, loadConfiguration } from './app-config-manager.mjs';
+import { provisionAppIdentity, removeIdentityFile } from './app-identity-manager.mjs';
 import { rotateRuntimeConfiguration } from './app-config-rotation.mjs';
 import {
   ensureConfigIngressKey,
@@ -227,7 +228,11 @@ async function tick() {
       if (j.marketRelease) {
         const d = verifyMarketJob(await store.read(), j);
         await progress('DOWNLOAD_RELEASE');
-        packagePath = await downloadRelease(d, `/installer-incoming/${j.id}.npkg`, { diskRoot: '/installer' });
+        packagePath = await downloadRelease(
+          d,
+          `/installer-incoming/${j.id}.${d.format === 2 ? 'zip' : 'npkg'}`,
+          { diskRoot: '/installer' }
+        );
         await fence();
       } else {
         packagePath = `/installer-incoming/${j.id}.npkg`;
@@ -260,7 +265,7 @@ async function tick() {
       }
 
       if (j.marketRelease) {
-        if (p.info.unsigned) throw Error('MARKET_UNSIGNED_ZIP_FORBIDDEN');
+        if (j.marketRelease.format === 1 && p.info.unsigned) throw Error('MARKET_UNSIGNED_ZIP_FORBIDDEN');
         checkReleaseBinding(j.marketRelease, p.info);
         verifyMarketJob(await store.read(), j);
       }
@@ -313,6 +318,7 @@ async function tick() {
             category: '其他',
             url: origin + spec.basePath + '/',
             version: m.version,
+            ...(spec.icon ? { icon: spec.icon } : {}),
             visible: false,
             archived: false,
             managementMode: 'managed',
@@ -327,6 +333,14 @@ async function tick() {
           return { value: true, audit: audit('installer-reserve', m.id) };
         });
         reserved = true;
+        if (spec.auth === true) {
+          await update(j.id, async (state) => {
+            const a = state.apps.find((x) => x.id === spec.appId);
+            if (!a) throw Error('APP_NOT_FOUND');
+            await provisionAppIdentity(state, spec, { appCreatedAt: a.createdAt, origin });
+            return { value: true };
+          });
+        }
       } else {
         app = (await store.read()).apps.find((a) => a.id === j.appId && a.installer);
         if (!app || app.managed.status !== 'RUNNING') throw Error('INSTALLER_STATE_CONFLICT');
@@ -535,6 +549,15 @@ async function tick() {
       return true;
     }
 
+    if (j.operation === 'upgrade' && spec.auth === true) {
+      await update(j.id, async (state) => {
+        const a = state.apps.find((x) => x.id === app.id);
+        if (!a) throw Error('APP_NOT_FOUND');
+        await provisionAppIdentity(state, spec, { appCreatedAt: a.createdAt, origin });
+        return { value: true };
+      });
+    }
+
     if (['upgrade', 'rollback', 'rollback-data'].includes(j.operation)) {
       compatibleReplacement(app.installer, spec, j.operation);
       if (!app.releaseArchive) throw Error('BASELINE_ARCHIVE_REQUIRED');
@@ -585,6 +608,7 @@ async function tick() {
           a.installer = spec;
           a.managed = { ...spec, status: 'RUNNING' };
           a.version = spec.version;
+          if (!a.icon && spec.icon) a.icon = spec.icon;
           if (configMetaSnapshot) {
             a.publicConfig = configMetaSnapshot.publicConfig;
             a.configuredKeys = configMetaSnapshot.configuredKeys;
@@ -647,6 +671,9 @@ async function tick() {
         return { value: true, audit: audit('installer-succeeded', spec.appId) };
       });
       finalized = true;
+      if (result === 'REMOVED') {
+        await removeIdentityFile(spec.appId).catch(() => {});
+      }
     }
 
     for (const id of discard) {
@@ -686,6 +713,7 @@ async function tick() {
       if (a) {
         if (clean && reserved && j.operation === 'install') {
           s.apps = s.apps.filter((x) => x.id !== a.id);
+          clearAppIdentity(s, a.id, { remove: true });
         } else if (!clean) {
           a.visible = false;
           a.managed.status = 'NEEDS_ATTENTION';

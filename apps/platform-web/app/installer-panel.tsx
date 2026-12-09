@@ -15,7 +15,7 @@ export type ConsoleManifest = {
 };
 
 export type ConsoleApp = {
-  installer?: { kind: string; adminPath?: string | null; basePath?: string };
+  installer?: { kind: string; adminPath?: string | null; icon?: string | null; basePath?: string };
   managed?: { status: string; basePath: string; image: string; memory: number; cpu: number };
   route?: { basePath: string; service: string; origin: string; version: string; healthPath: string; status: string };
   id: string;
@@ -25,6 +25,7 @@ export type ConsoleApp = {
   url: string;
   version: string;
   adminPath?: string;
+  icon?: string;
   visible: boolean;
   archived: boolean;
   managementMode: string;
@@ -68,6 +69,7 @@ type UploadPreview = {
     database: boolean;
     dbMigrations: number;
     storage: { quotaMiB: number; cache: boolean } | null;
+    auth?: boolean;
     pwa: boolean;
   };
 };
@@ -97,6 +99,8 @@ type App = {
   status: string;
   basePath: string;
   adminPath?: string | null;
+  icon?: string | null;
+  auth?: boolean;
   publicConfig?: Record<string, string>;
   configuredKeys?: string[];
   database?: string | null;
@@ -692,7 +696,7 @@ export default function InstallerPanel({
               {preview.app.description && <p>{preview.app.description}</p>}
               <p>
                 申请能力：
-                {!preview.capabilities.database && !preview.capabilities.storage
+                {!preview.capabilities.database && !preview.capabilities.storage && !preview.capabilities.auth
                   ? ' 无状态运行'
                   : [
                       preview.capabilities.database
@@ -701,6 +705,7 @@ export default function InstallerPanel({
                       preview.capabilities.storage
                         ? ` 持久化存储 /data（${preview.capabilities.storage.quotaMiB} MiB）`
                         : '',
+                      preview.capabilities.auth ? ' 统一身份认证（SSO）' : '',
                     ]
                       .filter(Boolean)
                       .join(' · ')}
@@ -893,6 +898,7 @@ export default function InstallerPanel({
                   {a.id} · <code>{a.basePath}/</code>
                   {a.database ? ' · 独立数据库' : ''}
                   {a.storage ? ` · /data ${a.storage.quotaMiB} MiB` : ''}
+                  {a.auth ? ' · 统一 SSO' : ''}
                   {a.configuration?.length ? ` · ${a.configuration.length} 项配置` : ''}
                 </small>
               </div>

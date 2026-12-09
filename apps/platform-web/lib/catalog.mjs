@@ -4,6 +4,7 @@ import { createHash, randomUUID, scryptSync, timingSafeEqual, createHmac } from 
 import { inflateRawSync, crc32 } from 'node:zlib';
 import { manifest } from '../../../packages/contracts/validate.mjs';
 import { changeRoute, publicEntry } from '../../../packages/contracts/routing.mjs';
+import { normalizePluginIcon } from '../../../packages/contracts/app-zip.mjs';
 import { queueManaged, ACTIVE } from '../../../packages/contracts/selfhost.mjs';
 import { PLATFORM_VERSION } from '../../../packages/contracts/version.mjs';
 
@@ -223,14 +224,18 @@ export function actor(state, token, env) {
 export function publicApps(state) {
   return state.apps
     .filter((a) => a.visible && !a.archived && (!a.managed || a.managed.status === 'RUNNING'))
-    .map((a) => ({
-      id: a.id,
-      name: a.name,
-      description: a.description,
-      category: a.category,
-      url: publicEntry(a),
-      version: a.version,
-    }));
+    .map((a) => {
+      const icon = a.icon || a.installer?.icon;
+      return {
+        id: a.id,
+        name: a.name,
+        description: a.description,
+        category: a.category,
+        url: publicEntry(a),
+        version: a.version,
+        ...(typeof icon === 'string' && icon ? { icon } : {}),
+      };
+    });
 }
 
 export function view(state) {
@@ -395,6 +400,7 @@ export function mutate(state, action, input, user, env = {}) {
       if (localConflict(state, id)) fail('FLEET_APP_CONFLICT', 409);
       if (state.apps.some((a) => a.id === id)) fail('APP_EXISTS', 409);
       const parsedAdminPath = parseAdminPath(input.adminPath, false);
+      const parsedIcon = normalizePluginIcon(input.icon);
       state.apps.push({
         ...data(),
         id,
@@ -403,6 +409,7 @@ export function mutate(state, action, input, user, env = {}) {
         archived: false,
         version: m?.version ?? text(input.version || '1.0.0', 80),
         ...(parsedAdminPath ? { adminPath: parsedAdminPath } : {}),
+        ...(parsedIcon ? { icon: parsedIcon } : {}),
         releases: m ? [{ version: m.version, manifest: m, createdAt: now() }] : [],
         config: {},
         createdAt: now(),
@@ -442,6 +449,7 @@ export function mutate(state, action, input, user, env = {}) {
     case 'edit': {
       const a = get();
       const parsedAdminPath = parseAdminPath(input.adminPath, Boolean(a.installer));
+      const parsedIcon = normalizePluginIcon(input.icon);
       if (a.installer) {
         const nextName = text(input.name, 80);
         const nextDesc = typeof input.description === 'string' ? input.description.slice(0, 500) : '';
@@ -449,6 +457,8 @@ export function mutate(state, action, input, user, env = {}) {
         Object.assign(a, { name: nextName, description: nextDesc, category: nextCat, updatedAt: now() });
         if (parsedAdminPath === null) delete a.adminPath;
         else if (parsedAdminPath !== undefined) a.adminPath = parsedAdminPath;
+        if (parsedIcon === null) delete a.icon;
+        else if (parsedIcon !== undefined) a.icon = parsedIcon;
         target = a.id;
         break;
       }
@@ -457,6 +467,8 @@ export function mutate(state, action, input, user, env = {}) {
       Object.assign(a, next, { updatedAt: now() });
       if (parsedAdminPath === null) delete a.adminPath;
       else if (parsedAdminPath !== undefined) a.adminPath = parsedAdminPath;
+      if (parsedIcon === null) delete a.icon;
+      else if (parsedIcon !== undefined) a.icon = parsedIcon;
       target = a.id;
       break;
     }
