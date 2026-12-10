@@ -3,11 +3,24 @@ import { useEffect, useState } from 'react';
 
 type Client = { id: string; appId: string; callback: string; trustedPath: boolean };
 type Grant = { clientId: string; userId: string; role: string };
+type WechatConfig = {
+  enabled: boolean;
+  mpAppId: string;
+  hasMpSecret: boolean;
+  mpScope: string;
+  openAppId: string;
+  hasOpenSecret: boolean;
+  autoRegister: boolean;
+  autoGrantApps: string[];
+  verifyFiles: string[];
+  callbackUrl: string;
+};
 type Data = {
   clients: Client[];
   grants: Grant[];
   apps: { id: string; name: string }[];
   users: { id: string; name: string }[];
+  wechat?: WechatConfig;
 };
 type Credential = { clientId: string; clientSecret: string; redirectUri: string };
 
@@ -15,12 +28,32 @@ export default function IdentityPanel() {
   const [data, setData] = useState<Data>({ clients: [], grants: [], apps: [], users: [] });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [cred, setCred] = useState<Credential | null>(null);
+  const [wxEnabled, setWxEnabled] = useState(false);
+  const [wxMpId, setWxMpId] = useState('');
+  const [wxMpSecret, setWxMpSecret] = useState('');
+  const [wxMpScope, setWxMpScope] = useState('snsapi_userinfo');
+  const [wxOpenId, setWxOpenId] = useState('');
+  const [wxOpenSecret, setWxOpenSecret] = useState('');
+  const [wxAutoReg, setWxAutoReg] = useState(true);
+  const [wxAutoApps, setWxAutoApps] = useState<string[]>([]);
+  const [verifyName, setVerifyName] = useState('');
+  const [verifyContent, setVerifyContent] = useState('');
 
   const load = async () => {
     const r = await fetch('/api/identity/admin', { cache: 'no-store' });
     if (!r.ok) throw Error('读取身份配置失败');
-    setData(await r.json());
+    const j = (await r.json()) as Data;
+    setData(j);
+    if (j.wechat) {
+      setWxEnabled(j.wechat.enabled);
+      setWxMpId(j.wechat.mpAppId);
+      setWxMpScope(j.wechat.mpScope || 'snsapi_userinfo');
+      setWxOpenId(j.wechat.openAppId);
+      setWxAutoReg(j.wechat.autoRegister);
+      setWxAutoApps(j.wechat.autoGrantApps ?? []);
+    }
   };
 
   useEffect(() => {
@@ -40,6 +73,13 @@ export default function IdentityPanel() {
       const v = await r.json();
       if (!r.ok) throw Error(v.error || '操作失败');
       if (v.clientSecret) setCred(v);
+      if (input.action === 'wechat-save') {
+        setWxMpSecret('');
+        setWxOpenSecret('');
+        setVerifyName('');
+        setVerifyContent('');
+        setNotice('微信登录配置已保存');
+      }
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : '操作失败');
@@ -71,6 +111,138 @@ export default function IdentityPanel() {
           {error}
         </div>
       )}
+      {notice && <div className="alert">{notice}</div>}
+
+      <div className="release-block" style={{ marginTop: 16 }}>
+        <h3>微信统一登录（配置一次，全站插件通用）</h3>
+        <p>
+          支持<strong>微信公众号网页授权</strong>（手机微信内一键登录）与<strong>微信开放平台网站应用</strong>（PC 浏览器扫码登录），同主体下通过 UnionID 自动合并账号。所有声明 <code>capabilities.auth: true</code> 的插件零改动即可使用。
+        </p>
+        {data.wechat?.callbackUrl && (
+          <p>
+            授权回调地址：<code>{data.wechat.callbackUrl}</code>
+          </p>
+        )}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            setNotice('');
+            void run({
+              action: 'wechat-save',
+              enabled: wxEnabled,
+              mpAppId: wxMpId,
+              ...(wxMpSecret ? { mpAppSecret: wxMpSecret } : {}),
+              mpScope: wxMpScope,
+              openAppId: wxOpenId,
+              ...(wxOpenSecret ? { openAppSecret: wxOpenSecret } : {}),
+              autoRegister: wxAutoReg,
+              autoGrantApps: wxAutoApps,
+              ...(verifyName.trim() ? { verifyFileName: verifyName.trim(), verifyFileContent: verifyContent.trim() } : {}),
+            });
+          }}
+        >
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, marginBottom: 10 }}>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <input type="checkbox" checked={wxEnabled} onChange={(e) => setWxEnabled(e.target.checked)} />
+              启用微信统一登录
+            </label>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <input type="checkbox" checked={wxAutoReg} onChange={(e) => setWxAutoReg(e.target.checked)} />
+              首次微信登录自动创建平台普通用户
+            </label>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: 12 }}>
+            <label>
+              微信公众号 AppID（服务号网页授权）
+              <input placeholder="wx..." value={wxMpId} onChange={(e) => setWxMpId(e.target.value)} />
+            </label>
+            <label>
+              微信公众号 AppSecret {data.wechat?.hasMpSecret ? '（已加密保存，留空保留原值）' : '（加密存储）'}
+              <input type="password" placeholder="留空不修改" value={wxMpSecret} onChange={(e) => setWxMpSecret(e.target.value)} />
+            </label>
+            <label>
+              公众号授权范围
+              <select value={wxMpScope} onChange={(e) => setWxMpScope(e.target.value)}>
+                <option value="snsapi_userinfo">snsapi_userinfo（获取昵称与头像）</option>
+                <option value="snsapi_base">snsapi_base（静默登录仅 OpenID）</option>
+              </select>
+            </label>
+            <label>
+              微信开放平台 AppID（PC 扫码登录）
+              <input placeholder="wx..." value={wxOpenId} onChange={(e) => setWxOpenId(e.target.value)} />
+            </label>
+            <label>
+              开放平台 AppSecret {data.wechat?.hasOpenSecret ? '（已加密保存，留空保留原值）' : '（加密存储）'}
+              <input type="password" placeholder="留空不修改" value={wxOpenSecret} onChange={(e) => setWxOpenSecret(e.target.value)} />
+            </label>
+          </div>
+
+          {data.apps.length > 0 && (
+            <div style={{ marginTop: 12 }}>
+              <small style={{ display: 'block', marginBottom: 6 }}>
+                允许新登录用户自动开通普通成员（<code>member</code>）权限的应用（<code>manager</code> 管理员权限仍须下方人工授权）：
+              </small>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
+                {data.apps.map((a) => {
+                  const checked = wxAutoApps.includes(a.id);
+                  return (
+                    <label key={a.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) =>
+                          setWxAutoApps((prev) =>
+                            e.target.checked ? [...new Set([...prev, a.id])] : prev.filter((x) => x !== a.id)
+                          )
+                        }
+                      />
+                      {a.name}
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12, marginTop: 12 }}>
+            <label>
+              域名校验文件名（可选，如 MP_verify_xxxx.txt）
+              <input placeholder="MP_verify_xxxx.txt" value={verifyName} onChange={(e) => setVerifyName(e.target.value)} />
+            </label>
+            <label>
+              校验文件内容
+              <input placeholder="粘贴微信提供的校验字符串" value={verifyContent} onChange={(e) => setVerifyContent(e.target.value)} />
+            </label>
+          </div>
+          {(data.wechat?.verifyFiles ?? []).length > 0 && (
+            <div style={{ marginTop: 8, display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+              <small>已托管校验文件：</small>
+              {data.wechat!.verifyFiles.map((f) => (
+                <span key={f} className="pill" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <a href={`/${f}`} target="_blank" rel="noopener noreferrer">
+                    /{f}
+                  </a>
+                  <button
+                    type="button"
+                    className="ghost danger"
+                    style={{ padding: '0 4px' }}
+                    onClick={() => void run({ action: 'wechat-save', deleteVerifyFile: f })}
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+
+          <div style={{ marginTop: 12 }}>
+            <button className="primary" disabled={busy}>
+              保存微信登录配置
+            </button>
+          </div>
+        </form>
+      </div>
 
       {cred && (
         <div className="alert warning">

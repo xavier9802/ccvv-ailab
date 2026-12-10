@@ -14,6 +14,7 @@ import { verifyPwa } from './app-pwa-check.mjs';
 import { storagePaths, checkStorage, ensureDirectoryStorage } from './app-storage-manager.mjs';
 import { configPath, configBootstrap, loadConfiguration, CONFIG_TARGET } from './app-config-manager.mjs';
 import { identityPath, IDENTITY_TARGET } from './app-identity-manager.mjs';
+import { aiCredentialPath, AI_TARGET } from './app-ai-manager.mjs';
 
 const fail = (code) => {
   throw Error(code);
@@ -138,6 +139,7 @@ export function specFrom(info, policy, { pinnedImage } = {}) {
   if (typeof m.adminPath === 'string') s.adminPath = m.adminPath;
   if (typeof m.icon === 'string') s.icon = m.icon;
   if (m.auth === true) s.auth = true;
+  if (m.ai === true) s.ai = true;
   if (m.pwa !== undefined) s.pwa = pwaProfile(m.pwa, m.basePath);
 
   if (m.kind === 'native') {
@@ -359,6 +361,15 @@ export function nativeArgs(s, instance, hostRoot) {
     );
   }
 
+  if (s.ai === true) {
+    args.push(
+      '--mount',
+      `type=bind,src=${aiCredentialPath(s, hostRoot)},dst=${AI_TARGET},readonly`,
+      '--env',
+      `AILAB_AI_FILE=${AI_TARGET}`
+    );
+  }
+
   for (const [k, v] of Object.entries(ownerLabels(s, instance))) {
     args.push('--label', `${k}=${v}`);
   }
@@ -374,6 +385,7 @@ export function assertNative(c, s, instance, hostRoot) {
     (s.database === 'postgresql' ? 2 : 1) +
     (s.configuration ? 1 : 0) +
     (s.auth === true ? 1 : 0) +
+    (s.ai === true ? 1 : 0) +
     (s.storage ? (s.storage.cache ? 2 : 1) : 0);
 
   if (
@@ -431,6 +443,19 @@ export function assertNative(c, s, instance, hostRoot) {
     fail('APP_IDENTITY_MOUNT_MISMATCH');
   }
 
+  if (
+    s.ai === true &&
+    !mounts.some(
+      (m) =>
+        m.Type === 'bind' &&
+        m.Source === aiCredentialPath(s, hostRoot) &&
+        m.Destination === AI_TARGET &&
+        m.RW === false
+    )
+  ) {
+    fail('APP_AI_MOUNT_MISMATCH');
+  }
+
   if (s.storage) {
     const p = storagePaths(s, hostRoot);
     const l = nativeLayout(s.entrypoint);
@@ -461,24 +486,43 @@ export function assertNative(c, s, instance, hostRoot) {
   return c;
 }
 
-export function installerRoute(s, origin) {
+function buildInstallerRoute(s, origin, { withCompress = true } = {}) {
   const c = routeConfig(s, origin);
   if (s.kind === 'static') {
     c.http.services[containerName(s)].loadBalancer.servers = [{ url: 'http://installer-static:8080' }];
   }
+  const middlewares = {};
+  const names = [];
+  if (withCompress) {
+    const compName = containerName(s) + '-compress';
+    middlewares[compName] = { compress: {} };
+    names.push(compName);
+  }
   if (s.pwa) {
-    const name = containerName(s) + '-pwa';
-    c.http.middlewares = {
-      [name]: { headers: { customResponseHeaders: { 'Service-Worker-Allowed': s.basePath + '/' } } },
-    };
-    c.http.routers[containerName(s)].middlewares = [name];
+    const pwaName = containerName(s) + '-pwa';
+    middlewares[pwaName] = { headers: { customResponseHeaders: { 'Service-Worker-Allowed': s.basePath + '/' } } };
+    names.push(pwaName);
+  }
+  if (names.length) {
+    c.http.middlewares = middlewares;
+    c.http.routers[containerName(s)].middlewares = names;
   }
   return c;
+}
+
+export function installerRoute(s, origin) {
+  return buildInstallerRoute(s, origin, { withCompress: true });
+}
+
+export function legacyInstallerRoute(s, origin) {
+  return buildInstallerRoute(s, origin, { withCompress: false });
 }
 
 export function installerRoutes(origin, dir = '/routes') {
   const path = (s) => join(dir, `${containerName(s)}.yml`);
   const body = (s) => JSON.stringify(installerRoute(s, origin), null, 2) + '\n';
+  const legacyBody = (s) => JSON.stringify(legacyInstallerRoute(s, origin), null, 2) + '\n';
+  const matchesOwned = (raw, s) => raw === body(s) || raw === legacyBody(s);
   const read = async (s) => {
     try {
       return await readFile(path(s), 'utf8');
@@ -489,7 +533,7 @@ export function installerRoutes(origin, dir = '/routes') {
   };
   return {
     exists: async (s) => (await read(s)) !== null,
-    owned: async (s) => (await read(s)) === body(s),
+    owned: async (s) => matchesOwned(await read(s), s),
     publish: async (s) => {
       if ((await read(s)) !== null) fail('ROUTE_CONFLICT');
       const tmp = path(s) + '.installer-tmp';
@@ -499,7 +543,7 @@ export function installerRoutes(origin, dir = '/routes') {
     remove: async (s) => {
       const v = await read(s);
       if (v === null) return;
-      if (v !== body(s)) fail('ROUTE_OWNERSHIP_MISMATCH');
+      if (!matchesOwned(v, s)) fail('ROUTE_OWNERSHIP_MISMATCH');
       await unlink(path(s));
     },
   };

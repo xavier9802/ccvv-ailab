@@ -26,6 +26,7 @@ export type ConsoleApp = {
   version: string;
   adminPath?: string;
   icon?: string;
+  visibility?: string;
   visible: boolean;
   archived: boolean;
   managementMode: string;
@@ -70,6 +71,7 @@ type UploadPreview = {
     dbMigrations: number;
     storage: { quotaMiB: number; cache: boolean } | null;
     auth?: boolean;
+    ai?: boolean;
     pwa: boolean;
   };
 };
@@ -101,6 +103,7 @@ type App = {
   adminPath?: string | null;
   icon?: string | null;
   auth?: boolean;
+  ai?: boolean;
   publicConfig?: Record<string, string>;
   configuredKeys?: string[];
   database?: string | null;
@@ -118,6 +121,10 @@ type App = {
   previousVersion?: string | null;
   memory: number;
   cpu: number;
+  declaredMemory?: number;
+  declaredCpu?: number;
+  resourceOverride?: { memory: number; cpu: number } | null;
+  visibility?: string;
 };
 
 type RetainedResource = {
@@ -139,14 +146,25 @@ type DiagnosticsSnapshot = {
   logs: string;
 };
 
-type Budget = { containers: number; memoryMiB: number; cpu: number };
+type Budget = {
+  containers: number;
+  memoryMiB: number;
+  cpu: number;
+  maxAppMemoryMiB?: number;
+  maxAppCpu?: number;
+  profile?: string;
+  profileLabel?: string;
+};
 type Resources = {
   limit: Budget;
   reserved: Budget;
+  active?: Budget;
   running: number;
   static: number;
   diskFreeBytes: number;
+  diskTotalBytes?: number | null;
   diskReserveBytes: number;
+  hostMemory?: { memTotalMiB: number | null; memAvailableMiB: number } | null;
 };
 type State = {
   job: Job | null;
@@ -155,6 +173,7 @@ type State = {
   resources: Resources;
   configKey?: ConfigKey | null;
   retainedResources?: RetainedResource[];
+  deployTokens?: { id: string; appId: string; createdAt: string; expiresAt: string; createdBy?: string }[];
   diagnostics?: DiagnosticsSnapshot | null;
   diagnosticPending?: boolean;
 };
@@ -180,6 +199,7 @@ const labels: Record<string, string> = {
   'restore-state': '恢复完整状态',
   'rollback-data': '恢复上一版本及数据',
   'rotate-config': '轮换运行配置',
+  'update-resources': '调整容器配额',
 };
 
 const states: Record<string, string> = {
@@ -229,6 +249,7 @@ const errorMessages: Record<string, string> = {
   APP_CONFIG_KEY_MISMATCH: '加密配置密钥已更新，请点击右上角「刷新」后重新提交。',
   APP_CONFIG_ENVELOPE_INVALID: '加密配置校验失败，请点击右上角「刷新」后重新填写并提交。',
   APP_ZIP_NON_LINUX_NATIVE_BINARY: '安装包包含非 Linux 原生二进制：请使用 ailab pack --docker 重新打包。',
+  RESOURCE_LIMIT_INVALID: '容器配额超出宿主机允许范围（内存须为整数 MiB，CPU 须在允许区间内）。',
   PURGE_CONFIRMATION_REQUIRED: '请输入完全一致的应用 ID 确认销毁数据。',
   RETAINED_RESOURCE_NOT_FOUND: '未找到该应用的保留数据记录。',
   APP_STILL_INSTALLED: '请先卸载该应用后再销毁其保留数据。',
@@ -270,6 +291,9 @@ export default function InstallerPanel({
 
   const [drawerAppId, setDrawerAppId] = useState<string | null>(null);
   const [drawerTab, setDrawerTab] = useState<DrawerTab>('overview');
+  const [resMem, setResMem] = useState('256');
+  const [resCpu, setResCpu] = useState('0.25');
+  const [issuedDeployToken, setIssuedDeployToken] = useState<{ appId: string; token: string; expiresAt: string } | null>(null);
   const [query, setQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('全部');
   const [typeFilter, setTypeFilter] = useState<'all' | 'plugin' | 'external'>('all');
@@ -324,7 +348,14 @@ export default function InstallerPanel({
     const t = setInterval(() => {
       if (!running.current) void refresh();
     }, 2500);
-    return () => clearInterval(t);
+    useEffect(() => {
+    if (drawerPlugin) {
+      setResMem(String(drawerPlugin.memory));
+      setResCpu(String(drawerPlugin.cpu));
+    }
+  }, [drawerPlugin?.id, drawerPlugin?.memory, drawerPlugin?.cpu]);
+
+  return () => clearInterval(t);
   }, []);
 
   function choose(next: Intent, openDrawer = true) {
@@ -576,6 +607,13 @@ export default function InstallerPanel({
   const activeDiag =
     drawerPlugin && data?.diagnostics?.appId === drawerPlugin.id ? data.diagnostics : null;
 
+  useEffect(() => {
+    if (drawerPlugin) {
+      setResMem(String(drawerPlugin.memory));
+      setResCpu(String(drawerPlugin.cpu));
+    }
+  }, [drawerPlugin?.id, drawerPlugin?.memory, drawerPlugin?.cpu]);
+
   return (
     <section className="panel section installer-section">
       <div className="sectionhead" style={{ flexWrap: 'wrap', gap: 12 }}>
@@ -628,17 +666,25 @@ export default function InstallerPanel({
           }}
         >
           <span>
-            <b>动态容器</b> {r.reserved.containers}/{r.limit.containers}（运行中 {r.running}）
+            <b>运行容器</b> {(r.active ?? r.reserved).containers}/{r.limit.containers}（已装 {r.reserved.containers}）
           </span>
           <span>
-            <b>内存配额</b> {r.reserved.memoryMiB}/{r.limit.memoryMiB} MiB
+            <b>内存配额</b> {(r.active ?? r.reserved).memoryMiB}/{r.limit.memoryMiB} MiB
           </span>
           <span>
-            <b>CPU 配额</b> {r.reserved.cpu}/{r.limit.cpu}
+            <b>CPU 配额</b> {(r.active ?? r.reserved).cpu}/{r.limit.cpu}
           </span>
+          {r.hostMemory && (
+            <span>
+              <b>宿主机可用内存</b> {r.hostMemory.memAvailableMiB} MiB
+            </span>
+          )}
           <span>
             <b>磁盘可用</b> {gib(r.diskFreeBytes)}
           </span>
+          {r.limit.profileLabel && (
+            <span className="pill">{r.limit.profileLabel}</span>
+          )}
           {r.static > 0 && (
             <span>
               <b>静态应用</b> {r.static}
@@ -742,7 +788,14 @@ export default function InstallerPanel({
               ) : (
                 preview!.declarations.map((c) => {
                   const meta = preview!.configMeta[c.name];
-                  return (
+                  useEffect(() => {
+    if (drawerPlugin) {
+      setResMem(String(drawerPlugin.memory));
+      setResCpu(String(drawerPlugin.cpu));
+    }
+  }, [drawerPlugin?.id, drawerPlugin?.memory, drawerPlugin?.cpu]);
+
+  return (
                     <label key={c.name}>
                       {meta?.label ? `${meta.label} (${c.name})` : c.name} {c.required ? '（必填）' : ''}
                       {meta?.description && <small style={{ display: 'block' }}>{meta.description}</small>}
@@ -883,7 +936,14 @@ export default function InstallerPanel({
               ? adminEntry(catApp)
               : null;
 
-        return (
+        useEffect(() => {
+    if (drawerPlugin) {
+      setResMem(String(drawerPlugin.memory));
+      setResCpu(String(drawerPlugin.cpu));
+    }
+  }, [drawerPlugin?.id, drawerPlugin?.memory, drawerPlugin?.cpu]);
+
+  return (
           <div className="release-block" key={a.id} style={{ padding: '14px 16px' }}>
             <div className="app-row" style={{ flexWrap: 'wrap', gap: 12, padding: 0, border: 'none' }}>
               <div className="grow" style={{ minWidth: 220 }}>
@@ -927,7 +987,14 @@ export default function InstallerPanel({
         const adminUrl = adminEntry(a);
         const badge = a.route || a.managed ? '存量路径接入' : '外部应用';
 
-        return (
+        useEffect(() => {
+    if (drawerPlugin) {
+      setResMem(String(drawerPlugin.memory));
+      setResCpu(String(drawerPlugin.cpu));
+    }
+  }, [drawerPlugin?.id, drawerPlugin?.memory, drawerPlugin?.cpu]);
+
+  return (
           <div className="release-block" key={a.id} style={{ padding: '14px 16px' }}>
             <div className="app-row" style={{ flexWrap: 'wrap', gap: 12, padding: 0, border: 'none' }}>
               <div className="grow" style={{ minWidth: 220 }}>
@@ -1194,6 +1261,123 @@ export default function InstallerPanel({
                     </div>
                   </div>
 
+                  {drawerPlugin.kind === 'native' && ['RUNNING', 'STOPPED'].includes(drawerPlugin.status) && (
+                    <div className="release-block" style={{ margin: 0 }}>
+                      <h3>在线调整容器配额（免重启）</h3>
+                      <p>
+                        当前生效：<b>{drawerPlugin.memory} MiB</b> / <b>{drawerPlugin.cpu} CPU</b>
+                        {drawerPlugin.resourceOverride ? '（已覆写）' : '（插件默认声明）'}；宿主机单应用上限{' '}
+                        {r?.limit.maxAppMemoryMiB ?? 512} MiB / {r?.limit.maxAppCpu ?? 1.0} CPU。
+                      </p>
+                      <form
+                        className="row-actions"
+                        style={{ marginTop: 10, gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          const memory = Number.parseInt(resMem, 10);
+                          const cpu = Number.parseFloat(resCpu);
+                          void operation('update-resources', { id: drawerPlugin.id, memory, cpu });
+                        }}
+                      >
+                        <label style={{ margin: 0 }}>
+                          内存 (MiB)
+                          <input
+                            type="number"
+                            min={128}
+                            max={r?.limit.maxAppMemoryMiB ?? 512}
+                            step={32}
+                            required
+                            value={resMem}
+                            onChange={(e) => setResMem(e.target.value)}
+                            style={{ width: 110 }}
+                          />
+                        </label>
+                        <label style={{ margin: 0 }}>
+                          CPU (核)
+                          <input
+                            type="number"
+                            min={0.1}
+                            max={r?.limit.maxAppCpu ?? 1.0}
+                            step={0.05}
+                            required
+                            value={resCpu}
+                            onChange={(e) => setResCpu(e.target.value)}
+                            style={{ width: 100 }}
+                          />
+                        </label>
+                        <button className="secondary" type="submit" disabled={busy || locked}>
+                          应用配额
+                        </button>
+                      </form>
+                    </div>
+                  )}
+
+                  <div className="release-block" style={{ margin: 0 }}>
+                    <h3>CLI 一键推送部署（<code>ailab deploy</code>）</h3>
+                    {(() => {
+                      const activeTok = (data?.deployTokens ?? []).find((t) => t.appId === drawerPlugin.id);
+                      const freshTok = issuedDeployToken?.appId === drawerPlugin.id ? issuedDeployToken : null;
+                      const originUrl = typeof window !== 'undefined' ? window.location.origin : 'https://your-ailab-domain';
+                      return (
+                        <>
+                          <p>
+                            生成单应用限权发布令牌后，本地或 AI Coding Agent 可一条命令完成打包、自检与在线升级（仅允许升级当前应用，不可越权开启新数据库/存储权限）。
+                          </p>
+                          {activeTok && (
+                            <small style={{ display: 'block', marginBottom: 8 }}>
+                              当前已签发令牌 · 有效期至 {new Date(activeTok.expiresAt).toLocaleString('zh-CN', { hour12: false })}
+                            </small>
+                          )}
+                          {freshTok && (
+                            <div className="alert warning" style={{ marginBottom: 10 }}>
+                              <b>请立即保存发布令牌（仅显示一次）：</b>
+                              <pre style={{ marginTop: 6, whiteSpace: 'pre-wrap', wordBreak: 'break-all', fontSize: 12 }}>
+                                {`node scripts/ailab.mjs deploy . --server ${originUrl} --token ${freshTok.token}`}
+                              </pre>
+                              <button className="secondary" type="button" onClick={() => setIssuedDeployToken(null)}>
+                                我已保存，隐藏
+                              </button>
+                            </div>
+                          )}
+                          <div className="row-actions" style={{ gap: 8 }}>
+                            <button
+                              className="secondary"
+                              disabled={busy}
+                              onClick={async () => {
+                                setBusy(true);
+                                setError('');
+                                try {
+                                  const res = await request('deploy-token-create', { appId: drawerPlugin.id, ttlDays: 30 });
+                                  setIssuedDeployToken({ appId: drawerPlugin.id, token: res.token, expiresAt: res.expiresAt });
+                                  await refresh();
+                                } catch (e) {
+                                  setError((e as Error).message);
+                                } finally {
+                                  setBusy(false);
+                                }
+                              }}
+                            >
+                              {activeTok ? '轮换发布令牌' : '生成发布令牌（30天）'}
+                            </button>
+                            {activeTok && (
+                              <button
+                                className="ghost danger"
+                                disabled={busy}
+                                onClick={async () => {
+                                  if (!confirm('确认吊销该应用的 CLI 发布令牌？')) return;
+                                  setIssuedDeployToken(null);
+                                  await operation('deploy-token-revoke', { appId: drawerPlugin.id });
+                                }}
+                              >
+                                吊销令牌
+                              </button>
+                            )}
+                          </div>
+                        </>
+                      );
+                    })()}
+                  </div>
+
                   <div className="release-block" style={{ margin: 0 }}>
                     <h3>卸载插件</h3>
                     <p>
@@ -1296,7 +1480,14 @@ export default function InstallerPanel({
                   </label>
                   {drawerPlugin.configuration.map((c) => {
                     const alreadySet = drawerPlugin.configuredKeys?.includes(c.name);
-                    return (
+                    useEffect(() => {
+    if (drawerPlugin) {
+      setResMem(String(drawerPlugin.memory));
+      setResCpu(String(drawerPlugin.cpu));
+    }
+  }, [drawerPlugin?.id, drawerPlugin?.memory, drawerPlugin?.cpu]);
+
+  return (
                       <label key={c.name}>
                         {c.name} {c.required ? '（必填）' : ''}
                         {c.secret && alreadySet && <small> · 已配置原密钥</small>}

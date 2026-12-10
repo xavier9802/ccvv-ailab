@@ -222,6 +222,7 @@ export async function inspectUploadPreview(file, cryptoApi = globalThis.crypto) 
         dbMigrations: Array.isArray(rawDbSchema?.migrations) ? rawDbSchema.migrations.length : 0,
         storage,
         auth: Boolean(caps.auth ?? manifest.auth),
+        ai: Boolean(caps.ai ?? manifest.ai),
         pwa: manifest.pwa === false ? false : Boolean(manifest.pwa) || hasPwaFiles,
       },
     };

@@ -2,15 +2,23 @@
 
 **面向 Next.js 的轻量级应用管理与运行平台**
 
-![Version](https://img.shields.io/badge/version-V0.9.1-2563eb) ![Runtime](https://img.shields.io/badge/runtime-Node.js%2022-43853d) ![Delivery](https://img.shields.io/badge/app%20delivery-Plugin%20ZIP%202.0-64748b)
+![Version](https://img.shields.io/badge/version-V1.0.0-2563eb) ![Runtime](https://img.shields.io/badge/runtime-Node.js%2022-43853d) ![Delivery](https://img.shields.io/badge/app%20delivery-Plugin%20ZIP%202.0-64748b)
 
 CCVV AILAB 将独立开发的 Next.js 应用集中到统一门户与管理后台，提供标准插件包、受控运行环境、应用生命周期管理及平台升级能力。面向个人开发者、团队与 AI Coding Agent，支持自托管部署。
 
-**当前源码版本：V0.9.1 · Plugin ZIP 2.0。** 借鉴 Discuz! 插件开发体验：开发者在自己的环境中开发、构建并打包 Next.js 插件，管理员在 AILAB 后台上传 ZIP、确认权限并安装。普通插件无需发行者签名；有状态插件与一键统一 SSO 也可在宿主策略允许且管理员确认后免签名直装。
+**当前源码版本：V1.0.0 · Plugin ZIP 2.0。** 借鉴 Discuz! 插件开发体验：开发者在自己的环境中开发、构建并打包 Next.js 插件，管理员在 AILAB 后台上传 ZIP（或通过单应用发布令牌 `ailab deploy` 一键推送）、确认权限并上线。普通插件无需发行者签名；有状态插件、统一 AI 网关与微信统一登录均在宿主策略允许且管理员确认后免签名直装。
 
-[专业开发规范 V0.9.1](docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md) · [Plugin ZIP 2.0 契约](docs/PLUGIN-ZIP-2.0.md) · [V0.9.1 快速开发指南](apps/platform-web/public/developer/app-zip-guide.md) · [App Builder Skill](.agents/skills/ailab-app-builder/SKILL.md) · [开发者入口](apps/platform-web/public/developer/guide.md) · [部署中心](infra/deployment-center/README.md) · [更新日志](CHANGELOG.md)
+[专业开发规范 V1.0](docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md) · [Plugin ZIP 2.0 契约](docs/PLUGIN-ZIP-2.0.md) · [快速开发指南](apps/platform-web/public/developer/app-zip-guide.md) · [App Builder Skill](.agents/skills/ailab-app-builder/SKILL.md) · [开发者入口](apps/platform-web/public/developer/guide.md) · [部署中心](infra/deployment-center/README.md) · [更新日志](CHANGELOG.md)
 
-## V0.9.0 / V0.9.1 更新内容
+## V1.0.0 更新内容
+
+- **统一 AI 大模型网关（`capabilities.ai: true`）**：后台配置一次 OpenAI 兼容大模型服务商（API Key 使用 AES-256-GCM 加密存储），支持 `default` / `fast` / `strong` / `embedding` 场景别名路由、主备自动降级、SSE 流式透传、分应用每日预算熔断与用量统计；插件容器只读挂载 `/run/ailab-ai/client.json`（`AILAB_AI_FILE`），真实上游 API Key 永不进插件容器。
+- **统一身份认证接入微信登录（`capabilities.auth: true` 自动继承）**：同时支持微信公众号网页授权（微信内一键登录）与微信开放平台 PC 扫码登录，支持 UnionID 自动合并账号、`MP_verify_*.txt` 域名校验文件后台一键托管、首次自动注册及按应用自动开通 `member` 权限（`manager` 仍严格人工授权）。
+- **宿主机规格档位、实时水位与免重启调配额**：支持 `NP_HOST_PROFILE`（`lite-2c2g` / `standard-4c8g` / `pro-8c16g`），工作台实时展示运行配额与宿主机可用内存/磁盘水位，管理抽屉支持免重启在线调整单应用内存与 CPU 上限。
+- **网关自动压缩、审计分页、门户可见范围与市场查更新**：Traefik 路由自动开启 `compress` 中间件（兼容旧路由平滑升级）；操作审计支持关键词/动作筛选与分页；门户应用支持「公开 / 仅登录可见 / 仅管理员」可见范围；团队插件市场支持一键检测全部更新。
+- **CLI 与运维闭环**：新增 `ailab init --full`、`ailab verify <zip>`（本地 standalone 探针自检）、单应用限权发布令牌 + `ailab deploy` 一键推送升级，以及统一宿主机脚本 `infra/selfhost/scripts/ailab-host.sh`。
+
+## V0.9.0 / V0.9.1 / V0.9.2 更新内容
 
 - **统一应用管理抽屉**：列表行统一对齐「访问应用」「应用后台」「管理」；右侧 4 标签抽屉集成启停、升级回滚、只读脱敏实时容器日志与 CPU/内存统计、非敏感配置回显与保留原密钥的增量轮换、快照备份与恢复。
 - **后台入口与门户自定义图标**：`ailab pack` 自动探测 `/manage` 或 `/admin` 写入 `adminPath` 并支持后台手工覆写；支持自定义 `icon` 与全新应用中心优先门户首页。
@@ -253,4 +261,4 @@ CCVV AILAB 为对外品牌，Next Platform 为内部开发代号。项目并非 
 
 原创部分尚未选定或批准公开许可；仓库可访问不等于开源授权。请阅读 [LICENSE](LICENSE)、[NOTICE](NOTICE)、[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)、[COMPLIANCE.md](COMPLIANCE.md) 和 [TRADEMARK.md)。对外分发需权利人批准及真实依赖、镜像、素材权利审核。
 
-历史版本介绍可在 Git 提交记录及相应版本文档查阅。当前开发以 V0.9.1 实际代码、[专业开发规范](docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md) 与 [Plugin ZIP 2.0 契约](docs/PLUGIN-ZIP-2.0.md) 为准；历史规范用于兼容参考。
+历史版本介绍可在 Git 提交记录及相应版本文档查阅。当前开发以 V1.0.0 实际代码、[专业开发规范](docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md) 与 [Plugin ZIP 2.0 契约](docs/PLUGIN-ZIP-2.0.md) 为准；历史规范用于兼容参考。

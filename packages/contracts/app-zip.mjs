@@ -325,6 +325,7 @@ export function normalizePluginManifest(m, { detectedEntrypoint } = {}) {
     'dbSchema',
     'storage',
     'auth',
+    'ai',
     'adminPath',
     'icon',
   ];
@@ -360,7 +361,7 @@ export function normalizePluginManifest(m, { detectedEntrypoint } = {}) {
   if (m.kind !== undefined && m.kind !== 'native') {
     fail('APP_ZIP_MANIFEST_INVALID');
   }
-  if (m.platform !== undefined && !['0.8.x', '0.9.x'].includes(m.platform)) {
+  if (m.platform !== undefined && !['0.8.x', '0.9.x', '1.0.x'].includes(m.platform)) {
     fail('APP_ZIP_MANIFEST_INVALID');
   }
   if (m.runtime !== undefined && !['node22', 'ailab-node22-v1'].includes(m.runtime)) {
@@ -380,11 +381,11 @@ export function normalizePluginManifest(m, { detectedEntrypoint } = {}) {
   }
 
   const memoryMiB = m.memoryMiB === undefined ? 256 : m.memoryMiB;
-  if (!Number.isInteger(memoryMiB) || memoryMiB < 128 || memoryMiB > 320) {
+  if (!Number.isInteger(memoryMiB) || memoryMiB < 128 || memoryMiB > 2048) {
     fail('APP_ZIP_MANIFEST_INVALID');
   }
   const cpu = m.cpu === undefined ? 0.25 : m.cpu;
-  if (typeof cpu !== 'number' || !Number.isFinite(cpu) || cpu < 0.1 || cpu > 0.5) {
+  if (typeof cpu !== 'number' || !Number.isFinite(cpu) || cpu < 0.1 || cpu > 4.0) {
     fail('APP_ZIP_MANIFEST_INVALID');
   }
 
@@ -434,7 +435,7 @@ export function normalizePluginManifest(m, { detectedEntrypoint } = {}) {
   if (caps !== undefined && (typeof caps !== 'object' || Array.isArray(caps) || caps === null)) {
     fail('APP_ZIP_MANIFEST_INVALID');
   }
-  const allowedCapKeys = ['database', 'databaseDataVersion', 'storage', 'dbSchema', 'auth'];
+  const allowedCapKeys = ['database', 'databaseDataVersion', 'storage', 'dbSchema', 'auth', 'ai'];
   if (Object.keys(caps).some((k) => !allowedCapKeys.includes(k))) {
     fail('APP_ZIP_MANIFEST_INVALID');
   }
@@ -443,7 +444,8 @@ export function normalizePluginManifest(m, { detectedEntrypoint } = {}) {
     (caps.databaseDataVersion !== undefined && m.databaseDataVersion !== undefined) ||
     (caps.storage !== undefined && m.storage !== undefined) ||
     (caps.dbSchema !== undefined && m.dbSchema !== undefined) ||
-    (caps.auth !== undefined && m.auth !== undefined)
+    (caps.auth !== undefined && m.auth !== undefined) ||
+    (caps.ai !== undefined && m.ai !== undefined)
   ) {
     fail('APP_ZIP_MANIFEST_INVALID');
   }
@@ -453,6 +455,12 @@ export function normalizePluginManifest(m, { detectedEntrypoint } = {}) {
     fail('APP_ZIP_MANIFEST_INVALID');
   }
   const auth = rawAuth === true;
+
+  const rawAi = caps.ai ?? m.ai;
+  if (rawAi !== undefined && typeof rawAi !== 'boolean') {
+    fail('APP_ZIP_MANIFEST_INVALID');
+  }
+  const ai = rawAi === true;
 
   const storage = normalizeStorageInput(caps.storage ?? m.storage);
   const { database, dbSchema, dbDataVersion } = normalizeDatabaseInput(
@@ -506,6 +514,7 @@ export function normalizePluginManifest(m, { detectedEntrypoint } = {}) {
     ...(dbDataVersion ? { dbDataVersion } : {}),
     ...(dbSchema ? { dbSchema } : {}),
     ...(auth ? { auth: true } : {}),
+    ...(ai ? { ai: true } : {}),
     ...(adminPath ? { adminPath } : {}),
     ...(icon ? { icon } : {}),
   };

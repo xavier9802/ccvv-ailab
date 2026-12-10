@@ -1,0 +1,452 @@
+'use client';
+import { useEffect, useState } from 'react';
+
+type Provider = {
+  id: string;
+  name: string;
+  baseUrl: string;
+  models: string[];
+  enabled: boolean;
+  priority: number;
+  hasApiKey: boolean;
+  apiKeyHint?: string;
+};
+
+type AliasTarget = {
+  providerId: string;
+  model: string;
+  fallbackProviderId?: string;
+  fallbackModel?: string;
+};
+
+type ClientRow = {
+  appId: string;
+  appName: string;
+  appStatus: string;
+  enabled: boolean;
+  dailyRequestLimit: number | null;
+  dailyTokenLimit: number | null;
+  todayUsage: { requests: number; promptTokens: number; completionTokens: number; errors: number };
+};
+
+type GatewayData = {
+  enabled: boolean;
+  globalDailyRequestLimit: number;
+  globalDailyTokenLimit: number;
+  aliases: Record<string, AliasTarget>;
+  providers: Provider[];
+  clients: ClientRow[];
+  todaySummary: { date: string; requests: number; tokens: number; errors: number };
+  rotatePendingAppId: string | null;
+};
+
+const ALIAS_LABELS: [string, string][] = [
+  ['default', '默认对话模型 (default)'],
+  ['fast', '快速轻量模型 (fast)'],
+  ['strong', '深度推理模型 (strong)'],
+  ['embedding', '向量检索模型 (embedding)'],
+];
+
+export default function AiGatewayPanel() {
+  const [data, setData] = useState<GatewayData | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [pName, setPName] = useState('');
+  const [pUrl, setPUrl] = useState('https://api.deepseek.com/v1');
+  const [pKey, setPKey] = useState('');
+  const [pModels, setPModels] = useState('deepseek-chat, deepseek-reasoner');
+  const [pPriority, setPPriority] = useState('100');
+  const [reqLimit, setReqLimit] = useState('2000');
+  const [tokLimit, setTokLimit] = useState('2000000');
+  const [aliases, setAliases] = useState<Record<string, AliasTarget>>({});
+  const [testResult, setTestResult] = useState<Record<string, string>>({});
+
+  async function load() {
+    const r = await fetch('/api/ai/admin', { cache: 'no-store' });
+    const j = await r.json();
+    if (!r.ok) throw Error(j.error || '读取 AI 网关配置失败');
+    const g = j as GatewayData;
+    setData(g);
+    setReqLimit(String(g.globalDailyRequestLimit ?? 2000));
+    setTokLimit(String(g.globalDailyTokenLimit ?? 2000000));
+    setAliases(g.aliases ?? {});
+  }
+
+  useEffect(() => {
+    void load().catch((e) => setError((e as Error).message));
+  }, []);
+
+  async function post(payload: Record<string, unknown>, msg = '已保存') {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const r = await fetch('/api/ai/admin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const j = await r.json();
+      if (!r.ok) throw Error(j.error || '操作失败');
+      if (j.providers) {
+        const g = j as GatewayData;
+        setData(g);
+        setAliases(g.aliases ?? {});
+      }
+      setNotice(msg);
+      return j;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '操作失败');
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function startEdit(p?: Provider) {
+    if (!p) {
+      setEditingId(null);
+      setPName('');
+      setPUrl('https://api.deepseek.com/v1');
+      setPKey('');
+      setPModels('deepseek-chat, deepseek-reasoner');
+      setPPriority('100');
+      return;
+    }
+    setEditingId(p.id);
+    setPName(p.name);
+    setPUrl(p.baseUrl);
+    setPKey('');
+    setPModels(p.models.join(', '));
+    setPPriority(String(p.priority ?? 100));
+  }
+
+  async function testProvider(id: string) {
+    setTestResult((prev) => ({ ...prev, [id]: '测试中…' }));
+    const res = await post({ action: 'test-provider', id }, '已完成连通性测试');
+    if (res) {
+      setTestResult((prev) => ({
+        ...prev,
+        [id]: res.ok
+          ? `连接成功（HTTP ${res.status} · ${res.latencyMs}ms${res.sampleModels?.length ? ` · 探测到 ${res.sampleModels.length} 个模型` : ''}）`
+          : `连接失败（${res.error || `HTTP ${res.status}`} · ${res.latencyMs}ms）`,
+      }));
+    }
+  }
+
+  const allModels = (data?.providers ?? []).flatMap((p) => p.models.map((m) => ({ providerId: p.id, providerName: p.name, model: m })));
+
+  return (
+    <section className="panel section">
+      <div className="sectionhead" style={{ flexWrap: 'wrap', gap: 10 }}>
+        <div>
+          <h2>统一 AI 大模型网关</h2>
+          <p>
+            在平台配置一次 OpenAI 兼容大模型，所有声明 <code>capabilities.ai: true</code> 的插件即可直接通过内部网关调用；真实 API Key 加密保存于平台，永不进入插件容器。
+          </p>
+        </div>
+        <div className="row-actions" style={{ gap: 8 }}>
+          <button
+            className={data?.enabled ? 'secondary' : 'primary'}
+            disabled={busy || !data}
+            onClick={() => void post({ action: 'save-config', enabled: !data?.enabled }, data?.enabled ? '已暂停统一 AI 网关' : '已启用统一 AI 网关')}
+          >
+            {data?.enabled ? '暂停网关' : '启用网关'}
+          </button>
+          <button className="secondary" disabled={busy} onClick={() => void load().catch((e) => setError((e as Error).message))}>
+            刷新
+          </button>
+        </div>
+      </div>
+
+      {error && (
+        <div className="alert error" role="alert">
+          {error}
+        </div>
+      )}
+      {notice && <div className="alert">{notice}</div>}
+
+      {data && (
+        <div className="stats" style={{ marginBottom: 16 }}>
+          <div className="panel stat">
+            <span className="muted">网关状态</span>
+            <strong>{data.enabled ? '已启用' : '未启用'}</strong>
+          </div>
+          <div className="panel stat">
+            <span className="muted">今日调用次数</span>
+            <strong>
+              {data.todaySummary.requests} / {data.globalDailyRequestLimit || '不限'}
+            </strong>
+          </div>
+          <div className="panel stat">
+            <span className="muted">今日 Token 消耗</span>
+            <strong>{data.todaySummary.tokens.toLocaleString()}</strong>
+          </div>
+          <div className="panel stat">
+            <span className="muted">已接入插件</span>
+            <strong>{data.clients.length}</strong>
+          </div>
+        </div>
+      )}
+
+      <div className="release-block">
+        <h3>{editingId ? '编辑模型服务商' : '添加模型服务商（OpenAI 兼容）'}</h3>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void post(
+              {
+                action: 'save-provider',
+                ...(editingId ? { id: editingId } : {}),
+                name: pName,
+                baseUrl: pUrl,
+                apiKey: pKey,
+                models: pModels,
+                priority: Number.parseInt(pPriority, 10) || 100,
+              },
+              editingId ? '服务商配置已更新' : '服务商已添加'
+            ).then((ok) => {
+              if (ok) startEdit(undefined);
+            });
+          }}
+        >
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
+            <label>
+              服务商名称
+              <input required placeholder="如 DeepSeek / 通义千问 / OpenRouter" value={pName} onChange={(e) => setPName(e.target.value)} />
+            </label>
+            <label>
+              Base URL（不含 /chat/completions）
+              <input required placeholder="https://api.deepseek.com/v1" value={pUrl} onChange={(e) => setPUrl(e.target.value)} />
+            </label>
+            <label>
+              API Key {editingId ? '（留空则保留原密钥）' : '（加密存储）'}
+              <input type="password" required={!editingId} placeholder="sk-..." value={pKey} onChange={(e) => setPKey(e.target.value)} />
+            </label>
+            <label>
+              模型列表（逗号分隔）
+              <input required placeholder="deepseek-chat, deepseek-reasoner" value={pModels} onChange={(e) => setPModels(e.target.value)} />
+            </label>
+            <label>
+              优先级（越小越优先）
+              <input type="number" min={1} max={999} value={pPriority} onChange={(e) => setPPriority(e.target.value)} />
+            </label>
+          </div>
+          <div className="row-actions" style={{ marginTop: 10, gap: 8 }}>
+            <button className="primary" disabled={busy}>
+              {editingId ? '保存修改' : '添加服务商'}
+            </button>
+            {editingId && (
+              <button type="button" className="secondary" onClick={() => startEdit(undefined)}>
+                取消编辑
+              </button>
+            )}
+          </div>
+        </form>
+
+        {(data?.providers ?? []).length > 0 && (
+          <div style={{ marginTop: 14 }}>
+            {data!.providers.map((p) => (
+              <div className="app-row" key={p.id}>
+                <div className="grow">
+                  <b>
+                    {p.name} <span className="pill">{p.enabled ? '启用' : '停用'}</span>
+                  </b>
+                  <small>
+                    {p.baseUrl} · 密钥：{p.apiKeyHint || '已配置'} · 模型：{p.models.join(', ')}
+                  </small>
+                  {testResult[p.id] && <small style={{ display: 'block', marginTop: 4 }}>{testResult[p.id]}</small>}
+                </div>
+                <div className="row-actions" style={{ gap: 6 }}>
+                  <button className="secondary" disabled={busy} onClick={() => void testProvider(p.id)}>
+                    测试连通
+                  </button>
+                  <button className="secondary" disabled={busy} onClick={() => startEdit(p)}>
+                    编辑
+                  </button>
+                  <button
+                    className="ghost danger"
+                    disabled={busy}
+                    onClick={() => {
+                      if (confirm(`确认删除服务商「${p.name}」？`)) {
+                        void post({ action: 'delete-provider', id: p.id }, '已删除服务商');
+                      }
+                    }}
+                  >
+                    删除
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="release-block">
+        <h3>场景别名路由与全站每日预算</h3>
+        <p>插件代码只需传入 <code>model: &quot;default&quot;</code> 或 <code>&quot;fast&quot;</code>，后台随时切换底层模型并自动主备降级。</p>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void post(
+              {
+                action: 'save-config',
+                globalDailyRequestLimit: Number.parseInt(reqLimit, 10) || 0,
+                globalDailyTokenLimit: Number.parseInt(tokLimit, 10) || 0,
+                aliases,
+              },
+              '路由与预算配置已保存'
+            );
+          }}
+        >
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
+            <label>
+              全站每日调用次数上限（0=不限）
+              <input type="number" min={0} value={reqLimit} onChange={(e) => setReqLimit(e.target.value)} />
+            </label>
+            <label>
+              全站每日 Token 上限（0=不限）
+              <input type="number" min={0} step={10000} value={tokLimit} onChange={(e) => setTokLimit(e.target.value)} />
+            </label>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 12, marginTop: 12 }}>
+            {ALIAS_LABELS.map(([key, label]) => {
+              const cur = aliases[key];
+              const curVal = cur ? `${cur.providerId}::${cur.model}` : '';
+              const fbVal = cur?.fallbackProviderId && cur?.fallbackModel ? `${cur.fallbackProviderId}::${cur.fallbackModel}` : '';
+              return (
+                <div className="release-block" key={key} style={{ margin: 0 }}>
+                  <label>
+                    {label} · 主模型
+                    <select
+                      value={curVal}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        setAliases((prev) => {
+                          const next = { ...prev };
+                          if (!v) {
+                            delete next[key];
+                          } else {
+                            const [providerId, ...rest] = v.split('::');
+                            next[key] = { ...(next[key] || {}), providerId, model: rest.join('::') };
+                          }
+                          return next;
+                        });
+                      }}
+                    >
+                      <option value="">（未绑定）</option>
+                      {allModels.map((opt) => (
+                        <option key={`${opt.providerId}::${opt.model}`} value={`${opt.providerId}::${opt.model}`}>
+                          {opt.providerName} · {opt.model}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    备用降级模型（可选）
+                    <select
+                      value={fbVal}
+                      disabled={!cur}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        setAliases((prev) => {
+                          const next = { ...prev };
+                          if (!next[key]) return next;
+                          if (!v) {
+                            const { fallbackProviderId, fallbackModel, ...rest } = next[key];
+                            next[key] = rest;
+                          } else {
+                            const [fallbackProviderId, ...rest] = v.split('::');
+                            next[key] = { ...next[key], fallbackProviderId, fallbackModel: rest.join('::') };
+                          }
+                          return next;
+                        });
+                      }}
+                    >
+                      <option value="">（无备用）</option>
+                      {allModels.map((opt) => (
+                        <option key={`fb-${opt.providerId}::${opt.model}`} value={`${opt.providerId}::${opt.model}`}>
+                          {opt.providerName} · {opt.model}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+              );
+            })}
+          </div>
+          <div style={{ marginTop: 12 }}>
+            <button className="primary" disabled={busy}>
+              保存路由与预算
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <div className="release-block">
+        <h3>已接入统一 AI 网关的插件</h3>
+        {data?.clients.length ? (
+          <div className="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>插件</th>
+                  <th>状态</th>
+                  <th>今日调用 / Tokens</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.clients.map((c) => (
+                  <tr key={c.appId}>
+                    <td>
+                      <b>{c.appName}</b>
+                      <small style={{ display: 'block' }}>{c.appId}</small>
+                    </td>
+                    <td>
+                      <span className="pill">{c.enabled ? '允许调用' : '已熔断'}</span>
+                    </td>
+                    <td>
+                      {c.todayUsage.requests} 次 · {(c.todayUsage.promptTokens + c.todayUsage.completionTokens).toLocaleString()} tokens
+                    </td>
+                    <td>
+                      <div className="row-actions" style={{ gap: 6 }}>
+                        <button
+                          className="secondary"
+                          disabled={busy}
+                          onClick={() =>
+                            void post(
+                              { action: 'update-client', appId: c.appId, enabled: !c.enabled },
+                              c.enabled ? '已暂停该插件 AI 调用' : '已恢复该插件 AI 调用'
+                            )
+                          }
+                        >
+                          {c.enabled ? '熔断' : '恢复'}
+                        </button>
+                        <button
+                          className="secondary"
+                          disabled={busy || data.rotatePendingAppId === c.appId}
+                          onClick={() => {
+                            if (confirm(`轮换「${c.appName}」的 AI 网关令牌？将更新容器只读凭据文件。`)) {
+                              void post({ action: 'rotate-client', appId: c.appId }, '已提交令牌轮换任务');
+                            }
+                          }}
+                        >
+                          {data.rotatePendingAppId === c.appId ? '轮换中…' : '轮换令牌'}
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="muted">尚无声明 <code>capabilities.ai: true</code> 的已安装插件。</p>
+        )}
+      </div>
+    </section>
+  );
+}

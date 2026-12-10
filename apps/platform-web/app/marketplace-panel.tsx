@@ -72,6 +72,7 @@ export default function MarketplacePanel() {
   const [query, setQuery] = useState('');
   const [values, setValues] = useState<Record<string, string>>({});
   const [existing, setExisting] = useState(false);
+  const [checkNotice, setCheckNotice] = useState('');
   const lockedRef = useRef(false);
 
   async function request(input?: Record<string, unknown>) {
@@ -125,6 +126,41 @@ export default function MarketplacePanel() {
     setDraft(r.release);
   }
 
+  async function checkAllUpdates() {
+    setCheckNotice('');
+    const repos = [...new Set((data?.releases ?? []).filter((r) => r.enabled).map((r) => r.release.repository))];
+    if (!repos.length) {
+      setCheckNotice('当前发行目录暂无可检测的仓库。');
+      return;
+    }
+    const found: string[] = [];
+    let failed = 0;
+    for (const repo of repos) {
+      try {
+        const res = await request({ action: 'discover', repository: repo });
+        const rel = res?.release as Release | undefined;
+        if (rel) {
+          const alreadyListed = (data?.releases ?? []).some(
+            (r) => r.release.appId === rel.appId && r.release.version === rel.version
+          );
+          if (!alreadyListed) {
+            found.push(`${rel.name} v${rel.version}`);
+            setDraft(rel);
+          }
+        }
+      } catch {
+        failed++;
+      }
+    }
+    if (found.length) {
+      setCheckNotice(`发现 ${found.length} 个未上架新版本：${found.join('、')}，已在下方加载待审核预览。`);
+    } else if (failed > 0) {
+      setCheckNotice(`已检测 ${repos.length} 个仓库，暂无新版本（${failed} 个仓库查询失败）。`);
+    } else {
+      setCheckNotice(`已检测 ${repos.length} 个仓库，所有已上架发行均为最新。`);
+    }
+  }
+
   async function begin(row: Row) {
     const verb = row.plan.operation === 'upgrade' ? '更新' : '安装';
     if (!confirm(`${verb} ${row.release.name} v${row.release.version}？将校验包完整性、容量和运行健康，更新期间可能短暂停机。`)) {
@@ -167,18 +203,32 @@ export default function MarketplacePanel() {
   const rows = (data?.releases ?? [])
     .filter((r) => (r.release.name + ' ' + r.release.appId + ' ' + r.release.repository).toLowerCase().includes(query.toLowerCase()))
     .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
+  const upgradableRows = (data?.releases ?? []).filter((r) => r.enabled && r.plan.operation === 'upgrade');
 
   return (
     <section className="panel section">
-      <div className="sectionhead">
+      <div className="sectionhead" style={{ flexWrap: 'wrap', gap: 10 }}>
         <div>
           <h2>团队插件源与市场</h2>
           <p>支持 Plugin ZIP 2.0（GitHub Release + <code>ailab-release.json</code>）与传统签名包，审核后可一键在线安装与升级。</p>
         </div>
-        <button className="secondary" disabled={busy} onClick={() => void run(async () => {})}>
-          刷新
-        </button>
+        <div className="row-actions" style={{ gap: 8 }}>
+          <button className="secondary" disabled={busy || !data?.releases.length} onClick={() => void run(checkAllUpdates)}>
+            一键检测全部更新
+          </button>
+          <button className="secondary" disabled={busy} onClick={() => void run(async () => {})}>
+            刷新
+          </button>
+        </div>
       </div>
+
+      {checkNotice && <div className="alert">{checkNotice}</div>}
+      {upgradableRows.length > 0 && (
+        <div className="alert warning">
+          发现 <b>{upgradableRows.length}</b> 个已安装插件有已审核的新版本可一键升级：
+          {upgradableRows.map((r) => ` ${r.release.name} (v${r.plan.baselineVersion} → v${r.release.version})`).join('、')}
+        </div>
+      )}
 
       {error && (
         <div className="alert error" role="alert">

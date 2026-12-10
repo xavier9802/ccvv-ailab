@@ -1,10 +1,11 @@
 import { localConflict, localInstallerBlocked } from '../../../packages/contracts/fleet-dispatch.mjs';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { open, stat, unlink, statfs } from 'node:fs/promises';
 import { join } from 'node:path';
 import { actor, fail } from './catalog.mjs';
 import { MAX_PACKAGE } from '../../../packages/contracts/npkg2.mjs';
 import { validateConfigEnvelope } from '../../../packages/contracts/config-envelope.mjs';
+import { hostCapacityLimits, readHostMemInfo } from '../../../packages/contracts/host-capacity.mjs';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -31,20 +32,43 @@ const audit = (user, action, target) => ({
   createdAt: new Date().toISOString(),
 });
 
-export function resourceSummary(s, fs) {
+export function resourceSummary(s, fs, env = process.env, memInfo = null) {
   const native = s.apps.filter((a) => a.installer?.kind === 'native');
-  const limit = { containers: 2, memoryMiB: 640, cpu: 0.9 };
+  const activeNative = native.filter((a) => a.managed?.status === 'RUNNING');
+  const lim = hostCapacityLimits(env);
+  const memOf = (a) => a.resourceOverride?.memory ?? a.installer.memory ?? 0;
+  const cpuOf = (a) => a.resourceOverride?.cpu ?? a.installer.cpu ?? 0;
+  const limit = {
+    containers: lim.maxApps,
+    memoryMiB: lim.maxMemoryMiB,
+    cpu: lim.maxCpu,
+    maxAppMemoryMiB: lim.maxAppMemoryMiB,
+    maxAppCpu: lim.maxAppCpu,
+    maxInstalled: lim.maxInstalled,
+    minFreeMiB: lim.minFreeMiB,
+    profile: lim.profile,
+    profileLabel: lim.label,
+  };
+  const diskTotalBytes =
+    typeof fs?.blocks === 'number' && typeof fs?.bsize === 'number' ? fs.blocks * fs.bsize : null;
   return {
     limit,
     reserved: {
       containers: native.length,
-      memoryMiB: native.reduce((n, a) => n + (a.installer.memory || 0), 0),
-      cpu: Math.round(native.reduce((n, a) => n + (a.installer.cpu || 0), 0) * 100) / 100,
+      memoryMiB: native.reduce((n, a) => n + memOf(a), 0),
+      cpu: Math.round(native.reduce((n, a) => n + cpuOf(a), 0) * 100) / 100,
     },
-    running: native.filter((a) => a.managed.status === 'RUNNING').length,
+    active: {
+      containers: activeNative.length,
+      memoryMiB: activeNative.reduce((n, a) => n + memOf(a), 0),
+      cpu: Math.round(activeNative.reduce((n, a) => n + cpuOf(a), 0) * 100) / 100,
+    },
+    running: activeNative.length,
     static: s.apps.filter((a) => a.installer?.kind === 'static').length,
     diskFreeBytes: fs.bavail * fs.bsize,
+    diskTotalBytes,
     diskReserveBytes: 5 * 1024 ** 3,
+    hostMemory: memInfo,
   };
 }
 
@@ -70,6 +94,24 @@ const admin = (s, req, env) => {
   if (u?.role !== 'admin') fail('FORBIDDEN', 403);
   return u;
 };
+
+const sha256 = (v) => createHash('sha256').update(String(v)).digest('hex');
+
+function deployTokenAuth(s, req) {
+  const auth = req.headers.get('authorization') || '';
+  if (!auth.startsWith('Bearer ailab_dep_')) return null;
+  if (req.headers.has('cookie')) fail('DEPLOY_TOKEN_NO_COOKIE', 403);
+  const raw = auth.slice(7).trim();
+  if (raw.length < 24 || raw.length > 160) fail('DEPLOY_TOKEN_INVALID', 401);
+  const h = sha256(raw);
+  const entry = (s.deployTokens ?? []).find((t) => {
+    if (typeof t.tokenHash !== 'string' || t.tokenHash.length !== h.length) return false;
+    return timingSafeEqual(Buffer.from(t.tokenHash), Buffer.from(h));
+  });
+  if (!entry) fail('DEPLOY_TOKEN_INVALID', 401);
+  if (Date.parse(entry.expiresAt) <= Date.now()) fail('DEPLOY_TOKEN_EXPIRED', 401);
+  return { id: entry.id, appId: entry.appId, name: `deploy-token:${entry.appId}` };
+}
 
 async function smallBody(req, limit) {
   let n = 0;
@@ -113,6 +155,7 @@ function mapInstallerApp(a) {
     adminPath: a.adminPath || a.installer.adminPath || null,
     icon: a.icon || a.installer.icon || null,
     auth: a.installer.auth === true,
+    ai: a.installer.ai === true,
     publicConfig: a.publicConfig ?? {},
     configuredKeys: a.configuredKeys ?? [],
     database: a.installer.database ?? null,
@@ -133,8 +176,12 @@ function mapInstallerApp(a) {
     ),
     archivedRelease: !!a.releaseArchive,
     previousVersion: a.previousRelease?.spec?.version ?? null,
-    memory: a.installer.memory,
-    cpu: a.installer.cpu,
+    memory: a.resourceOverride?.memory ?? a.installer.memory,
+    cpu: a.resourceOverride?.cpu ?? a.installer.cpu,
+    declaredMemory: a.installer.memory,
+    declaredCpu: a.installer.cpu,
+    resourceOverride: a.resourceOverride ?? null,
+    visibility: a.visibility || 'public',
   };
 }
 
@@ -215,28 +262,44 @@ export async function installerHandler(req, store, env = process.env, { statfsIm
       fail('INSTALLER_DISABLED', 503);
     }
 
-    admin(await store.read(), req, env);
+    const initialRead = await store.read();
+    const depToken = deployTokenAuth(initialRead, req);
+    if (!depToken) admin(initialRead, req, env);
 
     if (req.method === 'GET') {
       const s = await store.read();
+      if (depToken) {
+        const dt = deployTokenAuth(s, req);
+        const target = s.apps.find((a) => a.id === dt.appId && a.installer);
+        return json({
+          appId: dt.appId,
+          job: s.installerJob?.appId === dt.appId ? publicInstallerJob(s.installerJob) : null,
+          app: target ? mapInstallerApp(target) : null,
+        });
+      }
       admin(s, req, env);
+      const [fs, memInfo] = await Promise.all([statfsImpl(root), readHostMemInfo()]);
       return json({
         job: publicInstallerJob(s.installerJob),
         history: (s.installerHistory ?? []).map(publicInstallerJob),
         configKey: s.installerConfigKey ?? null,
-        resources: resourceSummary(s, await statfsImpl(root)),
+        resources: resourceSummary(s, fs, env, memInfo),
         apps: s.apps.filter((a) => a.installer).map(mapInstallerApp),
         retainedResources: s.retainedResources ?? [],
+        deployTokens: (s.deployTokens ?? []).map(({ tokenHash, ...t }) => t),
         diagnostics: s.installerDiagnostics ?? null,
         diagnosticPending: Boolean(s.installerDiagnosticRequest),
       });
     }
 
-    if (req.method !== 'POST' || req.headers.get('origin') !== env.NP_PUBLIC_ORIGIN) {
+    if (req.method !== 'POST' || (!depToken && req.headers.get('origin') !== env.NP_PUBLIC_ORIGIN)) {
       fail('ORIGIN_REJECTED', 403);
     }
 
     const op = req.headers.get('x-installer-action');
+    if (depToken && !['begin', 'chunk', 'submit', 'cancel'].includes(op)) {
+      fail('FORBIDDEN', 403);
+    }
 
     if (op === 'chunk') {
       const id = req.headers.get('x-upload-id');
@@ -246,9 +309,16 @@ export async function installerHandler(req, store, env = process.env, { statfsIm
 
       return json(
         await store.transact(async (s) => {
-          admin(s, req, env);
+          const dt = deployTokenAuth(s, req);
+          if (!dt) admin(s, req, env);
           const j = s.installerJob;
-          if (j?.id !== id || j.status !== 'UPLOADING' || j.offset !== offset || offset + data.length > j.size) {
+          if (
+            j?.id !== id ||
+            j.status !== 'UPLOADING' ||
+            j.offset !== offset ||
+            offset + data.length > j.size ||
+            (dt && j.appId !== dt.appId)
+          ) {
             fail('UPLOAD_CONFLICT', 409);
           }
           const f = await open(file(id), 'r+');
@@ -273,11 +343,46 @@ export async function installerHandler(req, store, env = process.env, { statfsIm
 
     return json(
       await store.transact(async (s) => {
-        const u = admin(s, req, env);
+        const dt = deployTokenAuth(s, req);
+        const u = dt ? { name: dt.name } : admin(s, req, env);
         const j = s.installerJob;
 
+        if (op === 'deploy-token-create') {
+          if (dt) fail('FORBIDDEN', 403);
+          const a = s.apps.find((x) => x.id === input.appId && x.installer);
+          if (!a) fail('APP_NOT_FOUND', 404);
+          const ttlDays = Math.min(Math.max(Number.parseInt(String(input.ttlDays ?? 30), 10) || 30, 1), 365);
+          const rawToken = 'ailab_dep_' + randomBytes(28).toString('base64url');
+          const id = randomUUID();
+          const nowIso = new Date().toISOString();
+          const expiresAt = new Date(Date.now() + ttlDays * 86400000).toISOString();
+          s.deployTokens = (s.deployTokens ?? []).filter((t) => t.appId !== a.id);
+          if (s.deployTokens.length >= 30) fail('DEPLOY_TOKEN_LIMIT', 409);
+          s.deployTokens.push({
+            id,
+            appId: a.id,
+            tokenHash: sha256(rawToken),
+            createdAt: nowIso,
+            expiresAt,
+            createdBy: u.name,
+          });
+          return {
+            value: { id, appId: a.id, token: rawToken, expiresAt },
+            audit: audit(u, 'installer-deploy-token-create', a.id),
+          };
+        }
+
+        if (op === 'deploy-token-revoke') {
+          if (dt) fail('FORBIDDEN', 403);
+          const appId = String(input.appId || '');
+          const before = (s.deployTokens ?? []).length;
+          s.deployTokens = (s.deployTokens ?? []).filter((t) => t.appId !== appId);
+          if (s.deployTokens.length === before) fail('DEPLOY_TOKEN_NOT_FOUND', 404);
+          return { value: { ok: true }, audit: audit(u, 'installer-deploy-token-revoke', appId) };
+        }
+
         if (
-          ['begin', 'rotate-begin', 'lifecycle'].includes(op) &&
+          ['begin', 'rotate-begin', 'lifecycle', 'update-resources'].includes(op) &&
           (localInstallerBlocked(s) || localConflict(s, input.appId ?? input.id))
         ) {
           fail('FLEET_INSTALLER_CONFLICT', 409);
@@ -339,6 +444,9 @@ export async function installerHandler(req, store, env = process.env, { statfsIm
           }
           const operation = input.operation ?? 'install';
           if (!['install', 'upgrade', 'attach'].includes(operation)) fail('OPERATION_UNSUPPORTED');
+          if (dt && (operation !== 'upgrade' || input.appId !== dt.appId)) {
+            fail('DEPLOY_TOKEN_SCOPE_MISMATCH', 403);
+          }
 
           if (operation !== 'install') {
             const a = s.apps.find((x) => x.id === input.appId && x.installer);
@@ -373,14 +481,25 @@ export async function installerHandler(req, store, env = process.env, { statfsIm
         }
 
         if (op === 'submit' || op === 'cancel') {
-          if (j?.id !== input.id || j.status !== 'UPLOADING') fail('UPLOAD_CONFLICT', 409);
+          if (j?.id !== input.id || j.status !== 'UPLOADING' || (dt && j.appId !== dt.appId)) fail('UPLOAD_CONFLICT', 409);
           if (op === 'submit') {
             if (j.offset !== j.size || (await stat(file(j.id))).size !== j.size || input.trusted !== true) {
               fail('UPLOAD_INCOMPLETE');
             }
-            const approvedCapabilities = parseApprovedCapabilities(input.approvedCapabilities);
-            if (approvedCapabilities && Object.keys(approvedCapabilities).length) {
-              j.approvedCapabilities = approvedCapabilities;
+            if (dt) {
+              const target = s.apps.find((x) => x.id === dt.appId && x.installer);
+              if (!target) fail('APP_NOT_FOUND', 404);
+              // Scoped deploy token inherits ALREADY-approved stateful capabilities only; never escalates privileges.
+              const inherited = {
+                ...(target.installer.database ? { database: true } : {}),
+                ...(target.installer.storage ? { storage: true } : {}),
+              };
+              if (Object.keys(inherited).length) j.approvedCapabilities = inherited;
+            } else {
+              const approvedCapabilities = parseApprovedCapabilities(input.approvedCapabilities);
+              if (approvedCapabilities && Object.keys(approvedCapabilities).length) {
+                j.approvedCapabilities = approvedCapabilities;
+              }
             }
             if (input.reuseRetainedData === true) {
               j.reuseRetainedData = true;
@@ -440,6 +559,38 @@ export async function installerHandler(req, store, env = process.env, { statfsIm
             createdAt: new Date().toISOString(),
           };
           return { value: s.installerJob, audit: audit(u, 'installer-purge-retained', appId) };
+        }
+
+        if (op === 'update-resources') {
+          if (pending(j)) fail('INSTALLER_BUSY', 409);
+          const a = s.apps.find((x) => x.id === input.id && x.installer?.kind === 'native');
+          if (!a || !['RUNNING', 'STOPPED'].includes(a.managed?.status)) {
+            fail('INSTALLER_STATE_CONFLICT', 409);
+          }
+          const lim = hostCapacityLimits(env);
+          const memory = Number(input.memory);
+          const cpu = Math.round(Number(input.cpu) * 100) / 100;
+          if (
+            !Number.isInteger(memory) ||
+            memory < 128 ||
+            memory > lim.maxAppMemoryMiB ||
+            !Number.isFinite(cpu) ||
+            cpu < 0.1 ||
+            cpu > lim.maxAppCpu
+          ) {
+            fail('RESOURCE_LIMIT_INVALID', 400);
+          }
+          rememberJob(s);
+          s.installerJob = {
+            id: randomUUID(),
+            appId: a.id,
+            operation: 'update-resources',
+            memory,
+            cpu,
+            status: 'QUEUED',
+            createdAt: new Date().toISOString(),
+          };
+          return { value: s.installerJob, audit: audit(u, 'installer-update-resources', a.id) };
         }
 
         if (op === 'lifecycle') {
