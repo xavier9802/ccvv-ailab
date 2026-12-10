@@ -22,7 +22,7 @@ import { collectContainerDiagnostics } from './app-diagnostics.mjs';
 import { applyDatabaseSchema } from './app-db-migration.mjs';
 import { createDatabaseSnapshot, restoreDatabaseSnapshot, verifyDatabaseSnapshot } from './app-db-snapshot.mjs';
 import { createStorageSnapshot, restoreStorageSnapshot, verifyStorageSnapshot } from './app-storage-snapshot.mjs';
-import { command, containerName } from './docker.mjs';
+import { command, containerName, checkCapacity, hostCapacityLimits } from './docker.mjs';
 import { provisionConfiguration, loadConfiguration } from './app-config-manager.mjs';
 import { provisionAppIdentity, removeIdentityFile } from './app-identity-manager.mjs';
 import { rotateRuntimeConfiguration } from './app-config-rotation.mjs';
@@ -105,6 +105,13 @@ async function update(id, fn) {
 
 const policy = () => readFile('/policy/installer-trust.json', 'utf8').then(JSON.parse);
 const cleanTemp = (p) => (p ? rm(p, { recursive: true, force: true }) : Promise.resolve());
+
+function effectiveSpec(app) {
+  if (!app?.installer) return null;
+  const ov = app.resourceOverride;
+  if (!ov || !Number.isInteger(ov.memory) || typeof ov.cpu !== 'number') return app.installer;
+  return { ...app.installer, memory: ov.memory, cpu: ov.cpu };
+}
 
 function verifyUnsignedCapabilities(info, spec, job) {
   if (!info.unsigned) return;
@@ -390,11 +397,74 @@ async function tick() {
           'backup-state',
           'restore-state',
           'rotate-config',
+          'update-resources',
         ].includes(j.operation);
         if (j.operation === 'start' && spec.kind === 'native' && !runtimeSpecApproved(await policy(), spec)) {
           throw Error('RUNTIME_NOT_APPROVED');
         }
       }
+    }
+
+    if (j.operation === 'update-resources') {
+      if (!app || app.installer.kind !== 'native' || !['RUNNING', 'STOPPED'].includes(app.managed.status)) {
+        throw Error('INSTALLER_STATE_CONFLICT');
+      }
+      const lim = hostCapacityLimits(env);
+      const nextMemory = Number(j.memory);
+      const nextCpu = Math.round(Number(j.cpu) * 100) / 100;
+      if (
+        !Number.isInteger(nextMemory) ||
+        nextMemory < 128 ||
+        nextMemory > lim.maxAppMemoryMiB ||
+        !Number.isFinite(nextCpu) ||
+        nextCpu < 0.1 ||
+        nextCpu > lim.maxAppCpu
+      ) {
+        throw Error('RESOURCE_LIMIT_INVALID');
+      }
+      const curSpec = effectiveSpec(app);
+      const nextSpec = { ...curSpec, memory: nextMemory, cpu: nextCpu };
+      const c = JSON.parse((await command(['inspect', '--type', 'container', containerName(curSpec)])) || '[]')[0];
+      assertNative(c, curSpec, instance, hostRoot);
+      if (c.State.Running) {
+        const ids = (
+          await command(['ps', '-aq', '--filter', 'label=np.managed=1', '--filter', `label=np.instance=${instance}`])
+        )
+          .split(/\s+/)
+          .filter(Boolean);
+        const all = ids.length ? JSON.parse(await command(['inspect', '--type', 'container', ...ids])) : [];
+        await checkCapacity(
+          nextSpec,
+          all.filter((x) => x.Id !== c.Id),
+          '/routes',
+          { env }
+        );
+      }
+      await progress('UPDATE_RESOURCES');
+      await command([
+        'update',
+        '--memory',
+        `${nextMemory}m`,
+        '--memory-swap',
+        `${nextMemory}m`,
+        '--cpus',
+        String(nextCpu),
+        containerName(curSpec),
+      ]);
+      const updated = JSON.parse((await command(['inspect', '--type', 'container', containerName(curSpec)])) || '[]')[0];
+      assertNative(updated, nextSpec, instance, hostRoot);
+      await update(j.id, (s, r) => {
+        const a = s.apps.find((x) => x.id === app.id);
+        if (!a || !sameRelease(a.installer, app.installer)) throw Error('APP_STATE_CHANGED');
+        a.resourceOverride = { memory: nextMemory, cpu: nextCpu };
+        a.managed.memory = nextMemory;
+        a.managed.cpu = nextCpu;
+        r.status = 'SUCCEEDED';
+        r.step = 'DONE';
+        r.finishedAt = new Date().toISOString();
+        return { value: true, audit: audit('installer-update-resources', a.id) };
+      });
+      return true;
     }
 
     if (j.operation === 'rotate-config') {
@@ -422,7 +492,7 @@ async function tick() {
       const values = decryptApplicationConfiguration(j.configEnvelope, j.id, spec, configIngress, { existingValues });
       const rotatedMeta = extractPublicConfig(spec.configuration, values);
       delete j.configEnvelope;
-      const result = await rotateRuntimeConfiguration(spec, values, app.managed.status, { ctx });
+      const result = await rotateRuntimeConfiguration(effectiveSpec(app), values, app.managed.status, { ctx });
       await update(j.id, (s, r) => {
         const a = s.apps.find((x) => x.id === app.id);
         if (!a || !sameRelease(a.installer, spec)) throw Error('APP_STATE_CHANGED');
@@ -445,7 +515,7 @@ async function tick() {
         throw Error('APP_STATE_SNAPSHOT_CONFLICT');
       }
       const c = JSON.parse((await command(['inspect', '--type', 'container', containerName(spec)])) || '[]')[0];
-      assertNative(c, spec, instance, hostRoot);
+      assertNative(c, effectiveSpec(app), instance, hostRoot);
       if (c.State.Running) throw Error('APP_STATE_SNAPSHOT_CONFLICT');
 
       let result;
@@ -484,7 +554,7 @@ async function tick() {
         throw Error('APP_DB_SNAPSHOT_STATE_CONFLICT');
       }
       const c = JSON.parse((await command(['inspect', '--type', 'container', containerName(spec)])) || '[]')[0];
-      assertNative(c, spec, instance, hostRoot);
+      assertNative(c, effectiveSpec(app), instance, hostRoot);
       if (c.State.Running) throw Error('APP_DB_SNAPSHOT_STATE_CONFLICT');
 
       if (j.operation === 'restore-db') {
@@ -520,7 +590,7 @@ async function tick() {
         throw Error('APP_SNAPSHOT_STATE_CONFLICT');
       }
       const container = JSON.parse((await command(['inspect', '--type', 'container', containerName(spec)])) || '[]')[0];
-      assertNative(container, spec, instance, hostRoot);
+      assertNative(container, effectiveSpec(app), instance, hostRoot);
       if (container.State.Running) throw Error('APP_SNAPSHOT_STATE_CONFLICT');
 
       if (j.operation === 'restore-data') {
@@ -568,7 +638,7 @@ async function tick() {
       if (!sameRelease(app.installer, old.s)) throw Error('ARCHIVE_SPEC_MISMATCH');
 
       // Preserve both archives until the catalog transaction confirms a result.
-      const result = await switchRelease(app.installer, spec, {
+      const result = await switchRelease(effectiveSpec(app), spec, {
         oldPrepared: oldTemp,
         newPrepared: temp,
         ctx,
@@ -604,6 +674,7 @@ async function tick() {
           delete a.storageSnapshot;
           delete a.databaseSnapshot;
           delete a.stateSnapshot;
+          delete a.resourceOverride;
           a.releaseArchive = j.operation === 'upgrade' ? j.id : app.previousRelease.archive;
           a.installer = spec;
           a.managed = { ...spec, status: 'RUNNING' };
@@ -626,7 +697,8 @@ async function tick() {
         discard.push(app.previousRelease.archive);
       }
     } else {
-      const result = await activate(spec, j.operation, {
+      const runtimeSpec = j.operation === 'install' ? spec : effectiveSpec(app);
+      const result = await activate(runtimeSpec, j.operation, {
         ...ctx,
         prepared: temp,
         ...(j.operation === 'uninstall' && j.confirmDatabaseRetain === true ? { preserveDatabase: true } : {}),

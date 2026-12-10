@@ -360,7 +360,7 @@ export function normalizePluginManifest(m, { detectedEntrypoint } = {}) {
   if (m.kind !== undefined && m.kind !== 'native') {
     fail('APP_ZIP_MANIFEST_INVALID');
   }
-  if (m.platform !== undefined && !['0.8.x', '0.9.x'].includes(m.platform)) {
+  if (m.platform !== undefined && !['0.8.x', '0.9.x', '1.0.x'].includes(m.platform)) {
     fail('APP_ZIP_MANIFEST_INVALID');
   }
   if (m.runtime !== undefined && !['node22', 'ailab-node22-v1'].includes(m.runtime)) {
@@ -380,11 +380,11 @@ export function normalizePluginManifest(m, { detectedEntrypoint } = {}) {
   }
 
   const memoryMiB = m.memoryMiB === undefined ? 256 : m.memoryMiB;
-  if (!Number.isInteger(memoryMiB) || memoryMiB < 128 || memoryMiB > 320) {
+  if (!Number.isInteger(memoryMiB) || memoryMiB < 128 || memoryMiB > 2048) {
     fail('APP_ZIP_MANIFEST_INVALID');
   }
   const cpu = m.cpu === undefined ? 0.25 : m.cpu;
-  if (typeof cpu !== 'number' || !Number.isFinite(cpu) || cpu < 0.1 || cpu > 0.5) {
+  if (typeof cpu !== 'number' || !Number.isFinite(cpu) || cpu < 0.1 || cpu > 4.0) {
     fail('APP_ZIP_MANIFEST_INVALID');
   }
 

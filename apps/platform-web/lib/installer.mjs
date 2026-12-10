@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { actor, fail } from './catalog.mjs';
 import { MAX_PACKAGE } from '../../../packages/contracts/npkg2.mjs';
 import { validateConfigEnvelope } from '../../../packages/contracts/config-envelope.mjs';
+import { hostCapacityLimits, readHostMemInfo } from '../../../services/selfhost-worker/docker.mjs';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -31,20 +32,43 @@ const audit = (user, action, target) => ({
   createdAt: new Date().toISOString(),
 });
 
-export function resourceSummary(s, fs) {
+export function resourceSummary(s, fs, env = process.env, memInfo = null) {
   const native = s.apps.filter((a) => a.installer?.kind === 'native');
-  const limit = { containers: 2, memoryMiB: 640, cpu: 0.9 };
+  const activeNative = native.filter((a) => a.managed?.status === 'RUNNING');
+  const lim = hostCapacityLimits(env);
+  const memOf = (a) => a.resourceOverride?.memory ?? a.installer.memory ?? 0;
+  const cpuOf = (a) => a.resourceOverride?.cpu ?? a.installer.cpu ?? 0;
+  const limit = {
+    containers: lim.maxApps,
+    memoryMiB: lim.maxMemoryMiB,
+    cpu: lim.maxCpu,
+    maxAppMemoryMiB: lim.maxAppMemoryMiB,
+    maxAppCpu: lim.maxAppCpu,
+    maxInstalled: lim.maxInstalled,
+    minFreeMiB: lim.minFreeMiB,
+    profile: lim.profile,
+    profileLabel: lim.label,
+  };
+  const diskTotalBytes =
+    typeof fs?.blocks === 'number' && typeof fs?.bsize === 'number' ? fs.blocks * fs.bsize : null;
   return {
     limit,
     reserved: {
       containers: native.length,
-      memoryMiB: native.reduce((n, a) => n + (a.installer.memory || 0), 0),
-      cpu: Math.round(native.reduce((n, a) => n + (a.installer.cpu || 0), 0) * 100) / 100,
+      memoryMiB: native.reduce((n, a) => n + memOf(a), 0),
+      cpu: Math.round(native.reduce((n, a) => n + cpuOf(a), 0) * 100) / 100,
     },
-    running: native.filter((a) => a.managed.status === 'RUNNING').length,
+    active: {
+      containers: activeNative.length,
+      memoryMiB: activeNative.reduce((n, a) => n + memOf(a), 0),
+      cpu: Math.round(activeNative.reduce((n, a) => n + cpuOf(a), 0) * 100) / 100,
+    },
+    running: activeNative.length,
     static: s.apps.filter((a) => a.installer?.kind === 'static').length,
     diskFreeBytes: fs.bavail * fs.bsize,
+    diskTotalBytes,
     diskReserveBytes: 5 * 1024 ** 3,
+    hostMemory: memInfo,
   };
 }
 
@@ -133,8 +157,12 @@ function mapInstallerApp(a) {
     ),
     archivedRelease: !!a.releaseArchive,
     previousVersion: a.previousRelease?.spec?.version ?? null,
-    memory: a.installer.memory,
-    cpu: a.installer.cpu,
+    memory: a.resourceOverride?.memory ?? a.installer.memory,
+    cpu: a.resourceOverride?.cpu ?? a.installer.cpu,
+    declaredMemory: a.installer.memory,
+    declaredCpu: a.installer.cpu,
+    resourceOverride: a.resourceOverride ?? null,
+    visibility: a.visibility || 'public',
   };
 }
 
@@ -220,11 +248,12 @@ export async function installerHandler(req, store, env = process.env, { statfsIm
     if (req.method === 'GET') {
       const s = await store.read();
       admin(s, req, env);
+      const [fs, memInfo] = await Promise.all([statfsImpl(root), readHostMemInfo()]);
       return json({
         job: publicInstallerJob(s.installerJob),
         history: (s.installerHistory ?? []).map(publicInstallerJob),
         configKey: s.installerConfigKey ?? null,
-        resources: resourceSummary(s, await statfsImpl(root)),
+        resources: resourceSummary(s, fs, env, memInfo),
         apps: s.apps.filter((a) => a.installer).map(mapInstallerApp),
         retainedResources: s.retainedResources ?? [],
         diagnostics: s.installerDiagnostics ?? null,
@@ -277,7 +306,7 @@ export async function installerHandler(req, store, env = process.env, { statfsIm
         const j = s.installerJob;
 
         if (
-          ['begin', 'rotate-begin', 'lifecycle'].includes(op) &&
+          ['begin', 'rotate-begin', 'lifecycle', 'update-resources'].includes(op) &&
           (localInstallerBlocked(s) || localConflict(s, input.appId ?? input.id))
         ) {
           fail('FLEET_INSTALLER_CONFLICT', 409);
@@ -440,6 +469,38 @@ export async function installerHandler(req, store, env = process.env, { statfsIm
             createdAt: new Date().toISOString(),
           };
           return { value: s.installerJob, audit: audit(u, 'installer-purge-retained', appId) };
+        }
+
+        if (op === 'update-resources') {
+          if (pending(j)) fail('INSTALLER_BUSY', 409);
+          const a = s.apps.find((x) => x.id === input.id && x.installer?.kind === 'native');
+          if (!a || !['RUNNING', 'STOPPED'].includes(a.managed?.status)) {
+            fail('INSTALLER_STATE_CONFLICT', 409);
+          }
+          const lim = hostCapacityLimits(env);
+          const memory = Number(input.memory);
+          const cpu = Math.round(Number(input.cpu) * 100) / 100;
+          if (
+            !Number.isInteger(memory) ||
+            memory < 128 ||
+            memory > lim.maxAppMemoryMiB ||
+            !Number.isFinite(cpu) ||
+            cpu < 0.1 ||
+            cpu > lim.maxAppCpu
+          ) {
+            fail('RESOURCE_LIMIT_INVALID', 400);
+          }
+          rememberJob(s);
+          s.installerJob = {
+            id: randomUUID(),
+            appId: a.id,
+            operation: 'update-resources',
+            memory,
+            cpu,
+            status: 'QUEUED',
+            createdAt: new Date().toISOString(),
+          };
+          return { value: s.installerJob, audit: audit(u, 'installer-update-resources', a.id) };
         }
 
         if (op === 'lifecycle') {

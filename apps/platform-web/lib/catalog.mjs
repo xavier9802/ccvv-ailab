@@ -221,11 +221,26 @@ export function actor(state, token, env) {
   return user && user.rev === session.rev ? { id: user.id, name: user.name, role: user.role } : null;
 }
 
-export function publicApps(state) {
+const VALID_VISIBILITY = new Set(['public', 'authenticated', 'managers']);
+
+export function normalizeVisibility(value) {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string' || !VALID_VISIBILITY.has(value)) fail('APP_VISIBILITY_INVALID');
+  return value;
+}
+
+export function publicApps(state, user = null) {
   return state.apps
-    .filter((a) => a.visible && !a.archived && (!a.managed || a.managed.status === 'RUNNING'))
+    .filter((a) => {
+      if (!a.visible || a.archived || (a.managed && a.managed.status !== 'RUNNING')) return false;
+      const vis = a.visibility || 'public';
+      if (vis === 'authenticated' && !user) return false;
+      if (vis === 'managers' && user?.role !== 'admin') return false;
+      return true;
+    })
     .map((a) => {
       const icon = a.icon || a.installer?.icon;
+      const vis = a.visibility || 'public';
       return {
         id: a.id,
         name: a.name,
@@ -233,6 +248,7 @@ export function publicApps(state) {
         category: a.category,
         url: publicEntry(a),
         version: a.version,
+        ...(vis !== 'public' ? { visibility: vis } : {}),
         ...(typeof icon === 'string' && icon ? { icon } : {}),
       };
     });
@@ -450,6 +466,7 @@ export function mutate(state, action, input, user, env = {}) {
       const a = get();
       const parsedAdminPath = parseAdminPath(input.adminPath, Boolean(a.installer));
       const parsedIcon = normalizePluginIcon(input.icon);
+      const parsedVisibility = normalizeVisibility(input.visibility);
       if (a.installer) {
         const nextName = text(input.name, 80);
         const nextDesc = typeof input.description === 'string' ? input.description.slice(0, 500) : '';
@@ -459,6 +476,7 @@ export function mutate(state, action, input, user, env = {}) {
         else if (parsedAdminPath !== undefined) a.adminPath = parsedAdminPath;
         if (parsedIcon === null) delete a.icon;
         else if (parsedIcon !== undefined) a.icon = parsedIcon;
+        if (parsedVisibility !== undefined) a.visibility = parsedVisibility;
         target = a.id;
         break;
       }
@@ -469,6 +487,7 @@ export function mutate(state, action, input, user, env = {}) {
       else if (parsedAdminPath !== undefined) a.adminPath = parsedAdminPath;
       if (parsedIcon === null) delete a.icon;
       else if (parsedIcon !== undefined) a.icon = parsedIcon;
+      if (parsedVisibility !== undefined) a.visibility = parsedVisibility;
       target = a.id;
       break;
     }
@@ -476,7 +495,9 @@ export function mutate(state, action, input, user, env = {}) {
     case 'visibility': {
       const a = get();
       if (a.archived) fail('APP_ARCHIVED');
-      a.visible = input.visible === true;
+      const parsedVisibility = normalizeVisibility(input.visibility);
+      if (input.visible !== undefined) a.visible = input.visible === true;
+      if (parsedVisibility !== undefined) a.visibility = parsedVisibility;
       if (!a.visible) clearAppIdentity(state, a.id);
       target = a.id;
       break;

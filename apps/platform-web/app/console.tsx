@@ -50,6 +50,7 @@ const groups = ['办公效率', '知识管理', '内容运营', '开发工具', 
 const primaryMenu: [string, string, string][] = [
   ['overview', '工作台', 'dashboard'],
   ['apps', '应用管理', 'boxes'],
+  ['marketplace', '应用市场', 'layers'],
   ['users', '用户与权限', 'users'],
   ['identity', '统一身份认证', 'shield'],
   ['audit', '操作审计', 'list'],
@@ -59,13 +60,42 @@ const primaryMenu: [string, string, string][] = [
 ];
 
 const advancedMenu: [string, string, string][] = [
-  ['marketplace', '应用市场', 'boxes'],
   ['releases', '旧发行中心', 'layers'],
   ['instances', '接入实例', 'boxes'],
   ['fleet', '节点管理', 'activity'],
   ['routing', '应用分发', 'external'],
   ['tasks', '旧部署任务', 'activity'],
 ];
+
+const visibilityLabels: Record<string, string> = {
+  public: '公开（门户所有人可见）',
+  authenticated: '仅登录用户可见',
+  managers: '仅管理员可见',
+};
+
+type HostResources = {
+  limit: {
+    containers: number;
+    memoryMiB: number;
+    cpu: number;
+    profile?: string;
+    profileLabel?: string;
+  };
+  reserved: { containers: number; memoryMiB: number; cpu: number };
+  active?: { containers: number; memoryMiB: number; cpu: number };
+  running: number;
+  static: number;
+  diskFreeBytes: number;
+  diskTotalBytes?: number | null;
+  hostMemory?: { memTotalMiB: number | null; memAvailableMiB: number } | null;
+};
+
+type AuditPageState = {
+  items: Audit[];
+  total: number;
+  limit: number;
+  offset: number;
+};
 
 const paths: Record<string, ReactNode> = {
   dashboard: (
@@ -149,6 +179,7 @@ const errors: Record<string, string> = {
   HTTPS_REQUIRED: '请输入有效的 HTTPS 地址。',
   ADMIN_PATH_INVALID: '管理后台路径格式无效：托管插件须为相对路径（如 /manage），外部应用支持相对路径或 HTTPS 地址。',
   APP_ICON_INVALID: '应用图标格式无效：支持内置图标名（如 compass）、简短 Emoji（如 🧭）或相对图片路径（如 /icon.svg）。',
+  APP_VISIBILITY_INVALID: '应用可见范围无效，请选择公开、仅登录用户或仅管理员。',
   ORIGIN_REJECTED: '访问域名与配置不一致，请检查 NP_PUBLIC_ORIGIN。',
   APP_INSTALLER_RESOURCE_REMAINS: '请先在应用管理中卸载该托管插件的容器资源。',
   APP_MANAGED_RESOURCE_REMAINS: '请先清理旧版受管容器资源。',
@@ -178,7 +209,13 @@ export default function Console() {
     version: '1.0.0',
     adminPath: '',
     icon: '',
+    visibility: 'public',
   });
+  const [hostResources, setHostResources] = useState<HostResources | null>(null);
+  const [auditQuery, setAuditQuery] = useState('');
+  const [auditAction, setAuditAction] = useState('');
+  const [auditPage, setAuditPage] = useState<AuditPageState | null>(null);
+  const [auditLoading, setAuditLoading] = useState(false);
   const [cfg, setCfg] = useState<Record<string, string | boolean | number>>({});
   const file = useRef<HTMLInputElement>(null);
   const [routeService, setRouteService] = useState<Record<string, string>>({});
@@ -205,11 +242,37 @@ export default function Console() {
           if (active && typeof j.version === 'string') setInstalledVersion(j.version);
         })
         .catch(() => {});
+      void fetch('/api/installer', { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j) => {
+          if (active && j?.resources) setHostResources(j.resources as HostResources);
+        })
+        .catch(() => {});
     }
     return () => {
       active = false;
     };
   }, [adminId]);
+
+  async function loadAuditPage(offset = 0, q = auditQuery, action = auditAction) {
+    setAuditLoading(true);
+    try {
+      const params = new URLSearchParams({ auditOnly: '1', limit: '30', offset: String(offset) });
+      if (q.trim()) params.set('q', q.trim());
+      if (action.trim()) params.set('action', action.trim());
+      const r = await fetch(`/api/platform?${params.toString()}`, { cache: 'no-store' });
+      const j = await r.json();
+      if (r.ok && j.auditPage) setAuditPage(j.auditPage as AuditPageState);
+    } finally {
+      setAuditLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    if (adminId && page === 'audit') {
+      void loadAuditPage(0, auditQuery, auditAction);
+    }
+  }, [adminId, page]);
 
   async function load() {
     const r = await fetch('/api/platform', { cache: 'no-store' });
@@ -270,8 +333,18 @@ export default function Console() {
             version: a.version,
             adminPath: a.adminPath || a.installer?.adminPath || '',
             icon: a.icon || a.installer?.icon || '',
+            visibility: a.visibility || 'public',
           }
-        : { name: '', description: '', category: '其他', url: '', version: '1.0.0', adminPath: '', icon: '' }
+        : {
+            name: '',
+            description: '',
+            category: '其他',
+            url: '',
+            version: '1.0.0',
+            adminPath: '',
+            icon: '',
+            visibility: 'public',
+          }
     );
     setModal(a ? 'edit' : 'register');
   }
@@ -520,7 +593,7 @@ export default function Console() {
         </nav>
         <div className="sidebarbottom">
           <div className="statusdot" /> Docker / PostgreSQL{' '}
-          <small>Self-Hosted · {installedVersion ? `v${installedVersion}` : 'V0.8.0'}</small>
+          <small>Self-Hosted · {installedVersion ? `v${installedVersion}` : 'V1.0'}</small>
           <a href="/" className="navitem">
             <Icon name="external" />
             访问门户
@@ -599,6 +672,86 @@ export default function Console() {
                   </div>
                 ))}
               </div>
+
+              {hostResources && (() => {
+                const act = hostResources.active ?? hostResources.reserved;
+                const lim = hostResources.limit;
+                const pct = (u: number, m: number) => Math.min(100, Math.round((u / Math.max(1, m)) * 100));
+                const bars: [string, string, number][] = [
+                  ['运行中插件配额', `${act.containers} / ${lim.containers} 个`, pct(act.containers, lim.containers)],
+                  ['容器内存预算', `${act.memoryMiB} / ${lim.memoryMiB} MiB`, pct(act.memoryMiB, lim.memoryMiB)],
+                  ['容器 CPU 预算', `${act.cpu} / ${lim.cpu} Core`, pct(act.cpu, lim.cpu)],
+                ];
+                return (
+                  <section className="panel section">
+                    <div className="sectionhead">
+                      <div>
+                        <h2>宿主机实时资源水位</h2>
+                        <p>
+                          规格档位：<b>{lim.profileLabel || lim.profile || 'Lite 2C2G'}</b>
+                          {hostResources.hostMemory
+                            ? ` · 宿主机可用内存 ${hostResources.hostMemory.memAvailableMiB} MiB${
+                                hostResources.hostMemory.memTotalMiB
+                                  ? ` / ${hostResources.hostMemory.memTotalMiB} MiB`
+                                  : ''
+                              }`
+                            : ''}
+                          {' · '}
+                          磁盘可用 {(hostResources.diskFreeBytes / 1024 ** 3).toFixed(2)} GiB
+                        </p>
+                      </div>
+                      <button
+                        className="secondary"
+                        onClick={() => {
+                          void fetch('/api/installer', { cache: 'no-store' })
+                            .then((r) => (r.ok ? r.json() : null))
+                            .then((j) => {
+                              if (j?.resources) setHostResources(j.resources as HostResources);
+                            })
+                            .catch(() => {});
+                        }}
+                      >
+                        刷新水位
+                      </button>
+                    </div>
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+                        gap: 14,
+                        marginTop: 10,
+                      }}
+                    >
+                      {bars.map(([label, text, ratio]) => (
+                        <div className="release-block" key={label} style={{ margin: 0 }}>
+                          <div className="sectionhead" style={{ marginBottom: 6 }}>
+                            <span className="muted">{label}</span>
+                            <b>{text}</b>
+                          </div>
+                          <div
+                            style={{
+                              height: 8,
+                              borderRadius: 999,
+                              background: 'rgba(148,163,184,0.22)',
+                              overflow: 'hidden',
+                            }}
+                          >
+                            <div
+                              style={{
+                                width: `${ratio}%`,
+                                height: '100%',
+                                borderRadius: 999,
+                                background: ratio >= 90 ? '#dc2626' : ratio >= 75 ? '#d97706' : '#2563eb',
+                                transition: 'width .2s ease',
+                              }}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                );
+              })()}
 
               <section className="panel section">
                 <div className="sectionhead">
@@ -708,45 +861,116 @@ export default function Console() {
 
           {page === 'identity' && <IdentityPanel />}
 
-          {page === 'audit' && (
-            <section className="panel section">
-              <h2>
-                操作审计 <small>最近 100 条</small>
-              </h2>
-              {data.audit?.length ? (
-                <div className="table-scroll">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>时间</th>
-                        <th>操作人</th>
-                        <th>操作</th>
-                        <th>目标</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {data.audit.map((a) => (
-                        <tr key={a.id}>
-                          <td>{fmt(a.createdAt)}</td>
-                          <td>{a.actor}</td>
-                          <td>{a.action}</td>
-                          <td>{a.target}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+          {page === 'audit' && (() => {
+            const list = auditPage ? auditPage.items : data.audit ?? [];
+            const total = auditPage ? auditPage.total : list.length;
+            const offset = auditPage ? auditPage.offset : 0;
+            const limit = auditPage ? auditPage.limit : 30;
+            return (
+              <section className="panel section">
+                <div className="sectionhead" style={{ flexWrap: 'wrap', gap: 10 }}>
+                  <h2>
+                    操作审计 <small>共 {total} 条记录</small>
+                  </h2>
+                  <form
+                    className="row-actions"
+                    style={{ flexWrap: 'wrap', gap: 8 }}
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void loadAuditPage(0, auditQuery, auditAction);
+                    }}
+                  >
+                    <input
+                      aria-label="搜索审计日志"
+                      placeholder="搜索操作人 / 动作 / 目标…"
+                      value={auditQuery}
+                      onChange={(e) => setAuditQuery(e.target.value)}
+                      style={{ minWidth: 190 }}
+                    />
+                    <input
+                      aria-label="按精确动作筛选"
+                      placeholder="动作名（如 installer-install）"
+                      value={auditAction}
+                      onChange={(e) => setAuditAction(e.target.value)}
+                      style={{ minWidth: 160 }}
+                    />
+                    <button className="primary" type="submit" disabled={auditLoading}>
+                      {auditLoading ? '查询中…' : '筛选'}
+                    </button>
+                    {(auditQuery || auditAction) && (
+                      <button
+                        className="secondary"
+                        type="button"
+                        disabled={auditLoading}
+                        onClick={() => {
+                          setAuditQuery('');
+                          setAuditAction('');
+                          void loadAuditPage(0, '', '');
+                        }}
+                      >
+                        重置
+                      </button>
+                    )}
+                  </form>
                 </div>
-              ) : (
-                <Empty>暂无管理操作记录</Empty>
-              )}
-            </section>
-          )}
+                {list.length ? (
+                  <>
+                    <div className="table-scroll">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>时间</th>
+                            <th>操作人</th>
+                            <th>操作</th>
+                            <th>目标</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {list.map((a) => (
+                            <tr key={a.id}>
+                              <td>{fmt(a.createdAt)}</td>
+                              <td>{a.actor}</td>
+                              <td>{a.action}</td>
+                              <td>{a.target}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    <div className="sectionhead" style={{ marginTop: 12 }}>
+                      <small className="muted">
+                        当前显示第 {offset + 1} – {Math.min(offset + list.length, total)} 条（共 {total} 条）
+                      </small>
+                      <div className="row-actions" style={{ gap: 8 }}>
+                        <button
+                          className="secondary"
+                          disabled={auditLoading || offset <= 0}
+                          onClick={() => void loadAuditPage(Math.max(0, offset - limit), auditQuery, auditAction)}
+                        >
+                          上一页
+                        </button>
+                        <button
+                          className="secondary"
+                          disabled={auditLoading || offset + limit >= total}
+                          onClick={() => void loadAuditPage(offset + limit, auditQuery, auditAction)}
+                        >
+                          下一页
+                        </button>
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <Empty>暂无符合条件的管理操作记录</Empty>
+                )}
+              </section>
+            );
+          })()}
 
           {page === 'developer' && (
             <section className="panel section">
-              <h2>插件与开发规范（V0.8.0 · Plugin ZIP 2.0）</h2>
+              <h2>插件与开发规范（Plugin ZIP 2.0）</h2>
               <p>
-                CCVV AILAB V0.8.0 采用对标 Discuz! 的极简插件包协议：使用标准 Next.js standalone 工程，根目录只需一份
+                CCVV AILAB 采用对标 Discuz! 的极简插件包协议：使用标准 Next.js standalone 工程，根目录只需一份
                 <code>ailab.json</code>（必填仅 <code>slug</code>、<code>name</code>、<code>version</code>
                 ，可选声明 <code>adminPath</code>、<code>config</code> 与 <code>capabilities</code>），无需签名、无需手填镜像摘要，支持在
                 macOS / Windows / Linux 上一键打包上传。
@@ -821,7 +1045,7 @@ export default function Console() {
             <section className="panel section">
               <h2>系统信息</h2>
               {[
-                ['平台版本', installedVersion ? `v${installedVersion}` : 'v0.8.0'],
+                ['平台版本', installedVersion ? `v${installedVersion}` : 'v1.0.0'],
                 ['应用交付标准', 'Plugin ZIP 2.0 (ailab.json · 免签名沙箱运行，兼容 App ZIP 1.0 / NPKG)'],
                 ['生产数据库', 'PostgreSQL（支持应用级独立隔离库自动分配）'],
                 ['加密配置通道', '自动启用（浏览器端公钥加密提交，容器只读挂载）'],
@@ -1094,6 +1318,19 @@ export default function Console() {
                         value={form.icon}
                         onChange={(e) => setForm((f) => ({ ...f, icon: e.target.value }))}
                       />
+                    </label>
+                    <label>
+                      门户可见范围
+                      <select
+                        value={form.visibility}
+                        onChange={(e) => setForm((f) => ({ ...f, visibility: e.target.value }))}
+                      >
+                        {Object.entries(visibilityLabels).map(([val, label]) => (
+                          <option key={val} value={val}>
+                            {label}
+                          </option>
+                        ))}
+                      </select>
                     </label>
                     <label>
                       管理后台路径（可选）
