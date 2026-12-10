@@ -71,6 +71,7 @@ type UploadPreview = {
     dbMigrations: number;
     storage: { quotaMiB: number; cache: boolean } | null;
     auth?: boolean;
+    ai?: boolean;
     pwa: boolean;
   };
 };
@@ -102,6 +103,7 @@ type App = {
   adminPath?: string | null;
   icon?: string | null;
   auth?: boolean;
+  ai?: boolean;
   publicConfig?: Record<string, string>;
   configuredKeys?: string[];
   database?: string | null;
@@ -171,6 +173,7 @@ type State = {
   resources: Resources;
   configKey?: ConfigKey | null;
   retainedResources?: RetainedResource[];
+  deployTokens?: { id: string; appId: string; createdAt: string; expiresAt: string; createdBy?: string }[];
   diagnostics?: DiagnosticsSnapshot | null;
   diagnosticPending?: boolean;
 };
@@ -290,6 +293,7 @@ export default function InstallerPanel({
   const [drawerTab, setDrawerTab] = useState<DrawerTab>('overview');
   const [resMem, setResMem] = useState('256');
   const [resCpu, setResCpu] = useState('0.25');
+  const [issuedDeployToken, setIssuedDeployToken] = useState<{ appId: string; token: string; expiresAt: string } | null>(null);
   const [query, setQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('全部');
   const [typeFilter, setTypeFilter] = useState<'all' | 'plugin' | 'external'>('all');
@@ -1307,6 +1311,72 @@ export default function InstallerPanel({
                       </form>
                     </div>
                   )}
+
+                  <div className="release-block" style={{ margin: 0 }}>
+                    <h3>CLI 一键推送部署（<code>ailab deploy</code>）</h3>
+                    {(() => {
+                      const activeTok = (data?.deployTokens ?? []).find((t) => t.appId === drawerPlugin.id);
+                      const freshTok = issuedDeployToken?.appId === drawerPlugin.id ? issuedDeployToken : null;
+                      const originUrl = typeof window !== 'undefined' ? window.location.origin : 'https://your-ailab-domain';
+                      return (
+                        <>
+                          <p>
+                            生成单应用限权发布令牌后，本地或 AI Coding Agent 可一条命令完成打包、自检与在线升级（仅允许升级当前应用，不可越权开启新数据库/存储权限）。
+                          </p>
+                          {activeTok && (
+                            <small style={{ display: 'block', marginBottom: 8 }}>
+                              当前已签发令牌 · 有效期至 {new Date(activeTok.expiresAt).toLocaleString('zh-CN', { hour12: false })}
+                            </small>
+                          )}
+                          {freshTok && (
+                            <div className="alert warning" style={{ marginBottom: 10 }}>
+                              <b>请立即保存发布令牌（仅显示一次）：</b>
+                              <pre style={{ marginTop: 6, whiteSpace: 'pre-wrap', wordBreak: 'break-all', fontSize: 12 }}>
+                                {`node scripts/ailab.mjs deploy . --server ${originUrl} --token ${freshTok.token}`}
+                              </pre>
+                              <button className="secondary" type="button" onClick={() => setIssuedDeployToken(null)}>
+                                我已保存，隐藏
+                              </button>
+                            </div>
+                          )}
+                          <div className="row-actions" style={{ gap: 8 }}>
+                            <button
+                              className="secondary"
+                              disabled={busy}
+                              onClick={async () => {
+                                setBusy(true);
+                                setError('');
+                                try {
+                                  const res = await request('deploy-token-create', { appId: drawerPlugin.id, ttlDays: 30 });
+                                  setIssuedDeployToken({ appId: drawerPlugin.id, token: res.token, expiresAt: res.expiresAt });
+                                  await refresh();
+                                } catch (e) {
+                                  setError((e as Error).message);
+                                } finally {
+                                  setBusy(false);
+                                }
+                              }}
+                            >
+                              {activeTok ? '轮换发布令牌' : '生成发布令牌（30天）'}
+                            </button>
+                            {activeTok && (
+                              <button
+                                className="ghost danger"
+                                disabled={busy}
+                                onClick={async () => {
+                                  if (!confirm('确认吊销该应用的 CLI 发布令牌？')) return;
+                                  setIssuedDeployToken(null);
+                                  await operation('deploy-token-revoke', { appId: drawerPlugin.id });
+                                }}
+                              >
+                                吊销令牌
+                              </button>
+                            )}
+                          </div>
+                        </>
+                      );
+                    })()}
+                  </div>
 
                   <div className="release-block" style={{ margin: 0 }}>
                     <h3>卸载插件</h3>

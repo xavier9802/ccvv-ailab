@@ -25,6 +25,7 @@ import { createStorageSnapshot, restoreStorageSnapshot, verifyStorageSnapshot } 
 import { command, containerName, checkCapacity, hostCapacityLimits } from './docker.mjs';
 import { provisionConfiguration, loadConfiguration } from './app-config-manager.mjs';
 import { provisionAppIdentity, removeIdentityFile } from './app-identity-manager.mjs';
+import { provisionAppAi, removeAiFile, clearAppAi } from './app-ai-manager.mjs';
 import { rotateRuntimeConfiguration } from './app-config-rotation.mjs';
 import {
   ensureConfigIngressKey,
@@ -159,9 +160,26 @@ async function handleDiagnosticRequest() {
   return true;
 }
 
+async function handleAiRotateRequest() {
+  const state = await store.read();
+  const req = state.aiRotateRequest;
+  if (!req?.appId) return false;
+  await fence();
+  await store.transact(async (s) => {
+    if (s.aiRotateRequest?.id !== req.id) return { value: false };
+    delete s.aiRotateRequest;
+    const app = s.apps.find((a) => a.id === req.appId && a.installer?.ai === true);
+    if (!app) return { value: false };
+    await provisionAppAi(s, app.installer, { forceRotate: true });
+    return { value: true, audit: audit('ai-client-rotated', app.id) };
+  });
+  return true;
+}
+
 async function tick() {
   await fence();
   await handleDiagnosticRequest().catch((e) => console.error('DIAGNOSTICS_FAILED', e.message));
+  await handleAiRotateRequest().catch((e) => console.error('AI_ROTATE_FAILED', e.message));
   if ((await store.read()).installerJob?.status !== 'QUEUED') return false;
 
   const j = await store.transact((s) => {
@@ -345,6 +363,12 @@ async function tick() {
             const a = state.apps.find((x) => x.id === spec.appId);
             if (!a) throw Error('APP_NOT_FOUND');
             await provisionAppIdentity(state, spec, { appCreatedAt: a.createdAt, origin });
+            return { value: true };
+          });
+        }
+        if (spec.ai === true) {
+          await update(j.id, async (state) => {
+            await provisionAppAi(state, spec);
             return { value: true };
           });
         }
@@ -627,6 +651,12 @@ async function tick() {
         return { value: true };
       });
     }
+    if (j.operation === 'upgrade' && spec.ai === true) {
+      await update(j.id, async (state) => {
+        await provisionAppAi(state, spec);
+        return { value: true };
+      });
+    }
 
     if (['upgrade', 'rollback', 'rollback-data'].includes(j.operation)) {
       compatibleReplacement(app.installer, spec, j.operation);
@@ -729,6 +759,7 @@ async function tick() {
           }
           s.apps = s.apps.filter((x) => x.id !== a.id);
           clearAppIdentity(s, a.id, { remove: true });
+          clearAppAi(s, a.id);
         } else {
           a.managed.status = result;
           if (result === 'STOPPED') clearAppIdentity(s, a.id);
@@ -745,6 +776,7 @@ async function tick() {
       finalized = true;
       if (result === 'REMOVED') {
         await removeIdentityFile(spec.appId).catch(() => {});
+        await removeAiFile(spec.appId).catch(() => {});
       }
     }
 
@@ -786,6 +818,7 @@ async function tick() {
         if (clean && reserved && j.operation === 'install') {
           s.apps = s.apps.filter((x) => x.id !== a.id);
           clearAppIdentity(s, a.id, { remove: true });
+          clearAppAi(s, a.id);
         } else if (!clean) {
           a.visible = false;
           a.managed.status = 'NEEDS_ATTENTION';

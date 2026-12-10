@@ -325,6 +325,7 @@ export function normalizePluginManifest(m, { detectedEntrypoint } = {}) {
     'dbSchema',
     'storage',
     'auth',
+    'ai',
     'adminPath',
     'icon',
   ];
@@ -434,7 +435,7 @@ export function normalizePluginManifest(m, { detectedEntrypoint } = {}) {
   if (caps !== undefined && (typeof caps !== 'object' || Array.isArray(caps) || caps === null)) {
     fail('APP_ZIP_MANIFEST_INVALID');
   }
-  const allowedCapKeys = ['database', 'databaseDataVersion', 'storage', 'dbSchema', 'auth'];
+  const allowedCapKeys = ['database', 'databaseDataVersion', 'storage', 'dbSchema', 'auth', 'ai'];
   if (Object.keys(caps).some((k) => !allowedCapKeys.includes(k))) {
     fail('APP_ZIP_MANIFEST_INVALID');
   }
@@ -443,7 +444,8 @@ export function normalizePluginManifest(m, { detectedEntrypoint } = {}) {
     (caps.databaseDataVersion !== undefined && m.databaseDataVersion !== undefined) ||
     (caps.storage !== undefined && m.storage !== undefined) ||
     (caps.dbSchema !== undefined && m.dbSchema !== undefined) ||
-    (caps.auth !== undefined && m.auth !== undefined)
+    (caps.auth !== undefined && m.auth !== undefined) ||
+    (caps.ai !== undefined && m.ai !== undefined)
   ) {
     fail('APP_ZIP_MANIFEST_INVALID');
   }
@@ -453,6 +455,12 @@ export function normalizePluginManifest(m, { detectedEntrypoint } = {}) {
     fail('APP_ZIP_MANIFEST_INVALID');
   }
   const auth = rawAuth === true;
+
+  const rawAi = caps.ai ?? m.ai;
+  if (rawAi !== undefined && typeof rawAi !== 'boolean') {
+    fail('APP_ZIP_MANIFEST_INVALID');
+  }
+  const ai = rawAi === true;
 
   const storage = normalizeStorageInput(caps.storage ?? m.storage);
   const { database, dbSchema, dbDataVersion } = normalizeDatabaseInput(
@@ -506,6 +514,7 @@ export function normalizePluginManifest(m, { detectedEntrypoint } = {}) {
     ...(dbDataVersion ? { dbDataVersion } : {}),
     ...(dbSchema ? { dbSchema } : {}),
     ...(auth ? { auth: true } : {}),
+    ...(ai ? { ai: true } : {}),
     ...(adminPath ? { adminPath } : {}),
     ...(icon ? { icon } : {}),
   };

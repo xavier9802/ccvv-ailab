@@ -14,6 +14,7 @@ import { verifyPwa } from './app-pwa-check.mjs';
 import { storagePaths, checkStorage, ensureDirectoryStorage } from './app-storage-manager.mjs';
 import { configPath, configBootstrap, loadConfiguration, CONFIG_TARGET } from './app-config-manager.mjs';
 import { identityPath, IDENTITY_TARGET } from './app-identity-manager.mjs';
+import { aiCredentialPath, AI_TARGET } from './app-ai-manager.mjs';
 
 const fail = (code) => {
   throw Error(code);
@@ -138,6 +139,7 @@ export function specFrom(info, policy, { pinnedImage } = {}) {
   if (typeof m.adminPath === 'string') s.adminPath = m.adminPath;
   if (typeof m.icon === 'string') s.icon = m.icon;
   if (m.auth === true) s.auth = true;
+  if (m.ai === true) s.ai = true;
   if (m.pwa !== undefined) s.pwa = pwaProfile(m.pwa, m.basePath);
 
   if (m.kind === 'native') {
@@ -359,6 +361,15 @@ export function nativeArgs(s, instance, hostRoot) {
     );
   }
 
+  if (s.ai === true) {
+    args.push(
+      '--mount',
+      `type=bind,src=${aiCredentialPath(s, hostRoot)},dst=${AI_TARGET},readonly`,
+      '--env',
+      `AILAB_AI_FILE=${AI_TARGET}`
+    );
+  }
+
   for (const [k, v] of Object.entries(ownerLabels(s, instance))) {
     args.push('--label', `${k}=${v}`);
   }
@@ -374,6 +385,7 @@ export function assertNative(c, s, instance, hostRoot) {
     (s.database === 'postgresql' ? 2 : 1) +
     (s.configuration ? 1 : 0) +
     (s.auth === true ? 1 : 0) +
+    (s.ai === true ? 1 : 0) +
     (s.storage ? (s.storage.cache ? 2 : 1) : 0);
 
   if (
@@ -429,6 +441,19 @@ export function assertNative(c, s, instance, hostRoot) {
     )
   ) {
     fail('APP_IDENTITY_MOUNT_MISMATCH');
+  }
+
+  if (
+    s.ai === true &&
+    !mounts.some(
+      (m) =>
+        m.Type === 'bind' &&
+        m.Source === aiCredentialPath(s, hostRoot) &&
+        m.Destination === AI_TARGET &&
+        m.RW === false
+    )
+  ) {
+    fail('APP_AI_MOUNT_MISMATCH');
   }
 
   if (s.storage) {

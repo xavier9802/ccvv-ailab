@@ -1,5 +1,5 @@
 import { localConflict, localInstallerBlocked } from '../../../packages/contracts/fleet-dispatch.mjs';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { open, stat, unlink, statfs } from 'node:fs/promises';
 import { join } from 'node:path';
 import { actor, fail } from './catalog.mjs';
@@ -95,6 +95,24 @@ const admin = (s, req, env) => {
   return u;
 };
 
+const sha256 = (v) => createHash('sha256').update(String(v)).digest('hex');
+
+function deployTokenAuth(s, req) {
+  const auth = req.headers.get('authorization') || '';
+  if (!auth.startsWith('Bearer ailab_dep_')) return null;
+  if (req.headers.has('cookie')) fail('DEPLOY_TOKEN_NO_COOKIE', 403);
+  const raw = auth.slice(7).trim();
+  if (raw.length < 24 || raw.length > 160) fail('DEPLOY_TOKEN_INVALID', 401);
+  const h = sha256(raw);
+  const entry = (s.deployTokens ?? []).find((t) => {
+    if (typeof t.tokenHash !== 'string' || t.tokenHash.length !== h.length) return false;
+    return timingSafeEqual(Buffer.from(t.tokenHash), Buffer.from(h));
+  });
+  if (!entry) fail('DEPLOY_TOKEN_INVALID', 401);
+  if (Date.parse(entry.expiresAt) <= Date.now()) fail('DEPLOY_TOKEN_EXPIRED', 401);
+  return { id: entry.id, appId: entry.appId, name: `deploy-token:${entry.appId}` };
+}
+
 async function smallBody(req, limit) {
   let n = 0;
   const chunks = [];
@@ -137,6 +155,7 @@ function mapInstallerApp(a) {
     adminPath: a.adminPath || a.installer.adminPath || null,
     icon: a.icon || a.installer.icon || null,
     auth: a.installer.auth === true,
+    ai: a.installer.ai === true,
     publicConfig: a.publicConfig ?? {},
     configuredKeys: a.configuredKeys ?? [],
     database: a.installer.database ?? null,
@@ -243,10 +262,21 @@ export async function installerHandler(req, store, env = process.env, { statfsIm
       fail('INSTALLER_DISABLED', 503);
     }
 
-    admin(await store.read(), req, env);
+    const initialRead = await store.read();
+    const depToken = deployTokenAuth(initialRead, req);
+    if (!depToken) admin(initialRead, req, env);
 
     if (req.method === 'GET') {
       const s = await store.read();
+      if (depToken) {
+        const dt = deployTokenAuth(s, req);
+        const target = s.apps.find((a) => a.id === dt.appId && a.installer);
+        return json({
+          appId: dt.appId,
+          job: s.installerJob?.appId === dt.appId ? publicInstallerJob(s.installerJob) : null,
+          app: target ? mapInstallerApp(target) : null,
+        });
+      }
       admin(s, req, env);
       const [fs, memInfo] = await Promise.all([statfsImpl(root), readHostMemInfo()]);
       return json({
@@ -256,16 +286,20 @@ export async function installerHandler(req, store, env = process.env, { statfsIm
         resources: resourceSummary(s, fs, env, memInfo),
         apps: s.apps.filter((a) => a.installer).map(mapInstallerApp),
         retainedResources: s.retainedResources ?? [],
+        deployTokens: (s.deployTokens ?? []).map(({ tokenHash, ...t }) => t),
         diagnostics: s.installerDiagnostics ?? null,
         diagnosticPending: Boolean(s.installerDiagnosticRequest),
       });
     }
 
-    if (req.method !== 'POST' || req.headers.get('origin') !== env.NP_PUBLIC_ORIGIN) {
+    if (req.method !== 'POST' || (!depToken && req.headers.get('origin') !== env.NP_PUBLIC_ORIGIN)) {
       fail('ORIGIN_REJECTED', 403);
     }
 
     const op = req.headers.get('x-installer-action');
+    if (depToken && !['begin', 'chunk', 'submit', 'cancel'].includes(op)) {
+      fail('FORBIDDEN', 403);
+    }
 
     if (op === 'chunk') {
       const id = req.headers.get('x-upload-id');
@@ -275,9 +309,16 @@ export async function installerHandler(req, store, env = process.env, { statfsIm
 
       return json(
         await store.transact(async (s) => {
-          admin(s, req, env);
+          const dt = deployTokenAuth(s, req);
+          if (!dt) admin(s, req, env);
           const j = s.installerJob;
-          if (j?.id !== id || j.status !== 'UPLOADING' || j.offset !== offset || offset + data.length > j.size) {
+          if (
+            j?.id !== id ||
+            j.status !== 'UPLOADING' ||
+            j.offset !== offset ||
+            offset + data.length > j.size ||
+            (dt && j.appId !== dt.appId)
+          ) {
             fail('UPLOAD_CONFLICT', 409);
           }
           const f = await open(file(id), 'r+');
@@ -302,8 +343,43 @@ export async function installerHandler(req, store, env = process.env, { statfsIm
 
     return json(
       await store.transact(async (s) => {
-        const u = admin(s, req, env);
+        const dt = deployTokenAuth(s, req);
+        const u = dt ? { name: dt.name } : admin(s, req, env);
         const j = s.installerJob;
+
+        if (op === 'deploy-token-create') {
+          if (dt) fail('FORBIDDEN', 403);
+          const a = s.apps.find((x) => x.id === input.appId && x.installer);
+          if (!a) fail('APP_NOT_FOUND', 404);
+          const ttlDays = Math.min(Math.max(Number.parseInt(String(input.ttlDays ?? 30), 10) || 30, 1), 365);
+          const rawToken = 'ailab_dep_' + randomBytes(28).toString('base64url');
+          const id = randomUUID();
+          const nowIso = new Date().toISOString();
+          const expiresAt = new Date(Date.now() + ttlDays * 86400000).toISOString();
+          s.deployTokens = (s.deployTokens ?? []).filter((t) => t.appId !== a.id);
+          if (s.deployTokens.length >= 30) fail('DEPLOY_TOKEN_LIMIT', 409);
+          s.deployTokens.push({
+            id,
+            appId: a.id,
+            tokenHash: sha256(rawToken),
+            createdAt: nowIso,
+            expiresAt,
+            createdBy: u.name,
+          });
+          return {
+            value: { id, appId: a.id, token: rawToken, expiresAt },
+            audit: audit(u, 'installer-deploy-token-create', a.id),
+          };
+        }
+
+        if (op === 'deploy-token-revoke') {
+          if (dt) fail('FORBIDDEN', 403);
+          const appId = String(input.appId || '');
+          const before = (s.deployTokens ?? []).length;
+          s.deployTokens = (s.deployTokens ?? []).filter((t) => t.appId !== appId);
+          if (s.deployTokens.length === before) fail('DEPLOY_TOKEN_NOT_FOUND', 404);
+          return { value: { ok: true }, audit: audit(u, 'installer-deploy-token-revoke', appId) };
+        }
 
         if (
           ['begin', 'rotate-begin', 'lifecycle', 'update-resources'].includes(op) &&
@@ -368,6 +444,9 @@ export async function installerHandler(req, store, env = process.env, { statfsIm
           }
           const operation = input.operation ?? 'install';
           if (!['install', 'upgrade', 'attach'].includes(operation)) fail('OPERATION_UNSUPPORTED');
+          if (dt && (operation !== 'upgrade' || input.appId !== dt.appId)) {
+            fail('DEPLOY_TOKEN_SCOPE_MISMATCH', 403);
+          }
 
           if (operation !== 'install') {
             const a = s.apps.find((x) => x.id === input.appId && x.installer);
@@ -402,14 +481,25 @@ export async function installerHandler(req, store, env = process.env, { statfsIm
         }
 
         if (op === 'submit' || op === 'cancel') {
-          if (j?.id !== input.id || j.status !== 'UPLOADING') fail('UPLOAD_CONFLICT', 409);
+          if (j?.id !== input.id || j.status !== 'UPLOADING' || (dt && j.appId !== dt.appId)) fail('UPLOAD_CONFLICT', 409);
           if (op === 'submit') {
             if (j.offset !== j.size || (await stat(file(j.id))).size !== j.size || input.trusted !== true) {
               fail('UPLOAD_INCOMPLETE');
             }
-            const approvedCapabilities = parseApprovedCapabilities(input.approvedCapabilities);
-            if (approvedCapabilities && Object.keys(approvedCapabilities).length) {
-              j.approvedCapabilities = approvedCapabilities;
+            if (dt) {
+              const target = s.apps.find((x) => x.id === dt.appId && x.installer);
+              if (!target) fail('APP_NOT_FOUND', 404);
+              // Scoped deploy token inherits ALREADY-approved stateful capabilities only; never escalates privileges.
+              const inherited = {
+                ...(target.installer.database ? { database: true } : {}),
+                ...(target.installer.storage ? { storage: true } : {}),
+              };
+              if (Object.keys(inherited).length) j.approvedCapabilities = inherited;
+            } else {
+              const approvedCapabilities = parseApprovedCapabilities(input.approvedCapabilities);
+              if (approvedCapabilities && Object.keys(approvedCapabilities).length) {
+                j.approvedCapabilities = approvedCapabilities;
+              }
             }
             if (input.reuseRetainedData === true) {
               j.reuseRetainedData = true;

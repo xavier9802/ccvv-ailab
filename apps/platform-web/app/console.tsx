@@ -3,6 +3,7 @@ import { useEffect, useState, useRef, type ReactNode } from 'react';
 import FleetPanel from './fleet-panel';
 import MarketplacePanel from './marketplace-panel';
 import IdentityPanel from './identity-panel';
+import AiGatewayPanel from './ai-gateway-panel';
 import InstallerPanel, { type ConsoleApp, type ConsoleManifest } from './installer-panel';
 import UpdatePanel from './update-panel';
 import ReleaseCenterPanel from './release-center-panel';
@@ -51,6 +52,7 @@ const primaryMenu: [string, string, string][] = [
   ['overview', '工作台', 'dashboard'],
   ['apps', '应用管理', 'boxes'],
   ['marketplace', '应用市场', 'layers'],
+  ['ai', 'AI 大模型网关', 'activity'],
   ['users', '用户与权限', 'users'],
   ['identity', '统一身份认证', 'shield'],
   ['audit', '操作审计', 'list'],
@@ -1068,6 +1070,7 @@ export default function Console() {
 
           {page === 'fleet' && <FleetPanel />}
           {page === 'marketplace' && <MarketplacePanel />}
+          {page === 'ai' && <AiGatewayPanel />}
           {page === 'releases' && (
             <section className="panel section">
               <h2>旧发行中心与应用发行版本</h2>

@@ -9,9 +9,10 @@ import { mkdir, writeFile, readFile, rm, mkdtemp, readdir, lstat, stat, realpath
 import { existsSync } from 'node:fs';
 import { basename, join, resolve, dirname, relative, sep } from 'node:path';
 import { tmpdir } from 'node:os';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { createServer } from 'node:net';
 import { pathToFileURL } from 'node:url';
-import { buildAppZip, inspectAppZip, normalizePluginManifest } from '../packages/contracts/app-zip.mjs';
+import { buildAppZip, inspectAppZip, extractAppZip, normalizePluginManifest } from '../packages/contracts/app-zip.mjs';
 import { releaseDescriptor } from '../packages/contracts/marketplace.mjs';
 
 const SLUG_RE = /^[a-z][a-z0-9-]{1,39}$/;
@@ -239,6 +240,7 @@ export async function initPlugin(slug, options = {}) {
   const withDb = Boolean(options.withDb);
   const withStorage = Boolean(options.withStorage);
   const withAuth = Boolean(options.withAuth);
+  const withAi = Boolean(options.withAi);
   const withPwa = Boolean(options.withPwa);
   const basePath = `/apps/${slug}`;
 
@@ -247,7 +249,7 @@ export async function initPlugin(slug, options = {}) {
     name,
     version: '1.0.0',
     description,
-    ...(withDb || withStorage || withAuth
+    ...(withDb || withStorage || withAuth || withAi
       ? {
           capabilities: {
             ...(withDb
@@ -277,6 +279,7 @@ export async function initPlugin(slug, options = {}) {
               : {}),
             ...(withStorage ? { storage: true } : {}),
             ...(withAuth ? { auth: true } : {}),
+            ...(withAi ? { ai: true } : {}),
           },
         }
       : {}),
@@ -609,6 +612,47 @@ export async function POST() {
     );
   }
 
+  if (withAi) {
+    await mkdir(join(targetDir, 'lib'), { recursive: true });
+    await writeFile(
+      join(targetDir, 'lib', 'ailab-ai.ts'),
+      `import { readFileSync } from 'node:fs';
+
+export type AilabAiClientConfig = {
+  appId: string;
+  baseUrl: string;
+  apiKey: string;
+  defaultModel: string;
+};
+
+export function loadAiClient(): AilabAiClientConfig | null {
+  const file = process.env.AILAB_AI_FILE || '/run/ailab-ai/client.json';
+  try {
+    const raw = JSON.parse(readFileSync(file, 'utf8')) as AilabAiClientConfig;
+    return raw?.baseUrl && raw?.apiKey ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function chatCompletion(messages: { role: string; content: string }[], model?: string) {
+  const cfg = loadAiClient();
+  if (!cfg) throw new Error('AILAB_AI_NOT_PROVISIONED');
+  const res = await fetch(\`\${cfg.baseUrl}/chat/completions\`, {
+    method: 'POST',
+    headers: {
+      Authorization: \`Bearer \${cfg.apiKey}\`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ model: model || cfg.defaultModel || 'default', messages }),
+  });
+  if (!res.ok) throw new Error(\`AILAB_AI_HTTP_\${res.status}\`);
+  return res.json();
+}
+`
+    );
+  }
+
   await writeFile(join(targetDir, '.gitignore'), `node_modules/\n.next/\ndist/\n.env*\n`);
 
   await writeFile(
@@ -793,21 +837,246 @@ export async function generateReleaseDescriptor(zipPathArg, { repository, out } 
   return { descriptor };
 }
 
+function getFreePort() {
+  return new Promise((resolvePort, rejectPort) => {
+    const srv = createServer();
+    srv.unref();
+    srv.on('error', rejectPort);
+    srv.listen(0, '127.0.0.1', () => {
+      const addr = srv.address();
+      const port = typeof addr === 'object' && addr ? addr.port : 0;
+      srv.close(() => resolvePort(port));
+    });
+  });
+}
+
+/**
+ * Extract a Plugin ZIP 2.0 archive, boot its standalone server on an ephemeral loopback port,
+ * and verify /api/health, /api/ready (if database), root route, and PWA assets before upload.
+ */
+export async function verifyPlugin(zipPathArg, { timeoutMs = 15000, allowHostNativeBins = false } = {}) {
+  const zipPath = resolve(zipPathArg);
+  const info = await inspectAppZip(zipPath);
+  const m = info.index.manifest;
+  const checks = [];
+  const stageDir = await mkdtemp(join(tmpdir(), 'ailab-verify-'));
+  let child = null;
+  let logs = '';
+
+  try {
+    checks.push({ name: 'zip-integrity', ok: true, detail: `format=${info.formatVersion}, files=${info.entries.length}` });
+    const extractDir = join(stageDir, 'extracted');
+    await extractAppZip(zipPath, info, extractDir);
+    const payloadDir = join(extractDir, 'payload');
+    const badBins = await findIncompatibleNativeBinaries(payloadDir);
+    if (badBins.length && !allowHostNativeBins) {
+      checks.push({ name: 'linux-native-binaries', ok: false, detail: badBins.map((b) => b.path).join(', ') });
+      return { ok: false, app: m, checks };
+    }
+    checks.push({ name: 'linux-native-binaries', ok: true, detail: badBins.length ? 'allowed-by-flag' : 'clean' });
+
+    const entryPath = join(payloadDir, m.entrypoint || 'server.js');
+    if (!existsSync(entryPath)) {
+      checks.push({ name: 'entrypoint', ok: false, detail: `missing ${m.entrypoint || 'server.js'}` });
+      return { ok: false, app: m, checks };
+    }
+    checks.push({ name: 'entrypoint', ok: true, detail: m.entrypoint || 'server.js' });
+
+    const port = await getFreePort();
+    const baseUrl = `http://127.0.0.1:${port}${m.basePath}`;
+    child = spawn(process.execPath, [entryPath], {
+      cwd: dirname(entryPath),
+      env: {
+        ...process.env,
+        PORT: String(port),
+        HOSTNAME: '127.0.0.1',
+        NODE_ENV: 'production',
+        AILAB_APP_ID: m.id,
+        AILAB_APP_VERSION: m.version,
+        AILAB_BASE_PATH: m.basePath,
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    child.stdout.on('data', (d) => (logs += d.toString()));
+    child.stderr.on('data', (d) => (logs += d.toString()));
+
+    const deadline = Date.now() + timeoutMs;
+    let healthOk = false;
+    let healthDetail = 'timeout';
+    while (Date.now() < deadline) {
+      if (child.exitCode !== null) {
+        healthDetail = `process exited (${child.exitCode}): ${logs.slice(-400)}`;
+        break;
+      }
+      try {
+        const res = await fetch(`${baseUrl}/api/health`, { signal: AbortSignal.timeout(2000) });
+        if (res.status === 200) {
+          const body = await res.json();
+          const cc = (res.headers.get('cache-control') || '').toLowerCase();
+          if (
+            body?.status === 'ok' &&
+            body.appId === m.id &&
+            body.version === m.version &&
+            body.basePath === m.basePath &&
+            cc.includes('no-store')
+          ) {
+            healthOk = true;
+            healthDetail = `200 OK (${m.id}@${m.version})`;
+            break;
+          }
+          healthDetail = `identity/header mismatch: ${JSON.stringify(body)} cache-control=${cc}`;
+          break;
+        }
+      } catch {}
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    checks.push({ name: 'health-probe', ok: healthOk, detail: healthDetail });
+    if (!healthOk) return { ok: false, app: m, checks };
+
+    const rootRes = await fetch(`${baseUrl}/`, { redirect: 'manual', signal: AbortSignal.timeout(4000) });
+    const rootOk = rootRes.status < 500;
+    checks.push({ name: 'root-route', ok: rootOk, detail: `HTTP ${rootRes.status}` });
+
+    if (m.database === 'postgresql') {
+      const readyRes = await fetch(`${baseUrl}/api/ready`, { signal: AbortSignal.timeout(4000) });
+      let readyBody = null;
+      try {
+        readyBody = await readyRes.json();
+      } catch {}
+      const readyOk =
+        Boolean(readyBody) &&
+        readyBody.appId === m.id &&
+        readyBody.version === m.version &&
+        readyBody.basePath === m.basePath;
+      checks.push({ name: 'ready-probe', ok: readyOk, detail: `HTTP ${readyRes.status}` });
+    }
+
+    if (m.pwa) {
+      const mRes = await fetch(`http://127.0.0.1:${port}${m.pwa.manifest}`, { signal: AbortSignal.timeout(3000) });
+      const swRes = await fetch(`http://127.0.0.1:${port}${m.pwa.serviceWorker}`, { signal: AbortSignal.timeout(3000) });
+      checks.push({ name: 'pwa-manifest', ok: mRes.status === 200, detail: `HTTP ${mRes.status}` });
+      checks.push({ name: 'pwa-sw', ok: swRes.status === 200, detail: `HTTP ${swRes.status}` });
+    }
+
+    return { ok: checks.every((c) => c.ok), app: m, checks };
+  } finally {
+    if (child && child.exitCode === null) {
+      child.kill();
+    }
+    await rm(stageDir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+/**
+ * One-command controlled deploy to a self-hosted AILAB server using a single-app scoped deploy token.
+ */
+export async function deployPlugin(
+  targetArg,
+  { server, token, skipBuild = false, skipVerify = false, docker = false, chunkSize = 4 * 1024 * 1024, fetchImpl = fetch } = {}
+) {
+  if (!server || !/^https?:\/\//.test(server)) fail('AILAB_DEPLOY_SERVER_REQUIRED');
+  if (!token || !token.startsWith('ailab_dep_')) fail('AILAB_DEPLOY_TOKEN_REQUIRED');
+  const origin = server.replace(/\/+$/, '');
+  const targetPath = resolve(targetArg || '.');
+  const st = await lstat(targetPath);
+
+  let zipPath = targetPath;
+  if (st.isDirectory()) {
+    const packed = await packPlugin(targetPath, { skipBuild, docker });
+    zipPath = packed.output;
+  }
+
+  const info = await inspectAppZip(zipPath);
+  const appId = info.index.manifest.id;
+  if (!skipVerify) {
+    const report = await verifyPlugin(zipPath);
+    if (!report.ok) {
+      fail(`AILAB_VERIFY_FAILED: ${report.checks.filter((c) => !c.ok).map((c) => `${c.name}(${c.detail})`).join('; ')}`);
+    }
+  }
+
+  const fileStat = await stat(zipPath);
+  const authHeader = { Authorization: `Bearer ${token}` };
+
+  const beginRes = await fetchImpl(`${origin}/api/installer`, {
+    method: 'POST',
+    headers: { ...authHeader, 'x-installer-action': 'begin', 'content-type': 'application/json' },
+    body: JSON.stringify({ operation: 'upgrade', appId, size: fileStat.size }),
+  });
+  const beginJson = await beginRes.json();
+  if (!beginRes.ok) fail(`AILAB_DEPLOY_BEGIN_FAILED: ${beginJson?.error || beginRes.status}`);
+
+  const uploadId = beginJson.id;
+  const fh = await open(zipPath, 'r');
+  let offset = 0;
+  try {
+    const buf = Buffer.alloc(Math.min(chunkSize, fileStat.size));
+    while (offset < fileStat.size) {
+      const { bytesRead } = await fh.read(buf, 0, Math.min(buf.length, fileStat.size - offset), offset);
+      if (!bytesRead) break;
+      const chunkRes = await fetchImpl(`${origin}/api/installer`, {
+        method: 'POST',
+        headers: {
+          ...authHeader,
+          'x-installer-action': 'chunk',
+          'x-upload-id': uploadId,
+          'x-offset': String(offset),
+          'content-type': 'application/octet-stream',
+        },
+        body: buf.subarray(0, bytesRead),
+      });
+      const chunkJson = await chunkRes.json();
+      if (!chunkRes.ok) fail(`AILAB_DEPLOY_CHUNK_FAILED: ${chunkJson?.error || chunkRes.status}`);
+      offset = chunkJson.offset;
+    }
+  } finally {
+    await fh.close();
+  }
+
+  const submitRes = await fetchImpl(`${origin}/api/installer`, {
+    method: 'POST',
+    headers: { ...authHeader, 'x-installer-action': 'submit', 'content-type': 'application/json' },
+    body: JSON.stringify({ id: uploadId, trusted: true }),
+  });
+  const submitJson = await submitRes.json();
+  if (!submitRes.ok) fail(`AILAB_DEPLOY_SUBMIT_FAILED: ${submitJson?.error || submitRes.status}`);
+
+  // Poll until terminal state
+  const pollDeadline = Date.now() + 180_000;
+  let finalJob = submitJson;
+  while (Date.now() < pollDeadline) {
+    if (['SUCCEEDED', 'FAILED', 'CANCELLED', 'NEEDS_ATTENTION'].includes(finalJob?.status)) break;
+    await new Promise((r) => setTimeout(r, 2000));
+    const pollRes = await fetchImpl(`${origin}/api/installer`, { headers: authHeader });
+    if (pollRes.ok) {
+      const pollJson = await pollRes.json();
+      if (pollJson?.job?.id === uploadId) finalJob = pollJson.job;
+    }
+  }
+
+  if (finalJob?.status !== 'SUCCEEDED') {
+    fail(`AILAB_DEPLOY_${finalJob?.status || 'TIMEOUT'}: ${finalJob?.error || finalJob?.step || 'unknown'}`);
+  }
+  return { ok: true, appId, version: info.index.manifest.version, jobId: uploadId, status: finalJob.status };
+}
+
 function usage() {
   return [
-    'CCVV AILAB 插件 CLI (V0.9.0 · 支持 macOS / Windows / Linux)',
+    'CCVV AILAB 插件 CLI (V1.0 · 支持 macOS / Windows / Linux)',
     '',
     '用法:',
-    '  ailab init <slug> [--dir <目录>] [--name <名称>] [--with-db] [--with-storage] [--with-auth] [--with-pwa]',
+    '  ailab init <slug> [--dir <目录>] [--name <名称>] [--with-db] [--with-storage] [--with-auth] [--with-ai] [--with-pwa]',
     '  ailab pack [项目目录] [--out <输出.zip>] [--skip-build] [--docker]',
+    '  ailab verify <插件包.zip> [--timeout <ms>]',
+    '  ailab deploy <项目目录|插件包.zip> --server <https://...> --token <ailab_dep_...> [--skip-build] [--skip-verify] [--docker]',
     '  ailab inspect <插件包.zip>',
     '  ailab release-manifest <插件包.zip> --repo <owner/repo> [--out ailab-release.json]',
     '',
     '示例:',
-    '  node scripts/ailab.mjs init invoice-helper --name "发票助手" --with-storage',
+    '  node scripts/ailab.mjs init invoice-helper --name "发票助手" --with-db --with-auth --with-ai',
     '  node scripts/ailab.mjs pack ./invoice-helper',
-    '  node scripts/ailab.mjs pack ./invoice-helper --docker   # 含原生 C++ 模块时使用',
-    '  node scripts/ailab.mjs inspect ./invoice-helper/dist/invoice-helper-1.0.0.zip',
+    '  node scripts/ailab.mjs verify ./invoice-helper/dist/invoice-helper-1.0.0.zip',
+    '  node scripts/ailab.mjs deploy ./invoice-helper --server https://ailab.example.com --token ailab_dep_xxx',
   ].join('\n');
 }
 
@@ -829,6 +1098,7 @@ async function main() {
       withDb: Boolean(flags['with-db']),
       withStorage: Boolean(flags['with-storage']),
       withAuth: Boolean(flags['with-auth']),
+      withAi: Boolean(flags['with-ai']),
       withPwa: Boolean(flags['with-pwa']),
     });
     process.stdout.write(JSON.stringify(result, null, 2) + '\n');
@@ -869,6 +1139,33 @@ async function main() {
         2
       ) + '\n'
     );
+    return;
+  }
+
+  if (command === 'verify') {
+    const [zipPath] = positional;
+    if (!zipPath) fail('USAGE: ailab verify PACKAGE.zip');
+    const report = await verifyPlugin(zipPath, {
+      timeoutMs: typeof flags.timeout === 'string' ? Number.parseInt(flags.timeout, 10) || 15000 : 15000,
+      allowHostNativeBins: Boolean(flags['allow-host-native-bins']),
+    });
+    process.stdout.write(JSON.stringify(report, null, 2) + '\n');
+    if (!report.ok) process.exitCode = 1;
+    return;
+  }
+
+  if (command === 'deploy') {
+    const [target = '.'] = positional;
+    const server = typeof flags.server === 'string' ? flags.server : process.env.AILAB_SERVER;
+    const token = typeof flags.token === 'string' ? flags.token : process.env.AILAB_DEPLOY_TOKEN;
+    const result = await deployPlugin(target, {
+      server,
+      token,
+      skipBuild: Boolean(flags['skip-build']),
+      skipVerify: Boolean(flags['skip-verify']),
+      docker: Boolean(flags.docker),
+    });
+    process.stdout.write(JSON.stringify(result, null, 2) + '\n');
     return;
   }
 
