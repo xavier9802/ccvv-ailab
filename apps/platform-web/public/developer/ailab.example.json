@@ -17,6 +17,7 @@
   "capabilities": {
     "storage": true,
     "database": false,
-    "auth": true
+    "auth": true,
+    "ai": true
   }
 }

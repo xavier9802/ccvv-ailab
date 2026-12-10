@@ -237,11 +237,12 @@ export async function initPlugin(slug, options = {}) {
 
   const name = (options.name || titleFromSlug(slug)).trim();
   const description = (options.description || `${name} — CCVV AILAB 插件应用`).trim();
-  const withDb = Boolean(options.withDb);
+  const full = Boolean(options.full);
+  const withDb = full || Boolean(options.withDb);
   const withStorage = Boolean(options.withStorage);
-  const withAuth = Boolean(options.withAuth);
-  const withAi = Boolean(options.withAi);
-  const withPwa = Boolean(options.withPwa);
+  const withAuth = full || Boolean(options.withAuth);
+  const withAi = full || Boolean(options.withAi);
+  const withPwa = full || Boolean(options.withPwa);
   const basePath = `/apps/${slug}`;
 
   const ailabManifest = {
@@ -1065,7 +1066,7 @@ function usage() {
     'CCVV AILAB 插件 CLI (V1.0 · 支持 macOS / Windows / Linux)',
     '',
     '用法:',
-    '  ailab init <slug> [--dir <目录>] [--name <名称>] [--with-db] [--with-storage] [--with-auth] [--with-ai] [--with-pwa]',
+    '  ailab init <slug> [--dir <目录>] [--name <名称>] [--full] [--with-db] [--with-storage] [--with-auth] [--with-ai] [--with-pwa]',
     '  ailab pack [项目目录] [--out <输出.zip>] [--skip-build] [--docker]',
     '  ailab verify <插件包.zip> [--timeout <ms>]',
     '  ailab deploy <项目目录|插件包.zip> --server <https://...> --token <ailab_dep_...> [--skip-build] [--skip-verify] [--docker]',
@@ -1095,6 +1096,7 @@ async function main() {
       dir: flags.dir,
       name: flags.name,
       description: flags.description,
+      full: Boolean(flags.full),
       withDb: Boolean(flags['with-db']),
       withStorage: Boolean(flags['with-storage']),
       withAuth: Boolean(flags['with-auth']),

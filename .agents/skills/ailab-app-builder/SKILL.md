@@ -1,9 +1,9 @@
 ---
 name: ailab-app-builder
-description: Build, modify, test, and package Next.js plugin applications for CCVV AILAB V0.9.1 using Plugin ZIP 2.0 (ailab.json) and scripts/ailab.mjs. Use whenever the user describes an app idea, asks to create a new AILAB app/plugin, or wants to update and package an existing AILAB app on macOS, Windows, or Linux.
+description: Build, modify, test, verify, deploy, and package Next.js plugin applications for CCVV AILAB V1.0.0 using Plugin ZIP 2.0 (ailab.json) and scripts/ailab.mjs. Use whenever the user describes an app idea, asks to create a new AILAB app/plugin, or wants to update and package an existing AILAB app on macOS, Windows, or Linux.
 ---
 
-# AILAB App Builder Skill — V0.9.1 (Plugin ZIP 2.0)
+# AILAB App Builder Skill — V1.0.0 (Plugin ZIP 2.0)
 
 ## Goal
 
@@ -45,8 +45,10 @@ Translate the user's request into:
   - Local/stateless only → default (no `capabilities` needed);
   - Shared files / uploads / local JSON/SQLite-free artifacts → `capabilities.storage: true` (`--with-storage`, mounted at `process.env.APP_DATA_DIR` / `/data`);
   - Shared structured multi-user data → `capabilities.database: true` (`--with-db`, isolated PostgreSQL via `process.env.DATABASE_URL`, requires `/api/ready`);
-- **Platform SSO authentication**:
-  - If the plugin needs user login / roles using AILAB platform accounts → `capabilities.auth: true` (`--with-auth`, auto-provisions confidential OAuth2+PKCE credentials at `process.env.AILAB_AUTH_FILE` / `/run/ailab-auth/client.json` and scaffolds `/api/ailab/{login,callback,me,logout}`);
+- **Platform SSO & WeChat Login**:
+  - If the plugin needs user login / roles using AILAB platform accounts or **WeChat Login** → `capabilities.auth: true` (`--with-auth`, auto-provisions confidential OAuth2+PKCE credentials at `process.env.AILAB_AUTH_FILE` / `/run/ailab-auth/client.json` and scaffolds `/api/ailab/{login,callback,me,logout}`). When WeChat Login is configured in AILAB Admin, every `capabilities.auth` plugin automatically inherits WeChat web/QR login and avatar with zero extra plugin code!
+- **Unified AI Gateway**:
+  - If the plugin uses LLMs / chat / embeddings → `capabilities.ai: true` (`--with-ai`, auto-provisions `/run/ailab-ai/client.json` at `process.env.AILAB_AI_FILE` with `{ baseUrl, apiKey, defaultModel }` speaking standard OpenAI `/v1/chat/completions` & `/v1/embeddings`, with server-side alias routing `default`/`fast`/`strong` and fallback). No need to duplicate `APP_AI_API_KEY` forms unless an optional local override is desired!
 - **Portal display & admin entry**:
   - Optional `icon` (`"compass"`, `"🧭"`, or `"/icon.svg"`) for the portal homepage card;
   - Optional `adminPath` (e.g. `"/manage"` or `"/admin"` — automatically detected by `ailab pack` if `app/manage/page.*` or `app/admin/page.*` exists);
@@ -60,13 +62,13 @@ Do not interrogate the user with a long questionnaire. Make safe defaults, state
 For a **new** plugin, run from the AILAB repository (or invoke `scripts/ailab.mjs` by absolute path):
 
 ```sh
-node scripts/ailab.mjs init <slug> --dir <targetDir> --name "<Display Name>" [--with-db] [--with-storage] [--with-auth] [--with-pwa]
+node scripts/ailab.mjs init <slug> --dir <targetDir> --name "<Display Name>" [--full] [--with-db] [--with-storage] [--with-auth] [--with-ai] [--with-pwa]
 ```
 
-This creates a clean V0.9.0 Next.js standalone plugin with:
+This creates a clean V1.0.0 Next.js standalone plugin (`--full` enables DB + Auth + AI + PWA in one flag) with:
 - minimal `ailab.json` (`slug`, `name`, `version`, `description`, optional `icon`, `adminPath`, `capabilities`);
 - `next.config.mjs` configured with `output: 'standalone'` and `basePath: '/apps/<slug>'`;
-- `app/api/health/route.ts` (and `app/api/ready/route.ts` if `--with-db`, plus `lib/ailab-auth.ts` & `/api/ailab/*` if `--with-auth`);
+- `app/api/health/route.ts` (plus `/api/ready` if `--with-db`, `lib/ailab-auth.ts` & `/api/ailab/*` if `--with-auth`, `lib/ailab-ai.ts` if `--with-ai`);
 - `package.json`, `tsconfig.json`, `app/layout.tsx`, `app/page.tsx`, `.gitignore`, `README.md`.
 
 For an **existing** plugin, inspect its `ailab.json`, `package.json`, `next.config.*`, routes, and tests before editing. Preserve its existing `id`, `slug`, `basePath`, and data model; bump `version` (`MAJOR.MINOR.PATCH`) for any release update.
@@ -132,9 +134,17 @@ Follow these rules while coding:
      ```sh
      node /path/to/ccvv-ailab/scripts/ailab.mjs pack <targetDir> --docker
      ```
+   - Recommended pre-upload live probe (`ailab verify` boots the packed standalone server locally and checks `/api/health`, `/api/ready`, root route, and PWA):
+     ```sh
+     node /path/to/ccvv-ailab/scripts/ailab.mjs verify <targetDir>/dist/<slug>-<version>.zip
+     ```
    - Optional inspection check:
      ```sh
      node /path/to/ccvv-ailab/scripts/ailab.mjs inspect <targetDir>/dist/<slug>-<version>.zip
+     ```
+   - Optional one-command controlled upgrade (when the admin issued a single-app scoped deploy token):
+     ```sh
+     node /path/to/ccvv-ailab/scripts/ailab.mjs deploy <targetDir> --server https://<ailab-host> --token ailab_dep_...
      ```
    - Optional team marketplace release descriptor (`format: 2` for GitHub Release distribution):
      ```sh

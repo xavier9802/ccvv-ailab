@@ -1,9 +1,9 @@
 {
-  "version": "0.9.2",
+  "version": "1.0.0",
   "channel": "stable",
   "stage": "stable",
   "worker": true,
-  "notes": "CCVV AILAB V0.9.2：优化 Lite 主机插件容量预检，已停止的容器不再占用运行配额，2C2G 默认同时运行上限提升至 4 个应用（1024 MiB 内存 / 1.6 CPU，并保留宿主机实时 MemAvailable 防 OOM 守门及环境变量覆盖能力）。",
+  "notes": "CCVV AILAB V1.0.0 GA：冻结 Plugin ZIP 2.0 / ABI 1.0.x，新增统一 AI 大模型网关（capabilities.ai）、统一身份认证微信登录（公众号网页授权/PC扫码/UnionID/MP_verify托管）、宿主机规格档位与免重启容器配额调整、Traefik 自动压缩、审计分页筛选、门户应用可见范围、团队市场一键查更新，以及 ailab verify / deploy / init --full 与 ailab-host.sh 运维工具。",
   "rollbackCompatible": true,
   "waivers": {},
   "catchupCompatibility": null
