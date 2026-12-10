@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { actor, fail } from './catalog.mjs';
 import { MAX_PACKAGE } from '../../../packages/contracts/npkg2.mjs';
 import { validateConfigEnvelope } from '../../../packages/contracts/config-envelope.mjs';
-import { hostCapacityLimits, readHostMemInfo } from '../../../services/selfhost-worker/docker.mjs';
+import { hostCapacityLimits, readHostMemInfo } from '../../../packages/contracts/host-capacity.mjs';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
