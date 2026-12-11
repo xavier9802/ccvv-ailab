@@ -1,3 +1,8 @@
+# 1.0.3 — Airy Architectural Blueprint Homepage Redesign & Dual-View App Center
+- **Precision Blueprint Homepage Redesign (`apps/platform-web`)**: Replace the legacy homepage with the new Airy Architectural Flagship visual system scoped cleanly under `.ailab-home` (leaving `/admin` and `/login` styles completely isolated), featuring a centered hero, 5-tab panoramic runtime control plane, `⌘K` command palette, 2×2 engineering capabilities exhibition, interactive 5-step CLI workflow, and clickable/hoverable SVG Docker Compose topology inspector.
+- **App Center Dual-View & Icon Fallback**: Add synchronized「卡片视图 / 列表视图」switching alongside real-time search and category filters in `#apps`, and automatically fall back to crisp geometric SVG emblems when a plugin's relative `icon` asset returns 404.
+- **Dynamic Platform Version Sync**: Read homepage displayed version directly from `packages/contracts/version.mjs` (`V1.0.3`).
+
 # 1.0.2 — Hotfix: Remove Illegal Nested useEffect Calls in App Management Panel
 - Fix a critical React Rules-of-Hooks crash (`This page couldn't load`) when opening「应用管理」(`/admin`) caused by 5 accidentally nested `useEffect(...)` calls inside `apps/platform-web/app/installer-panel.tsx` (introduced in v1.0.0).
 - Add a static regression check in `tests/selfhost/installer-host.test.mjs` preventing nested React hook calls across `apps/platform-web/app/*.tsx`.
