@@ -1,9 +1,9 @@
 {
-  "version": "1.0.2",
+  "version": "1.0.3",
   "channel": "stable",
   "stage": "stable",
   "worker": true,
-  "notes": "CCVV AILAB V1.0.2 热修：移除 installer-panel.tsx 中 5 处误嵌套的 useEffect 调用，修复升级到 V1.0.x 后点击「应用管理」触发 React Invalid Hook Call 导致页面无法加载的问题。",
+  "notes": "CCVV AILAB V1.0.3：全新「呼吸感旗舰蓝图」首页视觉改版（居中旗舰首屏 + 全景 5 视图控制平面 + 应用中心卡片/列表双视图切换 + ⌘K 快捷检索 + 交互式 SVG 自托管架构拓扑），同时修复应用图标 404 时自动回退几何矢量徽标，并与管理控制台样式完全隔离。",
   "rollbackCompatible": true,
   "waivers": {},
   "catchupCompatibility": null
