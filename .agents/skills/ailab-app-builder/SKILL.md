@@ -1,9 +1,9 @@
 ---
 name: ailab-app-builder
-description: Build, modify, test, verify, deploy, and package Next.js plugin applications for CCVV AILAB V1.0.0 using Plugin ZIP 2.0 (ailab.json) and scripts/ailab.mjs. Use whenever the user describes an app idea, asks to create a new AILAB app/plugin, or wants to update and package an existing AILAB app on macOS, Windows, or Linux.
+description: Build, modify, test, verify, deploy, and package Next.js plugin applications for CCVV AILAB V1.0.2 (ABI 1.0.x) using Plugin ZIP 2.0 (ailab.json) and scripts/ailab.mjs. Use whenever the user describes an app idea, asks to create a new AILAB app/plugin, or wants to update and package an existing AILAB app on macOS, Windows, or Linux.
 ---
 
-# AILAB App Builder Skill — V1.0.0 (Plugin ZIP 2.0)
+# AILAB App Builder Skill — V1.0.2 (Plugin ZIP 2.0 / ABI 1.0.x)
 
 ## Goal
 
@@ -12,12 +12,13 @@ Turn the user's plain-language request into a working, tested Next.js plugin and
 ## Canonical references
 
 Read in this order if you need contract details:
-1. `docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md` — canonical V1.0.0 developer contract (path preserved for link stability)
+1. `docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md` — canonical V1.0.2 developer contract (path preserved for link stability)
 2. `docs/PLUGIN-ZIP-2.0.md` — Plugin ZIP 2.0 archive & manifest contract
 3. `apps/platform-web/public/developer/app-zip-guide.md` — quick developer guide
 4. `apps/platform-web/public/developer/ailab.example.json` — sample `ailab.json`
 5. `docs/QUALITY_STANDARD.md` — performance and UI/UX quality bar
 6. `sdk/native/README.md` — optional Native Runtime SDK helpers
+7. `infra/selfhost/README.md` — fresh-server one-command deployment (`ailab-host.sh init`)
 
 > **Never use V0.7.0 / App ZIP 1.0 / `native-builder.mjs` ceremonies for new apps.** Those docs are legacy compatibility archives only.
 
@@ -25,7 +26,7 @@ Read in this order if you need contract details:
 
 ## Anti-Regression Guardrails (STRICTLY FORBIDDEN)
 
-When building or updating a standard AILAB V1.0.0 plugin, **DO NOT**:
+When building or updating a standard AILAB V1.0.x plugin, **DO NOT**:
 - **DO NOT** ask the user for a server `runtimeDigest` or put placeholder digests in `ailab.json` — the host automatically binds the approved Node.js 22 runtime image.
 - **DO NOT** block packaging or ask the user to manually write `sbom.spdx.json` or `licenses/` — compliance files are optional for admin-admitted Plugin ZIP 2.0.
 - **DO NOT** force PWA (`public/manifest.webmanifest`, `public/sw.js`, icons) unless the user wants PWA or mobile installability — PWA is optional and auto-enabled only when present.
@@ -35,9 +36,10 @@ When building or updating a standard AILAB V1.0.0 plugin, **DO NOT**:
 
 ---
 
-## V1.0.0 baseline
+## V1.0.2 baseline
 
-- Manifest accepts ABI `1.0.x` plus `0.8.x` and `0.9.x`; omission is valid. Declared memory: 128–2048 MiB; CPU: 0.1–4.0; actual admission depends on host profile and live capacity.
+- Manifest accepts ABI `1.0.x` plus `0.8.x` and `0.9.x`; omission is valid. Declared memory: 128–2048 MiB; CPU: 0.1–4.0; actual admission depends on host profile (`NP_HOST_PROFILE`) and live capacity.
+- Fresh servers deployed via `sudo bash infra/selfhost/scripts/ailab-host.sh init` automatically verify & bind the official `ailab-node22-v1` runtime digest (`ghcr.io/xavier9802/ailab-node22-v1`) and enable Plugin ZIP 2.0 + Updater out of the box.
 - Use the app-scoped deploy token via `AILAB_DEPLOY_TOKEN` (HTTPS), not a platform administrator credential. Local verification does not replace production capability and health acceptance.
 
 ## Workflow (5 Steps)
@@ -167,6 +169,6 @@ Give the user a clear, honest delivery summary:
   1. Open AILAB Admin → **应用管理** → click **上传安装插件 (.zip)**.
   2. Upload `dist/<slug>-<version>.zip` and review the preview card (capabilities & resource budget).
   3. Enter any declared config values, tick the confirmation checkbox(es), and click **上传并安装** (or open **管理 → 上传更新包** for upgrades; live redacted logs, resource stats, incremental config rotation, and retained data management are all inside the right-side **管理** drawer).
-  - *Note for stateful plugins*: remind the user once that the host `runtime/policy/installer-trust.json` needs `"allowAdminUnsignedStateful": true` (and `"allowAdminUnsignedStorageDirectory": true` for 1-click directory storage, or pre-provisioning via `scripts/provision-app-storage.mjs`).
+  - *Note for stateful plugins*: fresh hosts set up via `ailab-host.sh init` already enable Plugin ZIP 2.0 and bind `ailab-node22-v1`; for legacy hosts, remind the user once to run `sudo bash infra/selfhost/scripts/enable-plugin-mode.sh --approve` (setting `"allowAdminUnsignedStateful": true` and `"allowAdminUnsignedStorageDirectory": true` in `runtime/policy/installer-trust.json`).
 
 Never claim an app is "deployed to production" unless the target AILAB server actually installed it and passed live health checks. Never confuse business Plugin ZIPs with AILAB platform Direct Deploy / OTA packages.

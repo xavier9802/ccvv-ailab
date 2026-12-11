@@ -1,8 +1,8 @@
-# AILAB V1.0.0 插件化应用开发与打包快速指南（Plugin ZIP 2.0）
+# AILAB V1.0.2 插件化应用开发与打包快速指南（Plugin ZIP 2.0）
 
-**默认路线：Plugin ZIP 2.0（`ailab.json`）。** 对标 Discuz! 插件开发体验：开发者或 AI Agent 只需要按约定写标准 Next.js 应用 + 极简 `ailab.json`，在 **macOS / Windows / Linux** 上一条命令打包成 `.zip`，管理员在后台上传并确认权限即可上线，无需签名、无需手填服务器镜像摘要、不强制 SBOM 或 PWA。
+**默认路线：Plugin ZIP 2.0（`ailab.json` / ABI `1.0.x`）。** 对标 Discuz! 插件开发体验：开发者或 AI Agent 只需要按约定写标准 Next.js 应用 + 极简 `ailab.json`，在 **macOS / Windows / Linux** 上一条命令打包成 `.zip`，管理员在后台上传并确认权限即可上线，无需签名、无需手填服务器镜像摘要、不强制 SBOM 或 PWA。
 
-完整权威规范：[CCVV AILAB 应用与插件开发规范 V1.0.0](https://github.com/xavier9802/ccvv-ailab/blob/main/docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md) · [Plugin ZIP 2.0 协议契约](https://github.com/xavier9802/ccvv-ailab/blob/main/docs/PLUGIN-ZIP-2.0.md) · [AI Agent Skill](https://github.com/xavier9802/ccvv-ailab/blob/main/.agents/skills/ailab-app-builder/SKILL.md)。
+完整权威规范：[CCVV AILAB 应用与插件开发规范 V1.0.2](https://github.com/xavier9802/ccvv-ailab/blob/main/docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md) · [Plugin ZIP 2.0 协议契约](https://github.com/xavier9802/ccvv-ailab/blob/main/docs/PLUGIN-ZIP-2.0.md) · [AI Agent Skill](https://github.com/xavier9802/ccvv-ailab/blob/main/.agents/skills/ailab-app-builder/SKILL.md) · [新服务器一键部署手册](https://github.com/xavier9802/ccvv-ailab/blob/main/infra/selfhost/README.md)。
 
 平台仍完全保留容器强隔离（非 root、只读根文件系统、无宿主端口、CPU/内存/PID 限额）、ZIP 安全校验、加密配置通道，以及 App ZIP 1.0 和签名 NPKG2/NPKG3 向后兼容。
 
@@ -55,7 +55,7 @@ node /path/to/ccvv-ailab/scripts/ailab.mjs pack .
 登录 AILAB 管理后台 → **应用管理** → 点击 **上传安装插件 (.zip)** 选择 `dist/<slug>-<version>.zip`：
 1. 后台自动解析 `ailab.json`，展示应用名称、版本、路由路径、资源配额和申请能力（数据库 / 存储 / 统一 SSO / AI）；
 2. 若声明了 `config` 配置项，直接在表单填写（经浏览器端公钥加密传输，绝不写入插件包）；后续可在「管理 → 运行配置」中回显非敏感项并保留原密钥做增量轮换；
-3. 若申请了独立 PostgreSQL 数据库或 `/data` 持久化存储，勾选权限授权确认框（宿主机可通过一行命令一键开启完整插件模式：`sudo bash infra/selfhost/scripts/enable-plugin-mode.sh --approve`）；
+3. 若申请了独立 PostgreSQL 数据库或 `/data` 持久化存储，勾选权限授权确认框（通过 `ailab-host.sh init` 部署的新服务器已默认自动开启插件模式并绑定官方 `ailab-node22-v1` 运行底座；旧机可运行 `sudo bash infra/selfhost/scripts/enable-plugin-mode.sh --approve` 补启）；
 4. 点击 **上传并安装**，完成隔离运行与健康检查后即上线。点击应用行右侧「应用后台」可直达后台，「管理」抽屉提供实时脱敏容器日志、资源监控、备份恢复、升级与回滚。
 
 ---
