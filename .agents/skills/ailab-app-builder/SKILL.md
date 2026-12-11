@@ -92,17 +92,17 @@ Follow these rules while coding:
     "adminPath": "/manage",
     "config": [
       {
-        "name": "APP_AI_API_KEY",
-        "label": "模型接口密钥",
-        "description": "用于服务端调用模型接口",
-        "required": true,
-        "secret": true
+        "name": "APP_INVOICE_REGION",
+        "label": "业务区域",
+        "required": false,
+        "secret": false
       }
     ],
     "capabilities": {
       "storage": true,
       "database": true,
-      "auth": true
+      "auth": true,
+      "ai": true
     }
   }
   ```
