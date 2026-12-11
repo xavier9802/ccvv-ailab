@@ -1,9 +1,9 @@
 {
-  "version": "1.0.0",
+  "version": "1.0.1",
   "channel": "stable",
   "stage": "stable",
   "worker": true,
-  "notes": "CCVV AILAB V1.0.0 GA：冻结 Plugin ZIP 2.0 / ABI 1.0.x，新增统一 AI 大模型网关（capabilities.ai）、统一身份认证微信登录（公众号网页授权/PC扫码/UnionID/MP_verify托管）、宿主机规格档位与免重启容器配额调整、Traefik 自动压缩、审计分页筛选、门户应用可见范围、团队市场一键查更新，以及 ailab verify / deploy / init --full 与 ailab-host.sh 运维工具。",
+  "notes": "CCVV AILAB V1.0.1：新服务器一键部署向导（ailab-host.sh preflight / init / doctor），自动 SLSA 来源证明验签拉取 Core / Worker / Runtime 不可变镜像，固定底座 Node.js 22 Runtime 自动发布且跨版本零磁盘膨胀，并补齐 compose.yaml 的 NP_HOST_PROFILE 档位透传。",
   "rollbackCompatible": true,
   "waivers": {},
   "catchupCompatibility": null

@@ -443,7 +443,7 @@ test('platform version metadata is unified across root, web, worker, contracts, 
   const webPkg = JSON.parse(await readFile(new URL('../../apps/platform-web/package.json', import.meta.url), 'utf8'));
   const workerPkg = JSON.parse(await readFile(new URL('../../services/selfhost-worker/package.json', import.meta.url), 'utf8'));
   const otaReq = JSON.parse(await readFile(new URL('../../release/ota-request.json', import.meta.url), 'utf8'));
-  assert.equal(PLATFORM_VERSION, '1.0.0');
+  assert.equal(PLATFORM_VERSION, '1.0.1');
   assert.equal(CATALOG_VERSION, PLATFORM_VERSION);
   assert.equal(rootPkg.version, PLATFORM_VERSION);
   assert.equal(webPkg.version, PLATFORM_VERSION);
