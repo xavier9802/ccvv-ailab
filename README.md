@@ -66,7 +66,7 @@ CCVV AILAB 将独立开发的 Next.js 应用集中到统一门户与管理后台
 
 ## 核心能力
 
-| 模块 | V0.8.x 能力 |
+| 模块 | V1.0.0 能力 |
 | --- | --- |
 | 应用门户 | 统一入口、目录、账号及管理后台 |
 | 插件安装 | Plugin ZIP 2.0 管理员直接导入；兼容 App ZIP 1.0 与 NPKG2/NPKG3 |
@@ -76,7 +76,10 @@ CCVV AILAB 将独立开发的 Next.js 应用集中到统一门户与管理后台
 | 文件存储 | 经批准的应用专属持久化存储；默认独立配额文件系统，可选目录模式 |
 | 服务端配置 | config 声明与后台加密录入，配置值不写入插件包 |
 | PWA | 按需启用，应用级 Manifest、Service Worker 与范围校验 |
-| AI 辅助开发 | App Builder Skill、跨平台 CLI、Native Builder、Runtime SDK |
+| AI 网关 | 应用级凭据、模型别名、主备切换、SSE、请求与 Token 预算 |
+| 统一身份 | OAuth2+PKCE、平台微信登录、按应用角色授权 |
+| 宿主资源 | 规格档位、实时水位、运行中配额调整 |
+| AI 辅助开发 | App Builder Skill、跨平台 CLI、verify / deploy、Runtime SDK |
 | 部署中心 | Direct Deploy 来源证明、精确基线校验、备份、镜像切换、健康检查与回滚 |
 
 ## 应用开发 · Plugin ZIP 2.0
@@ -98,7 +101,7 @@ flowchart LR
 node scripts/ailab.mjs init my-tool --name "我的工具"
 ```
 
-按需添加 `--with-db`、`--with-storage`、`--with-pwa`。初始化生成项目骨架；业务功能仍由开发者或 Agent 完成，不代表已生成完整业务系统。
+按需添加 `--with-db`、`--with-storage`、`--with-auth`、`--with-ai`、`--with-pwa`；`--full` 启用 DB + Auth + AI + PWA。初始化生成项目骨架；业务功能仍由开发者或 Agent 完成，不代表已生成完整业务系统。
 
 最小 `ailab.json`：
 
@@ -151,6 +154,17 @@ my-tool-1.0.0.zip
 
 建议使用官方 CLI，保持依赖锁定并审查真实许可证。Plugin ZIP 支持标准 ZIP 结构，但仍拒绝路径穿越、包内符号链接、敏感文件、重复或冲突路径、非法压缩结构及超限数据。当前大小上限：压缩包 200 MiB、展开 384 MiB、单文件 96 MiB、12,000 条目。
 
+### V1.0.0 验证与单应用部署
+```sh
+# 可按需初始化完整骨架（DB + Auth + AI + PWA；存储另加 --with-storage）
+node scripts/ailab.mjs init my-tool --full
+# 打包后运行本地 standalone 探针
+node /path/to/ccvv-ailab/scripts/ailab.mjs verify ./dist/my-tool-1.0.0.zip
+# 预先安全设置 AILAB_DEPLOY_TOKEN（后台颁发的单应用发布令牌）
+node /path/to/ccvv-ailab/scripts/ailab.mjs deploy ./dist/my-tool-1.0.0.zip --server https://ailab.example.com
+```
+本地 verify 不替代真实数据库、微信、AI 网关、宿主策略和生产健康验收。使用 HTTPS，令牌通过环境变量提供，不进入源码、命令示例真实值或日志。单应用令牌不得用于平台升级；管理员上传 ZIP 仍是标准备选路径。
+
 ## 有状态插件与权限
 
 V0.8.0 不再把发行者签名作为管理员直装有状态插件的唯一途径，但数据库和存储不会默认开放。
@@ -161,6 +175,8 @@ V0.8.0 不再把发行者签名作为管理员直装有状态插件的唯一途�
 | 数据库迁移 | capabilities.dbSchema / dataVersion | 相应 schema、升级授权及兼容性检查 |
 | 持久化存储 | capabilities.storage | 宿主策略授权存储，管理员确认，满足存储预检 |
 | 自动目录存储 | capabilities.storage | 额外开启 allowAdminUnsignedStorageDirectory |
+| 统一身份及微信 | capabilities.auth | 平台配置与应用授权 |
+| AI 网关 | capabilities.ai | 平台配置、应用凭据及用量预算 |
 
 宿主机 installer-trust.json 可使用 allowAdminUnsignedStateful 或细粒度 adminUpload.allowDatabase、allowStorage、allowDbSchema、allowStatefulUpgrade 开关。安装 Worker 还会校验管理员提交的 approvedCapabilities；插件声明本身不能授权。
 
@@ -172,25 +188,25 @@ V0.8.0 不再把发行者签名作为管理员直装有状态插件的唯一途�
 
 | 资源 | 用途 |
 | --- | --- |
-| [Plugin ZIP 2.0 快速指南](apps/platform-web/public/developer/app-zip-guide.md) | V0.9.1 默认开发、构建与安装流程 |
+| [Plugin ZIP 2.0 快速指南](apps/platform-web/public/developer/app-zip-guide.md) | V1.0.0 默认开发、构建与安装流程 |
 | [ailab.json 完整示例](apps/platform-web/public/developer/ailab.example.json) | 配置、后台入口、图标与可选能力声明 |
-| [跨平台 CLI 源码](scripts/ailab.mjs) | init / pack / inspect / release-manifest |
-| [专业开发规范 V0.9.1](docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md) | 当前权威应用与插件开发规范 |
+| [跨平台 CLI 源码](scripts/ailab.mjs) | init / pack / inspect / verify / deploy / release-manifest |
+| [专业开发规范 V1.0.0](docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md) | 当前权威应用与插件开发规范 |
 | [Plugin ZIP 2.0 契约](docs/PLUGIN-ZIP-2.0.md) | 插件包结构、Manifest、权限与安全校验 |
-| [App Builder Skill](.agents/skills/ailab-app-builder/SKILL.md) | V0.9.1 Agent 开发工作流与反回退约束 |
+| [App Builder Skill](.agents/skills/ailab-app-builder/SKILL.md) | V1.0.0 Agent 开发工作流与反回退约束 |
 | [Plugin ZIP / App ZIP 实现](packages/contracts/app-zip.mjs) | 包格式、校验与能力声明的实际代码 |
 | [Runtime SDK](sdk/native/README.md) | 应用身份、健康接口及批准能力 |
 | [Native Builder 3.0](apps/platform-web/public/developer/native-builder-guide.md) | 传统构建与签名 NPKG3 路线 |
 | [V0.7.0 专业开发规范](docs/archive/APP-DEVELOPMENT-STANDARD-V0.7.0.md) / [App ZIP 1.0 契约](docs/APP-ZIP-1.0.md) | 历史兼容参考；不能覆盖 V0.8.0 新插件规则 |
 | [质量规范](docs/QUALITY_STANDARD.md) / [AGENTS.md](AGENTS.md) | Performance First、PWA 推荐实践及工程约束 |
 
-V0.8.0 专业开发规范、Plugin ZIP 2.0 契约、App Builder Skill、AGENTS.md 与快速指南统一采用新版开发流程。V0.7.0 文档仅供历史兼容参考；平台能力以实际代码和验证结果为准。
+V1.0.0 专业开发规范、Plugin ZIP 2.0 契约、App Builder Skill、AGENTS.md 与快速指南统一采用新版开发流程。V0.7.0 文档仅供历史兼容参考；平台能力以实际代码和验证结果为准。
 
 ## 应用交付与平台发行
 
 | 格式 | 用途 | 信任方式 |
 | --- | --- | --- |
-| Plugin ZIP 2.0 | V0.8.0 默认 Next.js 插件，支持按策略授权的有状态能力 | 登录管理员审核与明确权限确认 |
+| Plugin ZIP 2.0 | V1.0.0 默认 Next.js 插件，支持按策略授权的有状态能力 | 登录管理员审核与明确权限确认 |
 | App ZIP 1.0 | V0.7.x 兼容无状态应用 | 管理员审核上传，旧包契约 |
 | NPKG3 / NPKG2 | 签名发行及历史兼容 | 发行者签名及适用服务器策略 |
 | Direct Deploy / OTA | AILAB Core、Worker 等平台更新 | 构建来源证明或签名 Feed |
@@ -206,19 +222,13 @@ V0.8.0 专业开发规范、Plugin ZIP 2.0 契约、App Builder Skill、AGENTS.m
 - **GitHub Release 更新**：V0.8.6 新增宿主来源证明验证，需独立初始化与真实宿主验收，详见 [Updater 手册](infra/updater/README.md)。
 - **故障恢复**：参考 [Updater 手册](infra/updater/README.md) 和 [安装器 Runbook](docs/INSTALLER-RUNBOOK.md)，保留现有数据库、配置、应用及平台 OTA 信任链。
 
-### 发行状态
+### 发行状态（V1.0.0）
 
-| 事项 | 证据 |
-| --- | --- |
-| V0.8.0 正式 Direct Deploy | [构建 48218483894](https://github.com/xavier9802/ccvv-ailab/actions/runs/48218483894)，已生成来源证明 ZIP |
-| V0.8.1 正式发行 | [正式构建 48238098093](https://github.com/xavier9802/ccvv-ailab/actions/runs/48238098093)，已生成 [Direct Deploy ZIP](https://github.com/xavier9802/ccvv-ailab/actions/runs/48238098093/artifacts/16253831299) |
-| V0.8.5 正式发行 | [构建 48250173847](https://github.com/xavier9802/ccvv-ailab/actions/runs/48250173847)，[Direct Deploy ZIP](https://github.com/xavier9802/ccvv-ailab/actions/runs/48250173847/artifacts/16257724589) |
-| V0.8.6 正式发行 | 以 [Actions](https://github.com/xavier9802/ccvv-ailab/actions) 成功结果与来源证明制品为准 |
-| V0.8.6 升级基线 | 精确绑定 V0.8.5 正式发行的 Core / Worker 镜像；生产状态须匹配 |
-| V0.8.5 升级基线 | 精确绑定上一正式发行 V0.8.1 Core / Worker 不可变镜像；生产预检须匹配实际部署状态 |
-| 生产状态 | 由管理员在部署中心执行并验收，不以源码合并或 CI 构建替代 |
-
-若服务器仍为 V0.8.0 或更早版本，应先按正式发行顺序升级至 V0.8.1，再应用 V0.8.5、V0.8.6。Direct Deploy 不自动替换宿主 Compose、更新代理或初始化脚本。禁止绕过版本、镜像与来源证明校验。平台 Direct Deploy 不自动执行宿主机插件模式初始化脚本。
+- [正式 GitHub Release v1.0.0](https://github.com/xavier9802/ccvv-ailab/releases/tag/v1.0.0) 已发布，包含不可变 Core / Worker 镜像摘要、`ailab-release.json` 与 SLSA 来源证明文件；[发行工作流](https://github.com/xavier9802/ccvv-ailab/actions/runs/48592705585) 成功。该 Tag 对应历史 GA 提交，不因后续文档或 CI 修订而移动。
+- 后台系统更新仅在宿主已完成 GitHub Release 信任根与更新代理迁移、预检通过后使用；生产是否已更新须独立验收。
+- [自托管镜像归档构建](https://github.com/xavier9802/ccvv-ailab/actions/workflows/ailab-v070-release.yml) 从源码版本自动生成 `CCVV-AILAB-v<version>-selfhost-amd64` 制品（tar.gz + SHA256）。它是本地镜像加载及新环境手工安装参考包，**不是部署中心 Direct Deploy ZIP**，不含经过核验的升级基线，不得冒充在线或离线升级包。
+- 既有 Direct Deploy ZIP 与签名 OTA 仍需匹配真实部署基线、不可变镜像及来源证明。未取得对应版本正式制品和生产预检结果时，不宣称可直接导入；禁止绕过门禁。
+- 历史发行记录及版本演进参见 [CHANGELOG](CHANGELOG.md) 和 [Releases](https://github.com/xavier9802/ccvv-ailab/releases)。
 
 ## 本地开发
 

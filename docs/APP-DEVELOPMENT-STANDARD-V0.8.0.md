@@ -1,21 +1,21 @@
-# CCVV AILAB 应用与插件开发规范 V0.9.1
+# CCVV AILAB 应用与插件开发规范 V1.0.0
 
-> **当前唯一权威规范：CCVV AILAB V0.9.1（Plugin ZIP 2.0）**  
+> **当前唯一权威规范：CCVV AILAB V1.0.0（Plugin ZIP 2.0 / ABI 1.0.x）**  
 > 本规范适用于所有面向 CCVV AILAB 的人类开发者与 AI Coding Agent（Antigravity、Claude Code、Codex、Cursor、WorkBuddy 等）。  
 > 历史文档（V0.3 / V0.4 / V0.5 / V0.7.0）仅作兼容参考，**不得覆盖本规范**。  
-> *(注：文件名沿用 `APP-DEVELOPMENT-STANDARD-V0.8.0.md` 以保持既有链接稳定，内容已同步至 V0.9.1 最新契约。)*
+> *(注：文件名沿用 `APP-DEVELOPMENT-STANDARD-V0.8.0.md` 以保持既有链接稳定，内容以 V1.0.0 实际代码为准。)*
 
 ---
 
 ## 1. 设计理念：安全留在平台，简单还给开发者
 
-AILAB V0.9.x 延续并完善了类似 **Discuz! 插件体系** 的极简交付体验：**约定优于配置、免签名直装、跨平台一键打包、一键统一 SSO、后台直达与全链路运维抽屉**。
+AILAB V1.0.0 延续并完善了类似 **Discuz! 插件体系** 的极简交付体验：**约定优于配置、免签名直装、跨平台一键打包、一键统一 SSO、后台直达与全链路运维抽屉**。
 
 核心原则：
 1. **默认 Plugin ZIP 2.0（`ailab.json`）**：新应用只需 `ailab.json` 3 个必填业务字段（`slug`、`name`、`version`），其余由平台自动推导。
 2. **绝不要求开发者填 `runtimeDigest`**：宿主机在安装时自动绑定当前批准的不可变 Node.js 22 镜像，运行时轮换后已装应用的升级、回滚和配置轮换通过 `pinnedImage` 自动保持兼容。
 3. **非安全类仪式全部改为可选**：`sbom.spdx.json`、`licenses/` 和 PWA（`manifest.webmanifest` / `sw.js`）均不作为管理员直装插件的强制门禁；存在则自动校验启用。
-4. **有状态与认证能力按需声明**：独立 PostgreSQL 数据库、持久化存储目录 `/data`、平台统一身份认证（`capabilities.auth`）均在 `ailab.json` 一行声明，由宿主机策略与管理员后台二次授权即可直装。
+4. **有状态与认证能力按需声明**：独立 PostgreSQL 数据库、持久化存储目录 `/data`、平台统一身份认证（`capabilities.auth`）与 AI 网关（`capabilities.ai`）均在 `ailab.json` 一行声明，由宿主机策略与管理员后台二次授权即可直装。
 5. **后台入口与门户图标开箱即用**：`ailab pack` 自动探测 `/manage` 或 `/admin` 写入 `adminPath`，支持自定义 `icon`；管理员也可在控制台随时手工覆写，无需重装。
 6. **跨平台一键构建打包与团队分发**：使用 `scripts/ailab.mjs`（支持 macOS / Windows / Linux）一键 `init` / `pack` / `inspect` / `release-manifest`；仅当引入非 Linux 原生 `.node` C++ 扩展时追加 `--docker` 容器构建。
 7. **硬安全边界绝不妥协**：容器非 root（`1000:1000`）、只读根文件系统、`cap_drop: ALL`、`no-new-privileges`、CPU/内存/PID 限额、无宿主端口、无 Docker Socket、无平台主库权限、严格 ZIP 安全解析与平台 GitHub Release SLSA 来源证明验签全部强制生效。
@@ -56,17 +56,17 @@ AILAB V0.9.x 延续并完善了类似 **Discuz! 插件体系** 的极简交付�
 | `version` | 是 | — | 严格三段式 `MAJOR.MINOR.PATCH`（如 `1.0.0`），升级必须单调递增 |
 | `description` | 否 | `""` | 应用简介，最多 `500` 字符 |
 | `id` | 否 | `app.ailab.<slug>` | 反向域名式唯一标识（至少三级，小写，如 `com.team.crm`）；首次上线后不可更改 |
-| `platform` | 否 | `0.8.x` | 兼容 `0.8.x` 或 `0.9.x`（通常可省略） |
+| `platform` | 否 | 省略 | 兼容 `0.8.x`、`0.9.x`、`1.0.x`（通常可省略） |
 | `basePath` | 否 | `/apps/<slug>` | 若显式填写，必须严格等于 `/apps/<slug>` |
 | `adminPath` | 否 | 打包自动探测 `/manage` 或 `/admin` | 应用独立管理后台相对路径（如 `/manage`，最多 `120` 字符，不含 `..`）；控制台可手工覆写 |
 | `icon` | 否 | 按分类默认图标 | 门户首页图标：支持内置 SVG 图标名（如 `compass`/`bot`/`book`/`code`/`shield`/`rocket`/`database`/`chart`/`sparkles`/`wrench`）、简短 Emoji（≤ 8 字符）或相对图片路径（如 `/icon.svg`） |
 | `entrypoint` | 否 | 自动探测 `server.js` | standalone 入口相对路径；Monorepo 自动识别唯一 `<subdir>/server.js` |
-| `memoryMiB` | 否 | `256` | 容器内存上限，整数 `128–320` MiB |
-| `cpu` | 否 | `0.25` | 容器 CPU 上限，`0.1–0.5` |
+| `memoryMiB` | 否 | `256` | 容器内存上限，整数 `128–2048` MiB |
+| `cpu` | 否 | `0.25` | 容器 CPU 上限，`0.1–4.0` |
 | `runtime` | 否 | `ailab-node22-v1` | 可填 `node22` 或 `ailab-node22-v1`（无需填 `runtimeDigest`） |
 | `pwa` | 否 | 自动检测 | 缺省时若存在 `public/manifest.webmanifest` 与 `public/sw.js` 则自动启用并校验；设为 `false` 显式关闭 |
 | `config` | 否 | 无 | 服务端配置变量声明数组（最多 32 项），见第 4 节 |
-| `capabilities` | 否 | 无状态 | 声明 `database`、`storage`、`dbSchema`、`auth`，见第 5 节 |
+| `capabilities` | 否 | 无状态 | 声明 `database`、`storage`、`dbSchema`、`auth`、`ai`，见第 5 节 |
 
 ### 3.3 带配置、有状态能力与一键 SSO 的完整示例
 
@@ -80,17 +80,17 @@ AILAB V0.9.x 延续并完善了类似 **Discuz! 插件体系** 的极简交付�
   "adminPath": "/manage",
   "config": [
     {
-      "name": "APP_AI_API_KEY",
-      "label": "模型接口密钥",
-      "description": "用于发票 OCR 识别的服务端密钥",
-      "required": true,
-      "secret": true
+      "name": "APP_INVOICE_REGION",
+      "label": "业务区域",
+      "required": false,
+      "secret": false
     }
   ],
   "capabilities": {
     "storage": true,
     "database": true,
-    "auth": true
+    "auth": true,
+    "ai": true
   }
 }
 ```
@@ -110,7 +110,7 @@ AILAB V0.9.x 延续并完善了类似 **Discuz! 插件体系** 的极简交付�
 
 ---
 
-## 5. 平台托管能力：数据库、存储与一键 SSO
+## 5. 平台托管能力：数据库、存储、SSO 与 AI
 
 ### 5.1 独立 PostgreSQL 数据库（`capabilities.database`）
 - 声明 `"database": true`（或 `{"dataVersion": "1"}`）后：
@@ -132,9 +132,15 @@ AILAB V0.9.x 延续并完善了类似 **Discuz! 插件体系** 的极简交付�
   - 文件结构包含 `clientId`、`clientSecret`、`issuer`、`internalIssuer`（`http://core:3000`）、`redirectUri`（`<origin>/apps/<slug>/api/ailab/callback`）、`authorizeUrl`、`tokenUrl`、`profileUrl`、`revokeUrl`。
   - 浏览器跳转 `authorizeUrl` 登录授权，插件服务端直接通过 Docker 内网 `tokenUrl`（`http://core:3000/api/identity/token`）完成 PKCE 换票，无需公网回环，卸载时自动回收客户端与密钥文件。
 
-### 5.4 宿主机策略与管理员授权边界
+### 5.4 统一 AI 网关（`capabilities.ai` · V1.0.0）
+- 需要 LLM 或 Embedding 的应用声明 `"ai": true`，或使用 `ailab init <slug> --with-ai`。管理员配置并授权网关后，Worker 自动创建应用级令牌，挂载只读 `/run/ailab-ai/client.json`（`AILAB_AI_FILE`）。
+- 服务端读取文件中的 `baseUrl`、`apiKey`、`defaultModel`（默认 `default`），使用 Bearer 应用令牌访问 OpenAI 兼容 `/chat/completions` 或 `/embeddings`（以文件中的 baseUrl 为准）。禁止将令牌发送给浏览器或写入日志；上游 API Key 仅由平台管理。
+- 平台支持 `default` / `fast` / `strong` / `embedding` 场景别名、SSE、主备切换及全局/分应用每日请求与 Token 预算。应用必须处理未配置、拒绝、限额与上游错误，不得伪造成功。AI 网关不等于免费模型服务。
+- `capabilities.auth: true` 的应用可继承平台已配置的公众号网页授权和 PC 扫码登录；平台处理 UnionID 合并、域名校验文件、可选自动注册及 member 授权；manager 仍由管理员显式授权。无需为每个应用重复设置微信密钥。
+
+### 5.5 宿主机策略与管理员授权边界
 - 宿主机 `runtime/policy/installer-trust.json` 需开启 `"allowAdminUnsignedStateful": true`（可通过 `sudo bash infra/selfhost/scripts/enable-plugin-mode.sh --approve` 一键开启）。
-- 管理员在后台上传有状态插件时，必须明确勾选能力授权确认框，Worker 端强制校验 `approvedCapabilities` 后才允许执行。
+- 管理员在后台上传有状态插件时，必须明确勾选能力授权确认框，Worker 端强制校验 `approvedCapabilities` 后才允许执行。资源声明范围并非可用容量承诺；实际受宿主规格、运行应用及实时内存水位限制。AI、认证亦需平台配置及授权。
 
 ---
 
@@ -143,7 +149,7 @@ AILAB V0.9.x 延续并完善了类似 **Discuz! 插件体系** 的极简交付�
 1. **输出与路由**：`next.config.*` 必须设置 `output: 'standalone'`、`basePath: '/apps/<slug>'` 与 `images: { unoptimized: true }`；使用 Node.js Server Runtime（不依赖 Edge Runtime）。
 2. **健康接口**：必须实现 `GET /apps/<slug>/api/health`（返回 HTTP 200 + `Cache-Control: no-store`，JSON 必须包含 `status: "ok"`、`appId`、`version`、`basePath`，优先读取 `AILAB_APP_ID` / `AILAB_APP_VERSION` / `AILAB_BASE_PATH`）。使用数据库时额外实现 `GET /apps/<slug>/api/ready`（同样返回 `status: "ok"`、`appId`、`version`、`basePath`）。
 3. **后台入口**：若插件含独立管理后台，推荐使用 `/manage` 或 `/admin` 路由，`ailab pack` 会自动探测并写入 `adminPath`，也可在 `ailab.json` 显式声明。
-4. **环境变量读取**：运行时平台自动注入 `AILAB_APP_ID`、`AILAB_APP_VERSION`、`AILAB_BASE_PATH`、`AILAB_CACHE_NAMESPACE`、`PORT=3000`、`HOSTNAME=0.0.0.0`、`NODE_ENV=production`（启用 SSO 时额外注入 `AILAB_AUTH_FILE`）。
+4. **环境变量读取**：运行时平台自动注入 `AILAB_APP_ID`、`AILAB_APP_VERSION`、`AILAB_BASE_PATH`、`AILAB_CACHE_NAMESPACE`、`PORT=3000`、`HOSTNAME=0.0.0.0`、`NODE_ENV=production`（启用 SSO 时额外注入 `AILAB_AUTH_FILE`，启用 AI 时注入 `AILAB_AI_FILE`）。
 5. **PWA（按需可选）**：若提供 `public/manifest.webmanifest`、`public/sw.js` 及本地图标，则 `id`、`scope`、`start_url` 与图标路径必须严格限定在 `/apps/<slug>/` 内，Service Worker 不得缓存鉴权响应或敏感业务数据。
 6. **工程质量**：遵循 [docs/QUALITY_STANDARD.md](QUALITY_STANDARD.md)（响应迅速、明确的空态/加载/错误态、服务端输入校验、禁止伪造后端成功状态）。
 
@@ -185,6 +191,19 @@ node /path/to/ccvv-ailab/scripts/ailab.mjs release-manifest ./dist/my-tool-1.0.0
 
 ---
 
+### V1.0.0 验证与单应用部署
+```sh
+# 可按需初始化完整骨架（DB + Auth + AI + PWA；存储另加 --with-storage）
+node scripts/ailab.mjs init my-tool --full
+# 打包后运行本地 standalone 探针
+node /path/to/ccvv-ailab/scripts/ailab.mjs verify ./dist/my-tool-1.0.0.zip
+# 预先安全设置 AILAB_DEPLOY_TOKEN（后台颁发的单应用发布令牌）
+node /path/to/ccvv-ailab/scripts/ailab.mjs deploy ./dist/my-tool-1.0.0.zip --server https://ailab.example.com
+```
+本地 verify 不替代真实数据库、微信、AI 网关、宿主策略和生产健康验收。使用 HTTPS，令牌通过环境变量提供，不进入源码、命令示例真实值或日志。单应用令牌不得用于平台升级；管理员上传 ZIP 仍是标准备选路径。
+
+---
+
 ## 8. 安装、运维抽屉、升级与回滚
 
 1. **首次安装**：管理员登录后台 → **应用管理** → 点击 **上传安装插件 (.zip)** → 核对插件预览卡片（名称、版本、路由、配额、申请能力）→ 填写配置项并勾选确认 → 点击 **上传并安装**。
@@ -206,6 +225,7 @@ node /path/to/ccvv-ailab/scripts/ailab.mjs release-manifest ./dist/my-tool-1.0.0
 - ❌ 用 4 条 `native-builder.mjs` + `app-zip.mjs` 命令替代 `ailab pack`；
 - ❌ 在用户只需自托管有状态或团队分发插件时强推复杂的 Ed25519 私钥签名 NPKG3；
 - ❌ 在需要平台登录时手动让用户复制粘贴 `clientSecret` 到 `config`，而忽略 `capabilities.auth: true` / `--with-auth`；
+- ❌ 为已获授权的统一 AI 网关应用重复索取上游密钥，或将应用令牌暴露给浏览器；
 - ❌ 要求用户在生产服务器上 `git clone` / `npm install` / `next build`。
 
 ---

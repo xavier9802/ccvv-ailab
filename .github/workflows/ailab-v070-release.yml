@@ -1,4 +1,4 @@
-name: CCVV AILAB V0.9.0 deployable bundle
+name: CCVV AILAB self-hosted image bundle
 
 on:
   pull_request:
@@ -45,6 +45,25 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
         with:
           persist-credentials: false
+      - name: Resolve and validate source version
+        id: version
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib, re
+          root = pathlib.Path('.')
+          version = json.loads((root / 'package.json').read_text())['version']
+          if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version):
+              raise SystemExit('Invalid stable platform version: ' + version)
+          contract = (root / 'packages/contracts/version.mjs').read_text()
+          if f"PLATFORM_VERSION = '{version}';" not in contract:
+              raise SystemExit('Platform version contract mismatch')
+          for path in ['apps/platform-web/package.json', 'services/selfhost-worker/package.json', 'release/ota-request.json']:
+              if json.loads((root / path).read_text())['version'] != version:
+                  raise SystemExit('Version mismatch: ' + path)
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
+              out.write('version=' + version + '\n')
+          PY
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.11.1
       - name: Build Core image
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.17.0
@@ -52,10 +71,10 @@ jobs:
           context: .
           file: Dockerfile.selfhost
           platforms: linux/amd64
-          build-args: NP_BUILD_VERSION=0.9.0
+          build-args: NP_BUILD_VERSION=${{ steps.version.outputs.version }}
           push: false
           load: true
-          tags: ccvv-ailab-core:0.9.0
+          tags: ccvv-ailab-core:${{ steps.version.outputs.version }}
       - name: Build isolated installer Worker image
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.17.0
         with:
@@ -64,41 +83,43 @@ jobs:
           platforms: linux/amd64
           push: false
           load: true
-          tags: ccvv-ailab-worker:0.9.0
+          tags: ccvv-ailab-worker:${{ steps.version.outputs.version }}
       - name: Pull static gateway image for offline loading
         run: docker pull nginx:alpine
       - name: Assemble deployment bundle (no registry push)
         env:
           SOURCE_SHA: ${{ github.sha }}
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
           mkdir -p bundle/source
           git archive --format=tar HEAD | tar -xf - -C bundle/source
-          docker save ccvv-ailab-core:0.9.0 ccvv-ailab-worker:0.9.0 nginx:alpine -o bundle/ccvv-ailab-images-amd64.tar
-          cat > bundle/DEPLOY-V0.9.0.md <<'EOF'
-          # CCVV AILAB V0.9.0 deployment bundle
+          docker save "ccvv-ailab-core:${VERSION}" "ccvv-ailab-worker:${VERSION}" nginx:alpine -o bundle/ccvv-ailab-images-amd64.tar
+          cat > "bundle/DEPLOY-V${VERSION}.md" <<'EOF'
+          # CCVV AILAB V__VERSION__ self-hosted image bundle
 
-          This is a self-hosted Linux AMD64 bundle. It contains the complete source tree and locally loadable Core, installer Worker and Nginx images. No image is pushed to a registry and no GitHub package is published.
+          This is a self-hosted Linux AMD64 bundle. It contains the complete source tree and locally loadable Core, installer Worker and Nginx images. No image is pushed to a registry and no GitHub package is published. This archive is not a Deployment Center Direct Deploy ZIP, does not establish an upgrade baseline, and must not be imported as one. Existing production hosts should use their approved attested update channel.
 
           1. Extract this bundle on the target host.
           2. Load images: `docker load -i ccvv-ailab-images-amd64.tar`.
           3. Enter `source/`; follow `infra/selfhost/README.md` and `docs/INSTALLER-RUNBOOK.md`.
           4. Run the existing interactive configure script. Do not overwrite an existing .env or production data.
-          5. Set `NP_CORE_IMAGE=ccvv-ailab-core:0.9.0`, `NP_WORKER_IMAGE=ccvv-ailab-worker:0.9.0`, and `NP_STATIC_IMAGE=nginx:alpine` in the private .env before starting services.
+          5. Set `NP_CORE_IMAGE=ccvv-ailab-core:__VERSION__`, `NP_WORKER_IMAGE=ccvv-ailab-worker:__VERSION__`, and `NP_STATIC_IMAGE=nginx:alpine` in the private .env before starting services.
           6. Verify Core, DB, gateway, HTTPS, login, backups and existing apps before enabling the installer profile.
           7. To enable App ZIP installation, complete the real host/runtime acceptance in the installer runbook, set the exact approved Node 22 runtime digest in the root-owned installer policy, and only then enable the installer Worker. Never enable arbitrary unsigned public uploads.
 
           The bundle contains no .env, passwords, private keys, runtime trust policy, application secrets or production data. Plugin ZIP 2.0 is administrator-admitted; stateful capabilities require explicit host policy and administrator consent. Signed NPKG3 and admin-reviewed Plugin ZIP 2.0 team releases are supported in the marketplace. Platform update verification via GitHub Release SLSA provenance is preserved.
           EOF
-          printf '{"version":"0.9.0","sourceSha":"%s","platform":"linux/amd64","coreImage":"ccvv-ailab-core:0.9.0","workerImage":"ccvv-ailab-worker:0.9.0","staticImage":"nginx:alpine","registryPush":false}\n' "$SOURCE_SHA" > bundle/BUILD-METADATA.json
-          (cd bundle && sha256sum ccvv-ailab-images-amd64.tar DEPLOY-V0.9.0.md BUILD-METADATA.json > SHA256SUMS)
-          tar -czf CCVV-AILAB-v0.9.0-deploy-amd64.tar.gz -C bundle .
-          sha256sum CCVV-AILAB-v0.9.0-deploy-amd64.tar.gz > CCVV-AILAB-v0.9.0-deploy-amd64.tar.gz.sha256
+          sed -i "s/__VERSION__/${VERSION}/g" "bundle/DEPLOY-V${VERSION}.md"
+          printf '{"version":"%s","sourceSha":"%s","platform":"linux/amd64","coreImage":"ccvv-ailab-core:%s","workerImage":"ccvv-ailab-worker:%s","staticImage":"nginx:alpine","registryPush":false,"format":"selfhost-image-bundle"}\n' "$VERSION" "$SOURCE_SHA" "$VERSION" "$VERSION" > bundle/BUILD-METADATA.json
+          (cd bundle && sha256sum ccvv-ailab-images-amd64.tar "DEPLOY-V${VERSION}.md" BUILD-METADATA.json > SHA256SUMS)
+          tar -czf CCVV-AILAB-v${VERSION}-selfhost-amd64.tar.gz -C bundle .
+          sha256sum CCVV-AILAB-v${VERSION}-selfhost-amd64.tar.gz > CCVV-AILAB-v${VERSION}-selfhost-amd64.tar.gz.sha256
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: CCVV-AILAB-v0.9.0-deploy-amd64
+          name: CCVV-AILAB-v${{ steps.version.outputs.version }}-selfhost-amd64
           path: |
-            CCVV-AILAB-v0.9.0-deploy-amd64.tar.gz
-            CCVV-AILAB-v0.9.0-deploy-amd64.tar.gz.sha256
+            CCVV-AILAB-v${{ steps.version.outputs.version }}-selfhost-amd64.tar.gz
+            CCVV-AILAB-v${{ steps.version.outputs.version }}-selfhost-amd64.tar.gz.sha256
           if-no-files-found: error
           retention-days: 7

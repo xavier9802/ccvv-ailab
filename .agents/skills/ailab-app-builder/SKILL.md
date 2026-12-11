@@ -12,7 +12,7 @@ Turn the user's plain-language request into a working, tested Next.js plugin and
 ## Canonical references
 
 Read in this order if you need contract details:
-1. `docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md` — canonical V0.9.1 developer contract (path preserved for link stability)
+1. `docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md` — canonical V1.0.0 developer contract (path preserved for link stability)
 2. `docs/PLUGIN-ZIP-2.0.md` — Plugin ZIP 2.0 archive & manifest contract
 3. `apps/platform-web/public/developer/app-zip-guide.md` — quick developer guide
 4. `apps/platform-web/public/developer/ailab.example.json` — sample `ailab.json`
@@ -25,15 +25,20 @@ Read in this order if you need contract details:
 
 ## Anti-Regression Guardrails (STRICTLY FORBIDDEN)
 
-When building or updating a standard AILAB V0.8.0 plugin, **DO NOT**:
+When building or updating a standard AILAB V1.0.0 plugin, **DO NOT**:
 - **DO NOT** ask the user for a server `runtimeDigest` or put placeholder digests in `ailab.json` — the host automatically binds the approved Node.js 22 runtime image.
 - **DO NOT** block packaging or ask the user to manually write `sbom.spdx.json` or `licenses/` — compliance files are optional for admin-admitted Plugin ZIP 2.0.
 - **DO NOT** force PWA (`public/manifest.webmanifest`, `public/sw.js`, icons) unless the user wants PWA or mobile installability — PWA is optional and auto-enabled only when present.
 - **DO NOT** run the old 4-command `native-builder.mjs doctor / prepare` + `app-zip.mjs` flow — use `scripts/ailab.mjs init` and `scripts/ailab.mjs pack`.
-- **DO NOT** push signed NPKG3 / Ed25519 keys for self-hosted stateful apps or internal team distribution — Plugin ZIP 2.0 supports `capabilities.database`, `capabilities.storage`, `capabilities.auth`, and team GitHub Release distribution via `ailab release-manifest` (`format: 2`). Only escalate to signed NPKG3 (`format: 1`) if the user explicitly asks for multi-party public cryptographic signing.
+- **DO NOT** push signed NPKG3 / Ed25519 keys for self-hosted stateful apps or internal team distribution — Plugin ZIP 2.0 supports `capabilities.database`, `capabilities.storage`, `capabilities.auth`, `capabilities.ai`, and team GitHub Release distribution via `ailab release-manifest` (`format: 2`). Only escalate to signed NPKG3 (`format: 1`) if the user explicitly asks for multi-party public cryptographic signing.
 - **DO NOT** claim the user must build on a Linux server — `scripts/ailab.mjs pack` works on macOS, Windows, and Linux (and automatically flags non-Linux native `.node` addons with the `--docker` flag).
 
 ---
+
+## V1.0.0 baseline
+
+- Manifest accepts ABI `1.0.x` plus `0.8.x` and `0.9.x`; omission is valid. Declared memory: 128–2048 MiB; CPU: 0.1–4.0; actual admission depends on host profile and live capacity.
+- Use the app-scoped deploy token via `AILAB_DEPLOY_TOKEN` (HTTPS), not a platform administrator credential. Local verification does not replace production capability and health acceptance.
 
 ## Workflow (5 Steps)
 
@@ -48,7 +53,7 @@ Translate the user's request into:
 - **Platform SSO & WeChat Login**:
   - If the plugin needs user login / roles using AILAB platform accounts or **WeChat Login** → `capabilities.auth: true` (`--with-auth`, auto-provisions confidential OAuth2+PKCE credentials at `process.env.AILAB_AUTH_FILE` / `/run/ailab-auth/client.json` and scaffolds `/api/ailab/{login,callback,me,logout}`). When WeChat Login is configured in AILAB Admin, every `capabilities.auth` plugin automatically inherits WeChat web/QR login and avatar with zero extra plugin code!
 - **Unified AI Gateway**:
-  - If the plugin uses LLMs / chat / embeddings → `capabilities.ai: true` (`--with-ai`, auto-provisions `/run/ailab-ai/client.json` at `process.env.AILAB_AI_FILE` with `{ baseUrl, apiKey, defaultModel }` speaking standard OpenAI `/v1/chat/completions` & `/v1/embeddings`, with server-side alias routing `default`/`fast`/`strong` and fallback). No need to duplicate `APP_AI_API_KEY` forms unless an optional local override is desired!
+  - If the plugin uses LLMs / chat / embeddings → `capabilities.ai: true` (`--with-ai`, auto-provisions `/run/ailab-ai/client.json` at `process.env.AILAB_AI_FILE` with `{ baseUrl, apiKey, defaultModel }` speaking standard OpenAI `/v1/chat/completions` & `/v1/embeddings`, with server-side alias routing `default`/`fast`/`strong`/`embedding` and fallback). Do not request upstream API keys for platform-managed AI. Keep the app token server-side; handle missing configuration, quota and provider errors.
 - **Portal display & admin entry**:
   - Optional `icon` (`"compass"`, `"🧭"`, or `"/icon.svg"`) for the portal homepage card;
   - Optional `adminPath` (e.g. `"/manage"` or `"/admin"` — automatically detected by `ailab pack` if `app/manage/page.*` or `app/admin/page.*` exists);
@@ -144,7 +149,7 @@ Follow these rules while coding:
      ```
    - Optional one-command controlled upgrade (when the admin issued a single-app scoped deploy token):
      ```sh
-     node /path/to/ccvv-ailab/scripts/ailab.mjs deploy <targetDir> --server https://<ailab-host> --token ailab_dep_...
+     node /path/to/ccvv-ailab/scripts/ailab.mjs deploy <targetDir> --server https://<ailab-host>  # AILAB_DEPLOY_TOKEN supplied securely in environment
      ```
    - Optional team marketplace release descriptor (`format: 2` for GitHub Release distribution):
      ```sh
