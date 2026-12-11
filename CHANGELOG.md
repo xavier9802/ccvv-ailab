@@ -1,3 +1,7 @@
+# 1.0.2 — Hotfix: Remove Illegal Nested useEffect Calls in App Management Panel
+- Fix a critical React Rules-of-Hooks crash (`This page couldn't load`) when opening「应用管理」(`/admin`) caused by 5 accidentally nested `useEffect(...)` calls inside `apps/platform-web/app/installer-panel.tsx` (introduced in v1.0.0).
+- Add a static regression check in `tests/selfhost/installer-host.test.mjs` preventing nested React hook calls across `apps/platform-web/app/*.tsx`.
+
 # 1.0.1 — Streamlined Host Installer CLI, Stable Runtime Release & Profile Wiring
 - **Stable Plugin Runtime Auto-Publish**: Pin default `NODE_BASE` in `Dockerfile.runtime` and update `.github/workflows/release-images.yml` to build/reuse the unchanged `ghcr.io/xavier9802/ailab-node22-v1` digest across routine releases (zero extra disk growth and never increments `runtimeHistory` on existing hosts), writing `components.runtime` directly into the existing SLSA-attested `ailab-release.json` (format 2).
 - **Host Profile Wiring**: Pass `NP_HOST_PROFILE` (`lite-2c2g` / `standard-4c8g` / `pro-8c16g`) into both `core` and `installer` services in `compose.yaml`.
