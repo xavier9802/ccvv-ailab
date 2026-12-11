@@ -1,25 +1,25 @@
-# CCVV AILAB V0.9.0 · 插件与应用开发入口
+# CCVV AILAB V1.0.2 · 插件与应用开发入口
 
-AILAB V0.9.0 默认采用 **Plugin ZIP 2.0（`ailab.json`）**：面向 Next.js standalone 应用的极简插件交付方案。开发者或 AI Agent 可在 **macOS / Windows / Linux** 上使用 `ailab init` / `ailab pack` 一键生成并打包 `.zip`，管理员在后台预览权限并确认后即可上线，无需发行者签名、无需手填服务器镜像摘要、不强制 SBOM 或 PWA。
+AILAB V1.0.2 默认采用 **Plugin ZIP 2.0（`ailab.json` / ABI `1.0.x`）**：面向 Next.js standalone 应用的极简插件交付方案。开发者或 AI Agent 可在 **macOS / Windows / Linux** 上使用 `ailab init` / `ailab pack` / `ailab verify` / `ailab deploy` 一键生成、自检、打包并推送 `.zip`，管理员在后台预览权限并确认后即可上线，无需发行者签名、无需手填服务器镜像摘要、不强制 SBOM 或 PWA。
 
-## V0.9.0 新增能力
+## V1.0.x 核心能力
 
-- **后台入口自动识别与覆盖**：`ailab pack` 自动探测 `/manage` 或 `/admin` 路由并写入 `adminPath`，管理员亦可在「应用管理」随时手工覆写。
-- **一键统一身份认证（SSO）**：声明 `capabilities.auth: true` 或运行 `ailab init <slug> --with-auth`，安装时自动注入 OAuth2+PKCE 凭据至 `/run/ailab-auth/client.json` 并走内网交换 Token。
-- **门户自定义图标**：支持在 `ailab.json` 声明 `icon`（内置 SVG 图标名、简短 Emoji 或相对图片路径 `/icon.svg`），并在门户首页直观展示。
-- **团队插件源分发**：通过 `ailab release-manifest <plugin.zip> --repo <owner/repo> --out ailab-release.json` 生成 `format: 2` 发行描述，上传至 GitHub Release 即可在后台「应用市场」审核并一键在线安装/更新。
-- **运维抽屉与保留数据治理**：统一提供脱敏实时容器日志、CPU/内存占用、非敏感配置回显与增量密钥轮换，以及卸载后孤儿数据库/目录存储的安全复用与二次确认销毁。
+- **统一 AI 大模型网关（`capabilities.ai: true`）**：后台集中托管 OpenAI 兼容服务商与加密 API Key，支持场景别名（`default`/`fast`/`strong`/`embedding`）、主备降级、SSE 流式透传与分应用每日预算；应用容器只读挂载 `/run/ailab-ai/client.json`（`AILAB_AI_FILE`）。
+- **统一身份认证与微信登录（`capabilities.auth: true`）**：安装时自动注入 OAuth2+PKCE 凭据至 `/run/ailab-auth/client.json` 并走内网换票；平台配置微信公众号网页授权或开放平台扫码登录后，所有认证插件自动继承微信登录与头像。
+- **后台入口、门户图标与可见范围**：`ailab pack` 自动探测 `/manage` 或 `/admin` 写入 `adminPath`；支持自定义 `icon`、门户应用可见范围（公开 / 仅登录 / 仅管理员）与免重启在线调整容器配额。
+- **CLI 验证与单应用一键推送**：支持 `ailab init --full`、`ailab verify <zip>` 本地 standalone 探针自检、`ailab deploy`（单应用限权令牌推送升级）与 `ailab release-manifest`（`format: 2` 团队插件源分发）。
+- **新服务器一键部署（`ailab-host.sh init`）**：新机通过两行命令完成 SLSA 验签拉取 `Core / Worker / Runtime (ailab-node22-v1)`、自动配置宿主档位与一键启用插件模式和系统更新代理。
 
 ## 开发者文档
 
 - [Plugin ZIP 2.0 快速指南（推荐）](./app-zip-guide.md)
 - [极简 `ailab.json` 示例](./ailab.example.json)
-- [Native Builder 3.0 与签名 NPKG3 指南](./native-builder-guide.md)
-- [兼容 App ZIP 1.0 Manifest 示例](./app-zip-manifest.example.json)
-- [Native Builder 输入 Manifest 示例](./native-builder-manifest.example.json)
-- [V0.8.0+ 权威开发规范](https://github.com/xavier9802/ccvv-ailab/blob/main/docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md)
+- [V1.0.2 权威开发规范](https://github.com/xavier9802/ccvv-ailab/blob/main/docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md)
 - [Plugin ZIP 2.0 包契约](https://github.com/xavier9802/ccvv-ailab/blob/main/docs/PLUGIN-ZIP-2.0.md)
 - [AI Agent Skill（ailab-app-builder）](https://github.com/xavier9802/ccvv-ailab/blob/main/.agents/skills/ailab-app-builder/SKILL.md)
+- [新服务器一键部署手册](https://github.com/xavier9802/ccvv-ailab/blob/main/infra/selfhost/README.md)
+- [Native Builder 3.0 与签名 NPKG3 指南](./native-builder-guide.md)
+- [兼容 App ZIP 1.0 Manifest 示例](./app-zip-manifest.example.json)
 
 ## 核心原则
 

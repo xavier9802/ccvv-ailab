@@ -1,9 +1,9 @@
-# CCVV AILAB 应用与插件开发规范 V1.0.0
+# CCVV AILAB 应用与插件开发规范 V1.0.2
 
-> **当前唯一权威规范：CCVV AILAB V1.0.0（Plugin ZIP 2.0 / ABI 1.0.x）**  
+> **当前唯一权威规范：CCVV AILAB V1.0.2（Plugin ZIP 2.0 / ABI 1.0.x）**  
 > 本规范适用于所有面向 CCVV AILAB 的人类开发者与 AI Coding Agent（Antigravity、Claude Code、Codex、Cursor、WorkBuddy 等）。  
 > 历史文档（V0.3 / V0.4 / V0.5 / V0.7.0）仅作兼容参考，**不得覆盖本规范**。  
-> *(注：文件名沿用 `APP-DEVELOPMENT-STANDARD-V0.8.0.md` 以保持既有链接稳定，内容以 V1.0.0 实际代码为准。)*
+> *(注：文件名沿用 `APP-DEVELOPMENT-STANDARD-V0.8.0.md` 以保持既有链接稳定，内容以 V1.0.2 实际代码为准。)*
 
 ---
 
@@ -238,3 +238,4 @@ node /path/to/ccvv-ailab/scripts/ailab.mjs deploy ./dist/my-tool-1.0.0.zip --ser
 - `ailab.json` 配置示例：[apps/platform-web/public/developer/ailab.example.json](../apps/platform-web/public/developer/ailab.example.json)
 - 性能与质量标准：[docs/QUALITY_STANDARD.md](QUALITY_STANDARD.md)
 - Native Runtime SDK：[sdk/native/README.md](../sdk/native/README.md)
+- 自托管新机一键部署手册：[infra/selfhost/README.md](../infra/selfhost/README.md)

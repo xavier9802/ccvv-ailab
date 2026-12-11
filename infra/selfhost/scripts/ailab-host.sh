@@ -6,7 +6,7 @@ ROOT_DIR="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 
 usage() {
   cat <<'EOF'
-CCVV AILAB Host Operations & Installer CLI
+CCVV AILAB Host Operations & Installer CLI (v1.0.2+)
 
 Usage:
   sudo bash infra/selfhost/scripts/ailab-host.sh <command> [options]

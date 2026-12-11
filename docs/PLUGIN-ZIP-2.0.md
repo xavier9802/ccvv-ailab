@@ -1,6 +1,6 @@
-# Plugin ZIP 2.0 — V1.0.0 插件包协议契约（ABI 1.0.x）
+# Plugin ZIP 2.0 — V1.0.2 插件包协议契约（ABI 1.0.x）
 
-> **状态：V1.0.0 默认应用包协议**（完全向后兼容 [App ZIP 1.0](APP-ZIP-1.0.md) 与签名 NPKG2/NPKG3）。  
+> **状态：V1.0.2 默认应用包协议**（完全向后兼容 [App ZIP 1.0](APP-ZIP-1.0.md) 与签名 NPKG2/NPKG3）。  
 > 实现源码：[packages/contracts/app-zip.mjs](../packages/contracts/app-zip.mjs)、[packages/contracts/marketplace.mjs](../packages/contracts/marketplace.mjs)、[services/selfhost-worker/installer-engine.mjs](../services/selfhost-worker/installer-engine.mjs)、[services/selfhost-worker/app-identity-manager.mjs](../services/selfhost-worker/app-identity-manager.mjs)、[apps/platform-web/lib/config-envelope-browser.mjs](../apps/platform-web/lib/config-envelope-browser.mjs)。
 
 ---
@@ -86,7 +86,7 @@ my-plugin-1.0.0.zip
 
 ## 5. 与 App ZIP 1.0 对照
 
-| 维度 | App ZIP 1.0（V0.7.x 兼容） | Plugin ZIP 2.0（V1.0.0 默认） |
+| 维度 | App ZIP 1.0（V0.7.x 兼容） | Plugin ZIP 2.0（V1.0.x 默认） |
 | --- | --- | --- |
 | 声明文件 | `manifest.json`（必须是第 1 条且无压缩） | `ailab.json`（任意位置，支持 Store / Deflate） |
 | 必填字段数 | 16 个 | **3 个**（`slug`、`name`、`version`） |
