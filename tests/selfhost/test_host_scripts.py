@@ -1,3 +1,4 @@
+import contextlib
 import hashlib
 import importlib.util
 import json
@@ -88,7 +89,7 @@ class ConfigureTests(unittest.TestCase):
             ctx = (
                 mock.patch.object(configure, 'hash_password', side_effect=fallback_scrypt)
                 if not hasattr(hashlib, 'scrypt')
-                else mock.nullcontext()
+                else contextlib.nullcontext()
             )
             with ctx:
                 configure.write_initial_config(
