@@ -1,9 +1,9 @@
 {
-  "version": "1.0.1",
+  "version": "1.0.2",
   "channel": "stable",
   "stage": "stable",
   "worker": true,
-  "notes": "CCVV AILAB V1.0.1：新服务器一键部署向导（ailab-host.sh preflight / init / doctor），自动 SLSA 来源证明验签拉取 Core / Worker / Runtime 不可变镜像，固定底座 Node.js 22 Runtime 自动发布且跨版本零磁盘膨胀，并补齐 compose.yaml 的 NP_HOST_PROFILE 档位透传。",
+  "notes": "CCVV AILAB V1.0.2 热修：移除 installer-panel.tsx 中 5 处误嵌套的 useEffect 调用，修复升级到 V1.0.x 后点击「应用管理」触发 React Invalid Hook Call 导致页面无法加载的问题。",
   "rollbackCompatible": true,
   "waivers": {},
   "catchupCompatibility": null

@@ -348,14 +348,7 @@ export default function InstallerPanel({
     const t = setInterval(() => {
       if (!running.current) void refresh();
     }, 2500);
-    useEffect(() => {
-    if (drawerPlugin) {
-      setResMem(String(drawerPlugin.memory));
-      setResCpu(String(drawerPlugin.cpu));
-    }
-  }, [drawerPlugin?.id, drawerPlugin?.memory, drawerPlugin?.cpu]);
-
-  return () => clearInterval(t);
+    return () => clearInterval(t);
   }, []);
 
   function choose(next: Intent, openDrawer = true) {
@@ -788,14 +781,7 @@ export default function InstallerPanel({
               ) : (
                 preview!.declarations.map((c) => {
                   const meta = preview!.configMeta[c.name];
-                  useEffect(() => {
-    if (drawerPlugin) {
-      setResMem(String(drawerPlugin.memory));
-      setResCpu(String(drawerPlugin.cpu));
-    }
-  }, [drawerPlugin?.id, drawerPlugin?.memory, drawerPlugin?.cpu]);
-
-  return (
+                  return (
                     <label key={c.name}>
                       {meta?.label ? `${meta.label} (${c.name})` : c.name} {c.required ? '（必填）' : ''}
                       {meta?.description && <small style={{ display: 'block' }}>{meta.description}</small>}
@@ -936,14 +922,7 @@ export default function InstallerPanel({
               ? adminEntry(catApp)
               : null;
 
-        useEffect(() => {
-    if (drawerPlugin) {
-      setResMem(String(drawerPlugin.memory));
-      setResCpu(String(drawerPlugin.cpu));
-    }
-  }, [drawerPlugin?.id, drawerPlugin?.memory, drawerPlugin?.cpu]);
-
-  return (
+        return (
           <div className="release-block" key={a.id} style={{ padding: '14px 16px' }}>
             <div className="app-row" style={{ flexWrap: 'wrap', gap: 12, padding: 0, border: 'none' }}>
               <div className="grow" style={{ minWidth: 220 }}>
@@ -987,14 +966,7 @@ export default function InstallerPanel({
         const adminUrl = adminEntry(a);
         const badge = a.route || a.managed ? '存量路径接入' : '外部应用';
 
-        useEffect(() => {
-    if (drawerPlugin) {
-      setResMem(String(drawerPlugin.memory));
-      setResCpu(String(drawerPlugin.cpu));
-    }
-  }, [drawerPlugin?.id, drawerPlugin?.memory, drawerPlugin?.cpu]);
-
-  return (
+        return (
           <div className="release-block" key={a.id} style={{ padding: '14px 16px' }}>
             <div className="app-row" style={{ flexWrap: 'wrap', gap: 12, padding: 0, border: 'none' }}>
               <div className="grow" style={{ minWidth: 220 }}>
@@ -1480,14 +1452,7 @@ export default function InstallerPanel({
                   </label>
                   {drawerPlugin.configuration.map((c) => {
                     const alreadySet = drawerPlugin.configuredKeys?.includes(c.name);
-                    useEffect(() => {
-    if (drawerPlugin) {
-      setResMem(String(drawerPlugin.memory));
-      setResCpu(String(drawerPlugin.cpu));
-    }
-  }, [drawerPlugin?.id, drawerPlugin?.memory, drawerPlugin?.cpu]);
-
-  return (
+                    return (
                       <label key={c.name}>
                         {c.name} {c.required ? '（必填）' : ''}
                         {c.secret && alreadySet && <small> · 已配置原密钥</small>}

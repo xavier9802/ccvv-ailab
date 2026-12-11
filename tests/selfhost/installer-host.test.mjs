@@ -55,3 +55,23 @@ test('configure.py and resolve-release.py pass Python unit test suite', () => {
     stdio: 'pipe',
   });
 });
+
+test('platform-web TSX components have no nested React hook calls inside callbacks or map loops', async () => {
+  const { readdir } = await import('node:fs/promises');
+  const appDir = new URL('../../apps/platform-web/app/', import.meta.url);
+  const files = (await readdir(appDir)).filter((f) => f.endsWith('.tsx'));
+  assert.ok(files.includes('installer-panel.tsx'));
+  for (const file of files) {
+    const content = await readFile(new URL(file, appDir), 'utf8');
+    const lines = content.split('\n');
+    lines.forEach((line, idx) => {
+      if (/\buse(Effect|State|Ref|Memo|Callback)\s*\(/.test(line)) {
+        const indent = line.length - line.trimStart().length;
+        assert.ok(
+          indent <= 2,
+          `${file}:${idx + 1} has nested hook call (indent=${indent}): ${line.trim()}`
+        );
+      }
+    });
+  }
+});
