@@ -1,4 +1,6 @@
-# CCVV AILAB Release System V2.0 — Offline Signing
+# CCVV AILAB Release System V2.0 — Offline Signing (Legacy Compatibility)
+
+> **Historical Compatibility Note**: Current CCVV AILAB (`v0.9.0+` / `v1.0.x`) uses the public repository `xavier9802/ccvv-ailab`, public GHCR images (`core` / `worker` / `ailab-node22-v1`), and `.github/workflows/release-images.yml` with host-side SLSA Build Provenance verification (see [infra/updater/README.md](../infra/updater/README.md) and [infra/selfhost/README.md](../infra/selfhost/README.md)). This document is retained only for legacy offline-signing OTA deployments.
 
 Release System V2.0 automates build, evidence collection, signature verification and public-feed publication while preserving the existing Update Agent envelope. The Ed25519 release private key remains on the approved offline signing workstation. It is never copied to GitHub, CI, the production server, WorkBuddy or the public release repository.
 
@@ -60,7 +62,7 @@ From the project root, run as root:
 
 ```bash
 sudo env \
-  NP_PUBLIC_ORIGIN="https://studio.ccvv666.cn" \
+  NP_PUBLIC_ORIGIN="https://ailab.example.com" \
   NP_RELEASE_GITHUB_APP_ID="YOUR_APP_ID" \
   NP_RELEASE_GITHUB_INSTALLATION_ID="YOUR_INSTALLATION_ID" \
   NP_RELEASE_KEY_ID="ccvv-release-1" \
@@ -82,7 +84,7 @@ The public key path inside Core is /run/release-app/release-public.pem. The priv
 
 ## One-time GitHub configuration
 
-In the private source repository xavier9802/ccvv-ailab, set Actions variables:
+In the source repository xavier9802/ccvv-ailab (currently public), set Actions variables:
 
 | Name | Value |
 |---|---|
@@ -98,7 +100,7 @@ Set these Actions secrets:
 | RELEASE_APP_INSTALLATION_ID | GitHub App installation ID |
 | RELEASE_APP_PRIVATE_KEY | GitHub App RSA private key PEM |
 
-Create a GitHub Actions environment named exactly release-publishing in the private source repository. Require an authorized reviewer and restrict deployment branches to main. The publication workflow cannot publish until this environment approval is satisfied.
+Create a GitHub Actions environment named exactly release-publishing in the source repository. Require an authorized reviewer and restrict deployment branches to main. The publication workflow cannot publish until this environment approval is satisfied.
 
 In xavier9802/ccvv-ailab-releases:
 - Keep the repository public so clients can fetch feeds without bearer authentication.
@@ -106,7 +108,7 @@ In xavier9802/ccvv-ailab-releases:
 - Keep .nojekyll and .ccvv-release-site at repository root.
 - Protect main, and permit the installed release GitHub App to merge the generated signed release PR after the source environment approval. If branch protection blocks the merge, the workflow fails and does not claim publication.
 
-The public repository contains only signed envelopes, the release-center static page, indexes and public documentation. Never publish source code, private candidate artifacts, signing keys, App tokens, backups or customer data.
+The legacy feed repository contains only signed envelopes, the release-center static page, indexes and public documentation. Never publish private candidate artifacts, signing keys, App tokens, backups or customer data there.
 
 ## Normal release operation
 

@@ -1,4 +1,6 @@
-# Update Engine architecture
+# Update Engine architecture (Historical V5 Note)
+
+> **Status**: For the current V1.0.x GitHub Release + public GHCR + SLSA Build Provenance update workflow, see [infra/updater/README.md](../infra/updater/README.md). The notes below summarize the original V5 Update Engine architecture retained for compatibility reference.
 
 User-facing Blue Orbit Update Center → admin-only same-origin `/api/updates` → HMAC (timestamp, nonce, request body) over local Unix Socket → root-owned host systemd agent → fixed Docker/Compose and constrained PostgreSQL operations. No public agent port, no Core Docker Socket. The updater has host-admin authority; review it as first-party control-plane code. No arbitrary command, supplied paths or remote URLs accepted. Pinned HTTPS source, Ed25519 release key, monotonic sequence, exact source release, approved repository/digest and explicit user confirmation are required. State is atomically persisted; ambiguous interruption blocks future updates.
 

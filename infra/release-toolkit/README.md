@@ -1,10 +1,12 @@
-# CCVV AILAB Release Toolkit 2.0
+# CCVV AILAB Release Toolkit 2.0 (Legacy Offline-Signing Compatibility)
+
+> **Status: Legacy Compatibility Toolchain.** Current CCVV AILAB (`v0.9.0+` / `v1.0.x`) publishes official releases directly from the public repository `xavier9802/ccvv-ailab` via `.github/workflows/release-images.yml` to public GHCR (`core` / `worker` / `ailab-node22-v1`) and public GitHub Releases with SLSA Build Provenance verification (see `infra/updater/README.md` and `infra/selfhost/README.md`). This toolkit is retained solely for backward compatibility with legacy Ed25519 signed-feed deployments.
 
 The Release Toolkit is the compatibility and verification core for Release System V2.0. It preserves the signed manifest format and delegates signature verification to the same Update Agent implementation used on the production host.
 
-## Supported release path
+## Legacy signed-feed path
 
-- .github/workflows/release-v2.yml builds and tests private Core/Worker images, records immutable digests and SBOMs, then creates a private offline-signing artifact.
+- .github/workflows/release-v2.yml builds and tests Core/Worker images, records immutable digests and SBOMs, then creates an offline-signing artifact.
 - The owner signs that artifact on the approved offline workstation with the existing Ed25519 private key.
 - The admin console accepts only signed.json and verifies it with the trusted public key.
 - .github/workflows/publish-signed-release.yml verifies the envelope and existing signed history, stages the public feed and creates the release-repository PR.
