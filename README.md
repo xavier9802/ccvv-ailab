@@ -197,7 +197,7 @@ V0.8.0 不再把发行者签名作为管理员直装有状态插件的唯一途�
 | [Plugin ZIP / App ZIP 实现](packages/contracts/app-zip.mjs) | 包格式、校验与能力声明的实际代码 |
 | [Runtime SDK](sdk/native/README.md) | 应用身份、健康接口及批准能力 |
 | [Native Builder 3.0](apps/platform-web/public/developer/native-builder-guide.md) | 传统构建与签名 NPKG3 路线 |
-| [V0.7.0 专业开发规范](docs/archive/APP-DEVELOPMENT-STANDARD-V0.7.0.md) / [App ZIP 1.0 契约](docs/APP-ZIP-1.0.md) | 历史兼容参考；不能覆盖 V0.8.0 新插件规则 |
+| [V0.7.0 专业开发规范](docs/archive/APP-DEVELOPMENT-STANDARD-V0.7.0.md) / [App ZIP 1.0 契约](docs/APP-ZIP-1.0.md) | 历史兼容参考；不能覆盖 V1.0.0 新插件规则 |
 | [质量规范](docs/QUALITY_STANDARD.md) / [AGENTS.md](AGENTS.md) | Performance First、PWA 推荐实践及工程约束 |
 
 V1.0.0 专业开发规范、Plugin ZIP 2.0 契约、App Builder Skill、AGENTS.md 与快速指南统一采用新版开发流程。V0.7.0 文档仅供历史兼容参考；平台能力以实际代码和验证结果为准。
@@ -217,9 +217,9 @@ V1.0.0 专业开发规范、Plugin ZIP 2.0 契约、App Builder Skill、AGENTS.m
 
 默认生产目标：Linux / Docker Compose / PostgreSQL / Traefik。Core、Installer Worker 与宿主 Updater 职责分离；历史 CloudBase 适配器及旧 deployment-worker 已移除。
 
-- **已部署环境**：通过 [Deployment Center](infra/deployment-center/README.md) 检测版本或导入正式 ailab-deploy ZIP，完成预检后确认部署。标准制品包含 deployment.json 与 GitHub Attestation，按不可变镜像摘要拉取镜像。
+- **已部署环境**：优先使用已完成信任迁移的系统更新；如使用 [Deployment Center](infra/deployment-center/README.md)，仅导入对应版本正式 ailab-deploy ZIP，完成预检后确认部署。标准制品包含 deployment.json 与 GitHub Attestation，按不可变镜像摘要拉取镜像。
 - **新环境**：按 [Self-hosted 部署手册](infra/selfhost/README.md) 配置，完成备份、HTTPS、运行时及信任策略验收后启用安装器（默认关闭）。
-- **GitHub Release 更新**：V0.8.6 新增宿主来源证明验证，需独立初始化与真实宿主验收，详见 [Updater 手册](infra/updater/README.md)。
+- **GitHub Release 更新**：V1.0.0 延续 V0.8.6 引入的宿主来源证明验证，需独立初始化与真实宿主验收，详见 [Updater 手册](infra/updater/README.md)。
 - **故障恢复**：参考 [Updater 手册](infra/updater/README.md) 和 [安装器 Runbook](docs/INSTALLER-RUNBOOK.md)，保留现有数据库、配置、应用及平台 OTA 信任链。
 
 ### 发行状态（V1.0.0）
