@@ -1,4 +1,6 @@
-# AILAB Deployment Center V1.0
+# AILAB Deployment Center V1.0 (Legacy Direct-Deploy Compatibility)
+
+> **Status: Legacy Compatibility Tool.** Since V0.8.6 / V1.0.x, official upgrades use built-in **管理控制台 → 系统更新** backed by public GitHub Releases + public GHCR + host SLSA Provenance verification (see `infra/updater/README.md`), and fresh server installs use `infra/selfhost/scripts/ailab-host.sh init` (see `infra/selfhost/README.md`). This standalone Go service is kept for legacy Direct Deploy hosts only.
 
 An independent Go service + existing trusted host Updater Agent. Three inputs share preflight, backup, pull, switch, health check, and rollback. No new database, Docker socket in UI, signing key or cross-repository OTA publication for direct deployments.
 

@@ -1,4 +1,6 @@
-# V0.4.0-alpha WorkBuddy upgrade / acceptance
+# V0.4.0-alpha WorkBuddy upgrade / acceptance (Historical Archive)
+
+> **Historical Archive**: For current V1.0.x fresh-server deployment, plugin mode setup, diagnostics, and recovery, use [infra/selfhost/README.md](../infra/selfhost/README.md) (`ailab-host.sh init / doctor / backup`) and [infra/updater/README.md](../infra/updater/README.md). The steps below are preserved strictly as V0.4.0-alpha historical reference.
 
 Candidate, not yet production validated. Preserve existing project name `next-platform`, database volumes, routes, app IDs and site branding. Do not rerun configure.py on existing deployment. Snapshot DB, .env, routes, policy and old Core/Worker digests before upgrade. Keep old image and source. Upgrade is opt-in, NOT auto-enabled.
 

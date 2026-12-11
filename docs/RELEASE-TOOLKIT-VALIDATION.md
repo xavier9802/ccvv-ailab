@@ -1,6 +1,8 @@
-# CCVV AILAB V5 — Release Toolkit 1.0 candidate
+# CCVV AILAB V5 — Release Toolkit 1.0 candidate（历史归档）
 
-基线：`CCVV-AILAB-V5-blue-orbit-update-ecosystem.zip`；直接解包修改原 Core，不改变内部版本号、NPKG、Blue Orbit 或 NPAS。新增 CLI、构建工具、GitHub Actions、公开 Pages 模板、审核策略和测试。Updater 增加可选来源路径，旧配置默认不变。源代码及签名密钥不得公开。
+> **历史归档声明**：本文记录早期 V5 候选阶段的 Release Toolkit 测试状态。当前主仓与 GHCR 镜像已公开，现行发版以 `.github/workflows/release-images.yml` 和公开 GitHub Releases（SLSA v1 来源证明）为准。
+
+基线：`CCVV-AILAB-V5-blue-orbit-update-ecosystem.zip`；直接解包修改原 Core，不改变内部版本号、NPKG、Blue Orbit 或 NPAS。新增 CLI、构建工具、GitHub Actions、公开 Pages 模板、审核策略和测试。Updater 增加可选来源路径，旧配置默认不变。签名密钥不得公开。
 
 | 检测项 | 结果 | 实际范围 |
 |---|---|---|

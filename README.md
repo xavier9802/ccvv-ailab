@@ -204,10 +204,10 @@ V0.8.0 不再把发行者签名作为管理员直装有状态插件的唯一途�
 | [Plugin ZIP / App ZIP 实现](packages/contracts/app-zip.mjs) | 包格式、校验与能力声明的实际代码 |
 | [Runtime SDK](sdk/native/README.md) | 应用身份、健康接口及批准能力 |
 | [Native Builder 3.0](apps/platform-web/public/developer/native-builder-guide.md) | 传统构建与签名 NPKG3 路线 |
-| [V0.7.0 专业开发规范](docs/archive/APP-DEVELOPMENT-STANDARD-V0.7.0.md) / [App ZIP 1.0 契约](docs/APP-ZIP-1.0.md) | 历史兼容参考；不能覆盖 V1.0.0 新插件规则 |
+| [V0.7.0 专业开发规范](docs/archive/APP-DEVELOPMENT-STANDARD-V0.7.0.md) / [App ZIP 1.0 契约](docs/APP-ZIP-1.0.md) | 历史兼容参考；不能覆盖 V1.0.x 新插件规则 |
 | [质量规范](docs/QUALITY_STANDARD.md) / [AGENTS.md](AGENTS.md) | Performance First、PWA 推荐实践及工程约束 |
 
-V1.0.0 专业开发规范、Plugin ZIP 2.0 契约、App Builder Skill、AGENTS.md 与快速指南统一采用新版开发流程。V0.7.0 文档仅供历史兼容参考；平台能力以实际代码和验证结果为准。
+V1.0.2 专业开发规范、Plugin ZIP 2.0 契约、App Builder Skill、AGENTS.md 与快速指南统一采用新版开发流程。V0.7.0 文档仅供历史兼容参考；平台能力以实际代码和验证结果为准。
 
 ## 应用交付与平台发行
 
@@ -235,7 +235,7 @@ V1.0.0 专业开发规范、Plugin ZIP 2.0 契约、App Builder Skill、AGENTS.m
 ### 发行状态（V1.0.2）
 
 - [正式 GitHub Release v1.0.2](https://github.com/xavier9802/ccvv-ailab/releases/tag/v1.0.2) 已发布，包含不可变 `Core` / `Worker` / `Plugin Runtime (ailab-node22-v1)` 三镜像摘要、`ailab-release.json`（format 2）与 SLSA v1 来源证明文件（`ailab-release.attestation.jsonl`）；[发行工作流](https://github.com/xavier9802/ccvv-ailab/actions/runs/48696664614) 通过。
-- `ghcr.io/xavier9802/ailab-node22-v1` 公开可拉取，且与 `v1.0.1` 复用完全相同的稳定底座摘要，常规版本更新不会增加老宿主机 Runtime 磁盘占用。
+- GHCR 三大核心镜像（`ccvv-ailab-core`、`ccvv-ailab-worker`、`ailab-node22-v1`）均已公开可匿名拉取；且 `ailab-node22-v1` 跨常规版本复用完全相同的稳定底座摘要，不会增加老宿主机 Runtime 磁盘占用。
 - [自托管镜像归档构建](https://github.com/xavier9802/ccvv-ailab/actions/workflows/ailab-v070-release.yml) 从源码版本自动生成 `CCVV-AILAB-v<version>-selfhost-amd64` 制品（tar.gz + SHA256），仅作为离线参考包，**不是在线升级包或 Direct Deploy ZIP**。
 - 历史发行记录及版本演进参见 [CHANGELOG](CHANGELOG.md) 和 [Releases](https://github.com/xavier9802/ccvv-ailab/releases)。
 
@@ -278,6 +278,6 @@ docs/                     版本化规范
 
 CCVV AILAB 为对外品牌，Next Platform 为内部开发代号。项目并非 Vercel / Next.js 官方产品，也非 nextjs/saas-starter 的完整 Fork。上游参考基线为 nextjs/saas-starter 提交 6e33e58b1e553a41fe22e6b941a7229a002de361；第三方归属以原始许可与 NOTICE 为准。
 
-原创部分尚未选定或批准公开许可；仓库可访问不等于开源授权。请阅读 [LICENSE](LICENSE)、[NOTICE](NOTICE)、[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)、[COMPLIANCE.md](COMPLIANCE.md) 和 [TRADEMARK.md)。对外分发需权利人批准及真实依赖、镜像、素材权利审核。
+主仓代码、GitHub Releases 与 GHCR 核心镜像当前公开用于查看与自托管部署，但原创部分尚未选定或批准公开开源许可（保留所有权利；仓库可访问不等于授予开源二次分发授权）。请阅读 [LICENSE](LICENSE)、[NOTICE](NOTICE)、[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)、[COMPLIANCE.md](COMPLIANCE.md) 和 [TRADEMARK.md](TRADEMARK.md)。对外商业或开源再分发需权利人另行批准。
 
 历史版本介绍可在 Git 提交记录及相应版本文档查阅。当前开发以 V1.0.2 实际代码、[专业开发规范](docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md)、[Plugin ZIP 2.0 契约](docs/PLUGIN-ZIP-2.0.md) 与 [自托管新机部署手册](infra/selfhost/README.md) 为准；历史规范用于兼容参考。

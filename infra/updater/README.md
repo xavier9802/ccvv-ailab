@@ -1,16 +1,18 @@
-# AILAB Update Engine — V0.8.5+
+# AILAB Update Engine — V1.0.x
 
-## Recommended Mode: GitHub Release + Immutable GHCR + Host SLSA Attestation Verification
+## Recommended Mode: GitHub Release + Immutable Public GHCR + Host SLSA Attestation Verification
 
-Self-hosted instances can upgrade directly from official GitHub Releases without offline Ed25519 private keys, monotonic feed sequences, or manual `direct-deploy.json` baseline maintenance, while preserving full cryptographic provenance verification:
+Self-hosted instances upgrade directly from official public GitHub Releases (`xavier9802/ccvv-ailab`) and public GHCR images (`ccvv-ailab-core`, `ccvv-ailab-worker`, `ailab-node22-v1`) without offline Ed25519 private keys, monotonic feed sequences, or manual `direct-deploy.json` baseline maintenance, while preserving full cryptographic provenance verification:
 
-1. **Publish**: Pushing a Git tag (`vX.Y.Z`) or triggering `workflow_dispatch` on `refs/heads/main` runs `.github/workflows/release-images.yml`, which pushes immutable `linux/amd64` `core` & `worker` images to GHCR (`@sha256:...`), generates `ailab-release.json`, signs SLSA Build Provenance via `actions/attest-build-provenance`, verifies it in CI, and uploads both `ailab-release.json` and `ailab-release.attestation.jsonl` to the GitHub Release.
+1. **Publish**: Pushing a Git tag (`vX.Y.Z`) or triggering `workflow_dispatch` on `refs/heads/main` runs `.github/workflows/release-images.yml`, which pushes immutable `linux/amd64` `core` & `worker` images to public GHCR (`@sha256:...`), reuses (or builds when changed) the pinned stable `ailab-node22-v1` plugin runtime digest, generates `ailab-release.json` (format 2 with `core`/`worker`/`runtime`), signs SLSA Build Provenance via `actions/attest-build-provenance`, verifies it in CI, and uploads both `ailab-release.json` and `ailab-release.attestation.jsonl` to the public GitHub Release.
 2. **Host cryptographic verification**: Before accepting any release (online or offline), `agent.py` verifies `ailab-release.json` against `ailab-release.attestation.jsonl` using root-owned `/usr/bin/gh attestation verify` and `/var/lib/ailab-updater/direct-trusted-root.jsonl` — pinning exact repository ID (`1485355549`), exact signer workflow (`.github/workflows/release-images.yml`), exact `sourceCommit`, restricted `sourceRef` (`refs/heads/main` or `refs/tags/<tag>`), hosted runners only, and approved GHCR image repositories.
-3. **One-time host setup (WorkBuddy / root)**:
-   ```sh
-   sudo bash infra/selfhost/scripts/enable-updater.sh --approve
-   ```
-   This verifies `/usr/bin/gh`, reuses or initializes `/var/lib/ailab-updater/direct-trusted-root.jsonl`, switches `/var/lib/ailab-updater/config.json` to `github-release`, enables `ailab-updater.service`, sets `NP_UPDATE_ENABLED=true`, and recreates `core` using the exact active Compose overlay.
+3. **One-time host setup (fresh server or migration)**:
+   - Fresh server: `sudo bash infra/selfhost/scripts/ailab-host.sh init` enables the updater automatically (see `infra/selfhost/README.md`).
+   - Existing host migration:
+     ```sh
+     sudo bash infra/selfhost/scripts/enable-updater.sh --approve
+     ```
+   This verifies `/usr/bin/gh`, reuses or initializes `/var/lib/ailab-updater/direct-trusted-root.jsonl`, switches `/var/lib/ailab-updater/config.json` to `github-release`, enables `ailab-updater.service`, sets `NP_UPDATE_ENABLED=true`, and recreates `core`.
 4. **Upgrade or Rollback**:
    - **Admin UI**: Open **管理控制台 → 系统更新** → **检查最新版本** → **立即更新** (or **恢复上一版本**).
    - **Host CLI**:
@@ -22,7 +24,9 @@ Self-hosted instances can upgrade directly from official GitHub Releases without
 
 ---
 
-## Legacy OTA Signed Feed & Direct Deploy Mode (V5 baseline)
+## Legacy OTA Signed Feed Mode (Historical Compatibility Reference Only)
+
+> **Historical note**: The section below documents the pre-V0.8.6 offline Ed25519 signed-feed OTA workflow kept strictly for backward compatibility with older hosts. Current production releases (`v0.9.0+` / `v1.0.x`) use the public GitHub Release + SLSA Provenance mode above.
 
 
 This overlay preserves the V5 Blue Orbit/NPAS 2.1 baseline. Core, Worker and an approved runtime can be upgraded through **管理控制台 → 系统更新**. The agent is a dedicated **host systemd service**, not the container agent mentioned in the earlier implementation record. It is a high-trust root service (Docker administration is host-equivalent). Only a read-only Unix socket directory is mounted into Core. The updater itself, Compose definitions, PostgreSQL major versions, Traefik, and OS packages still require reviewed operator maintenance.
@@ -30,7 +34,7 @@ This overlay preserves the V5 Blue Orbit/NPAS 2.1 baseline. Core, Worker and an 
 ## One-time installation (WorkBuddy, staging first)
 
 1. Back up the existing server using its actual verified procedure. Record existing Compose project name, exact paths and active optional profiles. This implementation is for the included Compose `name: next-platform`; custom project names, nonstandard `.env` syntax, unrecognized overlays, and non-AMD64 installations require operator review. Preserve existing volumes, routes, domain, configuration and business apps. Do not run `configure.py` against an existing install.
-2. Build Core and Worker on an external Linux/amd64 builder using frozen dependencies. Run `pnpm typecheck`, `pnpm build`, `pnpm test:local`, `pnpm test:selfhost`, `pnpm test:installer`, `pnpm test:updater`, `pnpm test:schema`, and license gates. Produce actual OCI single-platform digest references and SBOM. The supplied CI workflow does not publish automatically. Do not publish without authorization. No complete image or real release server is included in this source package.
+2. (Legacy manual build path) Build Core and Worker on an external Linux/amd64 builder using frozen dependencies. Run `pnpm typecheck`, `pnpm build`, `pnpm test:local`, `pnpm test:selfhost`, `pnpm test:installer`, `pnpm test:updater`, `pnpm test:schema`, and license gates. For the current automated public release workflow, use `.github/workflows/release-images.yml` described at the top of this document.
 3. Update the existing deployment's `compose.yaml` with the new Core environment and read-only IPC mount; retain the existing database overlay if enabled. Do not overwrite an independently customized Compose blindly. Deploy the reviewed Core and Worker image refs once with `NP_UPDATE_ENABLED=false`. Verify existing apps, DB, HTTPS, login, and installation. If a Worker is active, update it to the reviewed current source as part of the one-time transition, using the existing maintenance procedure.
 4. On an approved offline signing machine, generate an Ed25519 keypair (private key never on the server):
 

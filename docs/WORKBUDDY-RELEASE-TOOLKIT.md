@@ -1,4 +1,9 @@
-# WorkBuddy：CCVV AILAB 发行工具链初始化
+# WorkBuddy：CCVV AILAB 发行工具链初始化（历史归档）
+
+> **历史归档声明**：本文对应早期私有仓库 + 离线 Ed25519 签名 + `release-candidate.yml`（已退役）发行方案。  
+> **现行方案（V1.0.x）**：主仓 `xavier9802/ccvv-ailab` 与 GHCR 核心镜像（`core` / `worker` / `ailab-node22-v1`）均已公开，请使用 `.github/workflows/release-images.yml`、`infra/selfhost/README.md` 与 `infra/updater/README.md`。
+
+以下为历史归档内容：
 
 以本包为唯一源码基线，读取 Core `infra/release-toolkit/README.md`、`infra/updater/README.md`、根 `RELEASE-TOOLKIT-VALIDATION.md`。目标是建立真实私有 GitHub 构建仓库、私有 GHCR、公开但只含签名清单的 Pages 发行站点，并实际完成一条测试版本发行→后台升级→回滚链路。禁止未经所有者明确授权创建外部仓库、公开任何内容或产生费用；只请求非敏感的 GitHub owner、仓库及更新域名，使用已经授权的凭证，禁止要求用户粘贴私钥、PAT 到聊天。
 
