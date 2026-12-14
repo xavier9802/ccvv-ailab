@@ -1,16 +1,21 @@
-# CCVV AILAB
+# OpenInfinite
 
-**面向 Next.js 的轻量级应用管理与运行平台**
+**AI Native Application Platform · 面向 Next.js 的轻量级自托管应用基础设施（CCVV 出品，原工程代号 CCVV AILAB）**
 
-![Version](https://img.shields.io/badge/version-V1.0.2-2563eb) ![Runtime](https://img.shields.io/badge/runtime-Node.js%2022-43853d) ![Delivery](https://img.shields.io/badge/app%20delivery-Plugin%20ZIP%202.0-64748b)
+![Version](https://img.shields.io/badge/version-V1.0.4-2563eb) ![Runtime](https://img.shields.io/badge/runtime-Node.js%2022-43853d) ![Delivery](https://img.shields.io/badge/app%20delivery-Plugin%20ZIP%202.0-64748b)
 
-CCVV AILAB 将独立开发的 Next.js 应用集中到统一门户与管理后台，提供标准插件包、受控运行环境、应用生命周期管理、新服务器一键装机及 SLSA 验签在线更新能力。面向个人开发者、团队与 AI Coding Agent，支持自托管部署。
+OpenInfinite 将独立开发的 Next.js 应用集中到统一门户、独立应用中心与管理后台，提供标准插件包、受控运行环境、统一 AI 网关、统一身份认证、新服务器一键装机及 SLSA 验签在线更新能力。面向个人开发者、团队与 AI Coding Agent，支持自托管部署。
 
-**当前源码版本：V1.0.2 · Plugin ZIP 2.0（ABI 1.0.x）。** 借鉴 Discuz! 插件开发体验：开发者在自己的环境中开发、构建并打包 Next.js 插件，管理员在 AILAB 后台上传 ZIP（或通过单应用发布令牌 `ailab deploy` 一键推送）、确认权限并上线。普通插件无需发行者签名；有状态插件、统一 AI 网关与微信统一登录均在宿主策略允许且管理员确认后免签名直装。
+**当前源码版本：V1.0.4 · Plugin ZIP 2.0（ABI 1.0.x）。** 为保证老节点平滑升级与现有工具链兼容，代码仓库、GHCR 镜像与 CLI 保留历史工程名 `ccvv-ailab` / `ailab`。借鉴 Discuz! 插件开发体验：开发者在自己的环境中开发、构建并打包 Next.js 插件，管理员在后台上传 ZIP（或通过单应用发布令牌 `ailab deploy` 一键推送）、确认权限并上线。普通插件无需发行者签名；有状态插件、统一 AI 网关与微信统一登录均在宿主策略允许且管理员确认后免签名直装。
 
-[新服务器一键部署](infra/selfhost/README.md) · [专业开发规范 V1.0.2](docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md) · [Plugin ZIP 2.0 契约](docs/PLUGIN-ZIP-2.0.md) · [快速开发指南](apps/platform-web/public/developer/app-zip-guide.md) · [App Builder Skill](.agents/skills/ailab-app-builder/SKILL.md) · [开发者入口](apps/platform-web/public/developer/guide.md) · [更新日志](CHANGELOG.md)
+[新服务器一键部署](infra/selfhost/README.md) · [专业开发规范](docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md) · [Plugin ZIP 2.0 契约](docs/PLUGIN-ZIP-2.0.md) · [快速开发指南](apps/platform-web/public/developer/app-zip-guide.md) · [App Builder Skill](.agents/skills/ailab-app-builder/SKILL.md) · [开发者入口](apps/platform-web/public/developer/guide.md) · [更新日志](CHANGELOG.md)
 
-## V1.0.1 / V1.0.2 更新内容
+## V1.0.4 更新内容
+
+- **正式对外发布名调整为 OpenInfinite**：门户、页面元数据、管理控制台、统一 SSO 登录页及 GitHub Release 标题统一启用 **OpenInfinite**（CCVV 出品）；底层仓库、镜像地址、更新清单 `product` 字段与 `1.0.x` 插件协议保持 100% 向后兼容。
+- **全新 OpenInfinite 门户页（`/`）与独立应用中心（`/applications`）**：完整适配 `OpenInfinite-Website-V1.1` 极简工程视觉体系（CCVV 横式矢量标志、等轴测系统结构图、6 项核心能力矩阵、5 步交互式 Agent 工作流终端、分层架构图与自托管一键安装命令），并在 `/applications` 路由接入实时 `/api/platform` 公开应用目录（支持卡片/列表双视图、实时检索、分类筛选、路径复制与图标兜底），与 `/admin` 控制台样式完全隔离且兼容现有宿主机 Traefik 路由规则。
+
+## V1.0.1 / V1.0.2 / V1.0.3 更新内容
 
 - **新服务器两行命令一键部署（`ailab-host.sh init`）**：统一 `preflight` / 幂等 `init` / 增强 `doctor` / `backup` 宿主入口，自动识别 `2C2G / 4C8G / 8C16G` 规格档位，通过 [resolve-release.py](infra/selfhost/scripts/resolve-release.py) 复用 `agent.py` 校验 GitHub Release SLSA 来源证明并自动拉取 `Core / Worker / Runtime` 不可变摘要，彻底告别手填镜像摘要；支持交互向导与非交互 `--password-file` 自动化部署，中断后修正网络/DNS 可直接重跑续装且绝不覆盖已有 `.env`。
 - **固定底座 Runtime 自动发版且跨版本零磁盘膨胀**：[Dockerfile.runtime](Dockerfile.runtime) 锁定 Node.js 22 审核底座摘要，[release-images.yml](.github/workflows/release-images.yml) 每次发版先检查 GHCR 指纹，底座未变时直接复用同一 `ghcr.io/xavier9802/ailab-node22-v1@sha256:...` 摘要写入 `ailab-release.json`（format 2），新机开箱即可直装动态插件，老机日常升级零额外 Runtime 磁盘占用且永不触发 `runtimeHistory` 上限。

@@ -9,6 +9,7 @@ import UpdatePanel from './update-panel';
 import ReleaseCenterPanel from './release-center-panel';
 import { readUpdateResponse } from '../lib/update-response.mjs';
 import { adminEntry } from '../../../packages/contracts/routing.mjs';
+import { PLATFORM_VERSION } from '../../../packages/contracts/version.mjs';
 
 type Manifest = ConsoleManifest;
 type Job = {
@@ -471,10 +472,10 @@ export default function Console() {
         void run('login', { name: f.get('name'), password: f.get('password') });
       }}
     >
-      <a className="login-brand" href="/" aria-label="CCVV AILAB 首页">
+      <a className="login-brand" href="/" aria-label="OpenInfinite 首页">
         <img src="/mark.svg" width="58" height="44" alt="" />
         <span className="brand-wordmark">
-          CCVV <b>AILAB</b>
+          Open<b>Infinite</b>
         </span>
       </a>
       <h1>登录管理控制台</h1>
@@ -499,7 +500,7 @@ export default function Console() {
       <div className="loginwrap">
         <div className="login-intro">
           <img src="/mark.svg" alt="" width="90" height="68" />
-          <span>CCVV AILAB / APPLICATION LAB</span>
+          <span>CCVV / OPENINFINITE</span>
           <h2>
             让每一个想法，
             <br />
@@ -525,8 +526,8 @@ export default function Console() {
         <div className="panel login">
           <h2>当前为普通用户</h2>
           <p>你可以访问已发布的应用目录。</p>
-          <a href="/" className="button primary">
-            进入门户
+          <a href="/applications" className="button primary">
+            进入应用中心
           </a>
           <button className="secondary" onClick={() => void run('logout')}>
             退出登录
@@ -547,8 +548,8 @@ export default function Console() {
             <img src="/mark.svg" alt="" width="32" height="32" />
           </span>
           <span className="brand-wordmark">
-            CCVV <b>AILAB</b>
-            <small>APPLICATION LAB</small>
+            Open<b>Infinite</b>
+            <small>BY CCVV</small>
           </span>
         </a>
         <div className="navlabel">工作空间</div>
@@ -633,7 +634,7 @@ export default function Console() {
                   ? '统一管理已安装插件、外部应用与平台运行状态。'
                   : page === 'apps'
                     ? '一站式上传插件包、启停更新、调整门户展示及清理应用。'
-                    : 'CCVV AILAB 控制面 · 极简插件化自托管平台'}
+                    : 'OpenInfinite 控制面 · 极简插件化自托管平台'}
               </p>
             </div>
             {page === 'overview' && (
@@ -651,7 +652,7 @@ export default function Console() {
               <section className="workspace-hero">
                 <div>
                   <span className="eyebrow">PLUGIN ZIP 2.0 · SELF-HOSTED</span>
-                  <h2>欢迎使用 CCVV AILAB</h2>
+                  <h2>欢迎使用 OpenInfinite</h2>
                   <p>直接上传 `ailab pack` 打包的标准 `.zip` 插件即可一键上线，容器隔离、免签名、支持独立数据库与持久化存储。</p>
                   <button className="primary" onClick={() => setPage('apps')}>
                     <Icon name="plus" /> 前往应用管理
@@ -972,7 +973,7 @@ export default function Console() {
             <section className="panel section">
               <h2>插件与开发规范（Plugin ZIP 2.0）</h2>
               <p>
-                CCVV AILAB 采用对标 Discuz! 的极简插件包协议：使用标准 Next.js standalone 工程，根目录只需一份
+                OpenInfinite 采用对标 Discuz! 的极简插件包协议：使用标准 Next.js standalone 工程，根目录只需一份
                 <code>ailab.json</code>（必填仅 <code>slug</code>、<code>name</code>、<code>version</code>
                 ，可选声明 <code>adminPath</code>、<code>config</code> 与 <code>capabilities</code>），无需签名、无需手填镜像摘要，支持在
                 macOS / Windows / Linux 上一键打包上传。
@@ -1047,7 +1048,7 @@ export default function Console() {
             <section className="panel section">
               <h2>系统信息</h2>
               {[
-                ['平台版本', installedVersion ? `v${installedVersion}` : 'v1.0.0'],
+                ['平台版本', installedVersion ? `v${installedVersion}` : `v${PLATFORM_VERSION}`],
                 ['应用交付标准', 'Plugin ZIP 2.0 (ailab.json · 免签名沙箱运行，兼容 App ZIP 1.0 / NPKG)'],
                 ['生产数据库', 'PostgreSQL（支持应用级独立隔离库自动分配）'],
                 ['加密配置通道', '自动启用（浏览器端公钥加密提交，容器只读挂载）'],
@@ -1199,7 +1200,7 @@ export default function Console() {
           )}
 
           <footer>
-            CCVV AILAB <span>Self-Hosted Lite · Docker · PostgreSQL</span>
+            OpenInfinite <span>A CCVV Product · Self-Hosted · Docker · PostgreSQL</span>
           </footer>
         </main>
       </div>
@@ -1432,7 +1433,7 @@ export default function Console() {
             {modal === 'delete' && (
               <div>
                 <p>
-                  永久删除将清除该应用在 CCVV AILAB 中的目录记录、旧版配置、发行元数据和历史任务记录，不会删除外部业务数据库。
+                  永久删除将清除该应用在 OpenInfinite 中的目录记录、旧版配置、发行元数据和历史任务记录，不会删除外部业务数据库。
                 </p>
                 {!deletePlan ? (
                   <p>正在检查应用状态、运行资源和路由依赖…</p>

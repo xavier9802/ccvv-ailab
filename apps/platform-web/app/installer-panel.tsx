@@ -823,7 +823,7 @@ export default function InstallerPanel({
 
           <label>
             <input type="checkbox" checked={trusted} onChange={(e) => setTrusted(e.target.checked)} />{' '}
-            我已确认应用来源并允许其在 AILAB 隔离运行环境中执行。
+            我已确认应用来源并允许其在 OpenInfinite 隔离运行环境中执行。
           </label>
 
           {busy && <progress max={1} value={progress} style={{ width: '100%' }} />}
