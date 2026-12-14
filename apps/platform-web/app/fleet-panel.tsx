@@ -299,7 +299,7 @@ export default function FleetPanel() {
       </div>
 
       <h3>节点运行状态</h3>
-      {!nodes.length && <p className="muted">尚未接入额外节点，当前 AILAB 单机安装能力不受影响。</p>}
+      {!nodes.length && <p className="muted">尚未接入额外节点，当前 OpenInfinite 单机安装能力不受影响。</p>}
       {nodes.map((n) => (
         <div className="release-block" key={n.id}>
           <div className="sectionhead">

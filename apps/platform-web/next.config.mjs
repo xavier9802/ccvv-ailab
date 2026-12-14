@@ -4,6 +4,15 @@ export default {
   outputFileTracingRoot: fileURLToPath(new URL('../..', import.meta.url)),
   poweredByHeader: false,
   serverExternalPackages: ['postgres'],
+  async redirects() {
+    return [
+      {
+        source: '/apps',
+        destination: '/applications',
+        permanent: false,
+      },
+    ];
+  },
   async rewrites() {
     return [
       {

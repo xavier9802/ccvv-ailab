@@ -1,9 +1,9 @@
 {
-  "version": "1.0.3",
+  "version": "1.0.4",
   "channel": "stable",
   "stage": "stable",
   "worker": true,
-  "notes": "CCVV AILAB V1.0.3：全新「呼吸感旗舰蓝图」首页视觉改版（居中旗舰首屏 + 全景 5 视图控制平面 + 应用中心卡片/列表双视图切换 + ⌘K 快捷检索 + 交互式 SVG 自托管架构拓扑），同时修复应用图标 404 时自动回退几何矢量徽标，并与管理控制台样式完全隔离。",
+  "notes": "OpenInfinite V1.0.4：正式对外更名为 OpenInfinite（CCVV 出品），基于 OpenInfinite-Website-V1.1 极简工程原型全新适配并替换门户首页（/）与独立实时应用中心（/applications），接入真实 /api/platform 公共目录投影、卡片/列表双视图切换、搜索分类与路径复制，保持 1.0.x 插件 ABI、Traefik 路由与更新代理 100% 向后兼容。",
   "rollbackCompatible": true,
   "waivers": {},
   "catchupCompatibility": null

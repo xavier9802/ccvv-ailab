@@ -217,7 +217,7 @@ jobs:
           runtime_ref = f"{os.environ['RUNTIME_REPO']}@{runtime_digest}"
           notes = os.environ.get('INPUT_NOTES', '').strip()
           if not notes:
-              notes = f"CCVV AILAB {os.environ['RELEASE_TAG']} ({os.environ['COMMIT_SHA'][:12]})"
+              notes = f"OpenInfinite {os.environ['RELEASE_TAG']} ({os.environ['COMMIT_SHA'][:12]})"
 
           manifest = {
               'format': 2,
@@ -275,7 +275,7 @@ jobs:
           RUNTIME_REF: ${{ steps.meta.outputs.runtime_repo }}@${{ steps.runtime_check.outputs.reused == 'true' && steps.runtime_check.outputs.digest || steps.runtime_build.outputs.digest }}
         run: |
           cat > release-body.md <<EOF
-          ## CCVV AILAB ${RELEASE_TAG}
+          ## OpenInfinite ${RELEASE_TAG}
 
           ### Immutable GHCR Images (linux/amd64)
           - **Core**: \`${CORE_REF}\`
@@ -305,7 +305,7 @@ jobs:
               EXTRA_FLAGS="--prerelease"
             fi
             gh release create "${RELEASE_TAG}" ailab-release.json ailab-release.attestation.jsonl \
-              --title "CCVV AILAB ${RELEASE_TAG}" \
+              --title "OpenInfinite ${RELEASE_TAG}" \
               --notes-file release-body.md \
               ${EXTRA_FLAGS}
           fi
