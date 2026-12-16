@@ -361,7 +361,7 @@ export function normalizePluginManifest(m, { detectedEntrypoint } = {}) {
   if (m.kind !== undefined && m.kind !== 'native') {
     fail('APP_ZIP_MANIFEST_INVALID');
   }
-  if (m.platform !== undefined && !['0.8.x', '0.9.x', '1.0.x'].includes(m.platform)) {
+  if (m.platform !== undefined && !['0.8.x', '0.9.x', '1.0.x', '1.1.x'].includes(m.platform)) {
     fail('APP_ZIP_MANIFEST_INVALID');
   }
   if (m.runtime !== undefined && !['node22', 'ailab-node22-v1'].includes(m.runtime)) {

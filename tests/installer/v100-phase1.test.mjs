@@ -46,13 +46,14 @@ test('v1.0.0 Phase 1: Plugin ZIP 2.0 accepts platform 1.0.x and flexible resourc
 test('v1.0.0 Phase 1: hostCapacityLimits supports profile presets (lite-2c2g, standard-4c8g, pro-8c16g) and env overrides', async () => {
   const lite = hostCapacityLimits({});
   assert.equal(lite.profile, 'lite-2c2g');
-  assert.equal(lite.maxApps, 4);
+  assert.equal(lite.maxApps, 0);
+  assert.equal(lite.maxInstalled, 0);
   assert.equal(lite.maxMemoryMiB, 1024);
   assert.equal(lite.maxAppMemoryMiB, 512);
 
   const std = hostCapacityLimits({ NP_HOST_PROFILE: 'standard-4c8g' });
   assert.equal(std.profile, 'standard-4c8g');
-  assert.equal(std.maxApps, 12);
+  assert.equal(std.maxApps, 0);
   assert.equal(std.maxMemoryMiB, 5120);
   assert.equal(std.maxAppMemoryMiB, 2048);
 
@@ -64,8 +65,15 @@ test('v1.0.0 Phase 1: hostCapacityLimits supports profile presets (lite-2c2g, st
   assert.equal(custom.maxApps, 6);
   assert.equal(custom.maxMemoryMiB, 2048);
 
-  const parsed = parseMemInfo('MemTotal:        2048000 kB\nMemFree:          123456 kB\nMemAvailable:    1024000 kB\n');
-  assert.deepEqual(parsed, { memTotalMiB: 2000, memAvailableMiB: 1000 });
+  const parsed = parseMemInfo(
+    'MemTotal:        2048000 kB\nMemFree:          123456 kB\nMemAvailable:    1024000 kB\nSwapTotal:       1048576 kB\nSwapFree:         524288 kB\n'
+  );
+  assert.deepEqual(parsed, {
+    memTotalMiB: 2000,
+    memAvailableMiB: 1000,
+    swapTotalMiB: 1024,
+    swapFreeMiB: 512,
+  });
 
   await checkCapacity(
     { memory: 512, cpu: 1.0 },
@@ -155,7 +163,7 @@ test('v1.0.0 Phase 1: resourceSummary and update-resources validate host profile
     { NP_HOST_PROFILE: 'lite-2c2g' },
     { memTotalMiB: 2048, memAvailableMiB: 1200 }
   );
-  assert.equal(summary.limit.containers, 4);
+  assert.equal(summary.limit.containers, 0);
   assert.equal(summary.limit.memoryMiB, 1024);
   assert.equal(summary.reserved.containers, 2);
   assert.equal(summary.reserved.memoryMiB, 512);

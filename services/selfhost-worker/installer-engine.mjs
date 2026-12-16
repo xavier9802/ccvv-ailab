@@ -259,13 +259,16 @@ export function nativeCommand(s) {
   ];
 }
 
-export function nativeArgs(s, instance, hostRoot) {
+export function nativeArgs(s, instance, hostRoot, opts = {}) {
   validateHostRoot(hostRoot);
   const source = join(hostRoot, 'releases', s.slug, s.version, 'payload');
   const layout = nativeLayout(s.entrypoint);
   const workdir = layout.root ? '/app/' + layout.root : '/app';
+  const createOnly = opts.createOnly === true || s.database === 'postgresql';
+  const swapMiB = Number.isInteger(opts.swapMiB) && opts.swapMiB > 0 ? opts.swapMiB : 0;
+  const heapMiB = Math.max(96, Math.floor((Number(s.memory) || 256) * 0.68));
   const args = [
-    ...(s.database === 'postgresql' ? ['create'] : ['run', '--detach']),
+    ...(createOnly ? ['create'] : ['run', '--detach']),
     '--name',
     containerName(s),
     '--network',
@@ -283,10 +286,12 @@ export function nativeArgs(s, instance, hostRoot) {
     'no-new-privileges=true',
     '--pids-limit',
     '96',
+    '--oom-score-adj',
+    '300',
     '--memory',
     `${s.memory}m`,
     '--memory-swap',
-    `${s.memory}m`,
+    `${s.memory + swapMiB}m`,
     '--cpus',
     String(s.cpu),
     '--restart',
@@ -309,6 +314,8 @@ export function nativeArgs(s, instance, hostRoot) {
     'HOSTNAME=0.0.0.0',
     '--env',
     'NODE_ENV=production',
+    '--env',
+    `NODE_OPTIONS=--max-old-space-size=${heapMiB}`,
     '--entrypoint',
     'node',
   ];
@@ -486,13 +493,24 @@ export function assertNative(c, s, instance, hostRoot) {
   return c;
 }
 
-function buildInstallerRoute(s, origin, { withCompress = true } = {}) {
+function buildInstallerRoute(s, origin, { withCompress = true, accessMode = 'public' } = {}) {
   const c = routeConfig(s, origin);
   if (s.kind === 'static') {
     c.http.services[containerName(s)].loadBalancer.servers = [{ url: 'http://installer-static:8080' }];
   }
   const middlewares = {};
   const names = [];
+  if (accessMode && accessMode !== 'public') {
+    const authName = containerName(s) + '-auth';
+    middlewares[authName] = {
+      forwardAuth: {
+        address: 'http://core:3000/api/identity/forward-auth',
+        trustForwardHeader: true,
+        authResponseHeaders: ['X-AILAB-User-Id', 'X-AILAB-User-Name', 'X-AILAB-User-Role', 'X-AILAB-Access-Mode'],
+      },
+    };
+    names.push(authName);
+  }
   if (withCompress) {
     const compName = containerName(s) + '-compress';
     middlewares[compName] = { compress: {} };
@@ -510,8 +528,8 @@ function buildInstallerRoute(s, origin, { withCompress = true } = {}) {
   return c;
 }
 
-export function installerRoute(s, origin) {
-  return buildInstallerRoute(s, origin, { withCompress: true });
+export function installerRoute(s, origin, opts = {}) {
+  return buildInstallerRoute(s, origin, { withCompress: true, ...opts });
 }
 
 export function legacyInstallerRoute(s, origin) {
@@ -520,9 +538,10 @@ export function legacyInstallerRoute(s, origin) {
 
 export function installerRoutes(origin, dir = '/routes') {
   const path = (s) => join(dir, `${containerName(s)}.yml`);
-  const body = (s) => JSON.stringify(installerRoute(s, origin), null, 2) + '\n';
+  const body = (s, opts = {}) => JSON.stringify(installerRoute(s, origin, opts), null, 2) + '\n';
   const legacyBody = (s) => JSON.stringify(legacyInstallerRoute(s, origin), null, 2) + '\n';
-  const matchesOwned = (raw, s) => raw === body(s) || raw === legacyBody(s);
+  const authBody = (s) => body(s, { accessMode: 'authenticated' });
+  const matchesOwned = (raw, s) => raw === body(s) || raw === legacyBody(s) || raw === authBody(s);
   const read = async (s) => {
     try {
       return await readFile(path(s), 'utf8');
@@ -534,16 +553,30 @@ export function installerRoutes(origin, dir = '/routes') {
   return {
     exists: async (s) => (await read(s)) !== null,
     owned: async (s) => matchesOwned(await read(s), s),
-    publish: async (s) => {
+    publish: async (s, opts = {}) => {
       if ((await read(s)) !== null) fail('ROUTE_CONFLICT');
       const tmp = path(s) + '.installer-tmp';
-      await writeFile(tmp, body(s), { flag: 'wx', mode: 0o644 });
+      await writeFile(tmp, body(s, opts), { flag: 'wx', mode: 0o644 });
       await rename(tmp, path(s));
     },
-    remove: async (s) => {
+    sync: async (s, opts = {}) => {
+      const prior = await read(s);
+      if (prior !== null && !matchesOwned(prior, s)) fail('ROUTE_OWNERSHIP_MISMATCH');
+      const next = body(s, opts);
+      if (prior === next) return false;
+      const tmp = path(s) + '.installer-sync-' + Date.now();
+      await writeFile(tmp, next, { mode: 0o644 });
+      await rename(tmp, path(s));
+      return true;
+    },
+    remove: async (s, { force = false } = {}) => {
       const v = await read(s);
       if (v === null) return;
-      if (!matchesOwned(v, s)) fail('ROUTE_OWNERSHIP_MISMATCH');
+      if (!matchesOwned(v, s)) {
+        if (!force || (!v.includes(containerName(s)) && !v.includes(s.basePath))) {
+          fail('ROUTE_OWNERSHIP_MISMATCH');
+        }
+      }
       await unlink(path(s));
     },
   };
@@ -581,6 +614,24 @@ export async function inspectAndExtract(path, policy, jobId, options = {}) {
   return { info, s, temp };
 }
 
+export async function writeInstallerSpec(s, root = ROOT) {
+  const path = releasePath(s, root);
+  if (!(await exists(path))) return false;
+  const target = join(path, 'installer-spec.json');
+  const tmp = target + '.tmp-' + Date.now();
+  await writeFile(tmp, JSON.stringify(s), { mode: 0o644 });
+  await rename(tmp, target);
+  return true;
+}
+
+function specMatchesSaved(saved, s) {
+  if (canonicalEqual(saved, s)) return true;
+  if (s.kind === 'native' && saved?.kind === 'native') {
+    return canonicalEqual({ ...saved, memory: s.memory, cpu: s.cpu }, s);
+  }
+  return false;
+}
+
 export async function activate(
   s,
   operation,
@@ -597,6 +648,10 @@ export async function activate(
     provision = async () => fail('DB_PROVISIONING_DISABLED'),
     migrate = async () => fail('APP_DB_SCHEMA_DISABLED'),
     preserveDatabase = false,
+    allowColdStandby = false,
+    startMode = 'auto',
+    swapMiB = 0,
+    accessMode = 'public',
     pwaProbe = verifyPwa,
     routes = installerRoutes(origin),
   }
@@ -642,9 +697,9 @@ export async function activate(
 
   const internal = s.kind === 'static' ? 'http://installer-static:8080' : `http://${containerName(s)}:3000`;
 
-  if (operation !== 'install') {
+  if (operation !== 'install' && operation !== 'force-uninstall') {
     const saved = JSON.parse(await readFile(join(path, 'installer-spec.json'), 'utf8'));
-    if (!canonicalEqual(saved, s)) {
+    if (!specMatchesSaved(saved, s)) {
       fail('INSTALLER_SPEC_MISMATCH');
     }
     if (s.kind === 'static') {
@@ -657,11 +712,13 @@ export async function activate(
 
   if (
     s.database === 'postgresql' &&
+    operation !== 'force-uninstall' &&
     (!s.readyPath || s.readyPath !== s.basePath + '/api/ready' || (operation === 'uninstall' && !preserveDatabase))
   ) {
     fail('DATABASE_OPERATION_UNSUPPORTED');
   }
 
+  let installColdStandby = false;
   if (operation === 'install') {
     await progress('PREFLIGHT');
     if ((await exists(path)) || (await exists(staticPath)) || (await routes.exists(s)) || (await inspect())) {
@@ -675,7 +732,26 @@ export async function activate(
         await checkStorage(s, root);
       }
       await checkNative();
-      await capacity();
+      if (startMode === 'stopped') {
+        installColdStandby = true;
+        const diskInfo = await statfs('/routes').catch(() => null);
+        if (diskInfo && diskInfo.bavail * diskInfo.bsize < 2 * 1024 ** 3) fail('HOST_DISK_LOW');
+      } else {
+        try {
+          await capacity();
+        } catch (capErr) {
+          if (
+            allowColdStandby &&
+            ['LITE_CAPACITY_EXCEEDED', 'HOST_MEMORY_LOW'].includes(capErr?.message)
+          ) {
+            installColdStandby = true;
+            const diskInfo = await statfs('/routes').catch(() => null);
+            if (diskInfo && diskInfo.bavail * diskInfo.bsize < 2 * 1024 ** 3) fail('HOST_DISK_LOW');
+          } else {
+            throw capErr;
+          }
+        }
+      }
       if (s.database === 'postgresql') {
         if (!preserveDatabase) await provision(s, { progress, root });
         else if (!s.dbSchema?.dataVersion && !s.dbDataVersion) fail('DATABASE_REPLACEMENT_UNSUPPORTED');
@@ -700,10 +776,16 @@ export async function activate(
       await rename(join(path, 'payload'), staticPath);
     } else {
       await prepareNativeCache(join(path, 'payload'), s.entrypoint);
-      await progress('START_CONTAINER');
-      await call(nativeArgs(s, instance, hostRoot), 60000);
+      await progress(installColdStandby ? 'CREATE_STANDBY_CONTAINER' : 'START_CONTAINER');
+      await call(nativeArgs(s, instance, hostRoot, { createOnly: installColdStandby, swapMiB }), 60000);
       if (s.database === 'postgresql') {
         await call(['network', 'connect', DB_NETWORK, containerName(s)]);
+      }
+      if (installColdStandby) {
+        owned(await inspect());
+        return 'STOPPED';
+      }
+      if (s.database === 'postgresql') {
         await call(['start', containerName(s)], 60000);
       }
       c = owned(await inspect());
@@ -723,16 +805,44 @@ export async function activate(
     } else if (!(await exists(staticPath))) {
       fail('STATIC_PAYLOAD_MISSING');
     }
-  } else if (['stop', 'uninstall'].includes(operation)) {
-    if (s.kind === 'native') c = owned(await inspect());
+  } else if (['stop', 'uninstall', 'force-uninstall'].includes(operation)) {
+    const isForce = operation === 'force-uninstall';
+    const isUninstall = operation === 'uninstall' || isForce;
+    if (s.kind === 'native') {
+      const inspected = await inspect();
+      if (inspected) {
+        if (isForce) {
+          const labels = inspected.Config?.Labels ?? {};
+          if (labels['np.managed'] === '1' && labels['np.instance'] === instance && labels['np.app'] === s.appId) {
+            c = inspected;
+          }
+        } else {
+          c = owned(inspected);
+        }
+      } else if (operation === 'stop') {
+        fail('CONTAINER_OWNERSHIP_MISMATCH');
+      }
+    }
     await progress('REMOVE_ROUTE');
-    await routes.remove(s);
-    if (c?.State.Running) await call(['stop', '--time', '10', containerName(s)], 30000);
-    if (c && owned(await inspect()).State.Running) fail('STOP_NOT_VERIFIED');
-    await probe(s, origin, { closed: true });
-    if (operation === 'uninstall') {
+    if (isForce) {
+      await routes.remove(s, { force: true }).catch(() => {});
+    } else {
+      await routes.remove(s);
+    }
+    if (c?.State?.Running) {
+      await call(['stop', '--time', '10', containerName(s)], 30000).catch((e) => {
+        if (!isForce) throw e;
+      });
+    }
+    if (c && !isForce && owned(await inspect()).State.Running) fail('STOP_NOT_VERIFIED');
+    if (isForce) {
+      await probe(s, origin, { closed: true }).catch(() => {});
+    } else {
+      await probe(s, origin, { closed: true });
+    }
+    if (isUninstall) {
       if (c) {
-        await call(['rm', containerName(s)], 30000);
+        await call(isForce ? ['rm', '-f', containerName(s)] : ['rm', containerName(s)], 30000);
         if (await inspect()) fail('REMOVE_NOT_VERIFIED');
       }
       if (s.kind === 'static') await rm(staticPath, { recursive: true, force: true });
@@ -750,7 +860,7 @@ export async function activate(
   if (s.pwa) await pwaProbe(s, internal);
 
   await progress('PUBLISH_ROUTE');
-  await routes.publish(s);
+  await routes.publish(s, { accessMode });
   try {
     await probe(s, origin);
     if (s.pwa) await pwaProbe(s, origin);

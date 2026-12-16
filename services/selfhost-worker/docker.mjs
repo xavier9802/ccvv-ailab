@@ -132,7 +132,7 @@ export function dockerAdapter(call = command) {
         .filter(Boolean);
       if (!ids.length) return [];
       const lim = liteCapacityLimits(process.env);
-      if (ids.length > lim.maxInstalled) throw err('RESOURCE_COUNT_LIMIT');
+      if (lim.maxInstalled > 0 && ids.length > lim.maxInstalled) throw err('RESOURCE_COUNT_LIMIT');
       return JSON.parse(await call(['inspect', '--type', 'container', ...ids]));
     },
   };
@@ -199,16 +199,29 @@ export function fileRoutes(dir, origin) {
 
 export async function checkCapacity(s, existing, routeDir, opts = {}) {
   const lim = liteCapacityLimits(opts.env);
-  if (existing.length >= lim.maxInstalled) throw err('RESOURCE_COUNT_LIMIT');
+  if (lim.maxInstalled > 0 && existing.length >= lim.maxInstalled) throw err('RESOURCE_COUNT_LIMIT');
+  if (s.memory > lim.maxAppMemoryMiB || s.cpu > lim.maxAppCpu + 1e-9) {
+    throw err('RESOURCE_LIMIT_INVALID');
+  }
   const active = existing.filter((c) => c?.State?.Running !== false);
   const used = active.reduce((a, c) => a + (c.HostConfig?.Memory ?? 0) / 1048576, 0);
   const cpu = active.reduce((a, c) => a + (c.HostConfig?.NanoCpus ?? 0) / 1e9, 0);
-  if (active.length >= lim.maxApps || used + s.memory > lim.maxMemoryMiB || cpu + s.cpu > lim.maxCpu + 1e-9) {
+  if (
+    (lim.maxApps > 0 && active.length >= lim.maxApps) ||
+    used + s.memory > lim.maxMemoryMiB ||
+    cpu + s.cpu > lim.maxCpu + 1e-9
+  ) {
     throw err('LITE_CAPACITY_EXCEEDED');
   }
   const txt = opts.meminfo ?? (await readFile('/proc/meminfo', 'utf8'));
   const avail = Number(txt.match(/^MemAvailable:\s+(\d+)/m)?.[1]) / 1024;
-  if (!Number.isFinite(avail) || avail < s.memory + lim.minFreeMiB) throw err('HOST_MEMORY_LOW');
+  const requiredDeltaMiB =
+    typeof opts.previousMemoryMiB === 'number' && Number.isFinite(opts.previousMemoryMiB)
+      ? Math.max(0, s.memory - opts.previousMemoryMiB)
+      : s.memory;
+  if (requiredDeltaMiB > 0 && (!Number.isFinite(avail) || avail < requiredDeltaMiB + lim.minFreeMiB)) {
+    throw err('HOST_MEMORY_LOW');
+  }
   const fs = opts.disk ?? (await statfs(routeDir));
   if (fs.bavail * fs.bsize < 2 * 1024 ** 3) throw err('HOST_DISK_LOW');
 }

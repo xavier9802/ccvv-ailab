@@ -12,6 +12,29 @@ const token = (req) =>
     .find((x) => x.startsWith(cookie + '='))
     ?.slice(cookie.length + 1);
 
+export async function readPlatformSnapshot(sessionToken, store, env = process.env) {
+  if (!env.NP_SESSION_SECRET || env.NP_SESSION_SECRET.length < 32 || !env.NP_ADMIN_PASSWORD_HASH) {
+    fail('AUTH_NOT_CONFIGURED', 503);
+  }
+  if (env.NODE_ENV === 'production' && (!env.NP_PUBLIC_ORIGIN || !env.NP_PUBLIC_ORIGIN.startsWith('https://'))) {
+    fail('PUBLIC_ORIGIN_REQUIRED', 503);
+  }
+  const state = await store.read();
+  const user = actor(state, sessionToken, env);
+  return {
+    user,
+    apps: publicApps(state, user),
+    ...(user?.role === 'admin'
+      ? {
+          ...view(state),
+          publicApps: publicApps(state, user),
+          audit: await store.audit(),
+          managedEnabled: env.NP_MANAGED_ENABLED === 'true' && env.NP_STORAGE === 'postgres',
+        }
+      : {}),
+  };
+}
+
 export async function handler(req, store, env = process.env) {
   try {
     if (!env.NP_SESSION_SECRET || env.NP_SESSION_SECRET.length < 32 || !env.NP_ADMIN_PASSWORD_HASH) {
@@ -22,10 +45,10 @@ export async function handler(req, store, env = process.env) {
     }
 
     if (req.method === 'GET') {
-      const state = await store.read();
-      const user = actor(state, token(req), env);
       const url = new URL(req.url, 'http://localhost');
       if (url.searchParams.get('auditOnly') === '1') {
+        const state = await store.read();
+        const user = actor(state, token(req), env);
         if (user?.role !== 'admin') fail('FORBIDDEN', 403);
         const query = {
           limit: url.searchParams.get('limit') ?? '50',
@@ -39,18 +62,7 @@ export async function handler(req, store, env = process.env) {
             : { items: await store.audit(), total: (await store.audit()).length, limit: 100, offset: 0 };
         return json({ auditPage: page });
       }
-      return json({
-        user,
-        apps: publicApps(state, user),
-        ...(user?.role === 'admin'
-          ? {
-              ...view(state),
-              publicApps: publicApps(state, user),
-              audit: await store.audit(),
-              managedEnabled: env.NP_MANAGED_ENABLED === 'true' && env.NP_STORAGE === 'postgres',
-            }
-          : {}),
-      });
+      return json(await readPlatformSnapshot(token(req), store, env));
     }
 
     if (req.method !== 'POST') fail('METHOD', 405);
@@ -87,7 +99,7 @@ export async function handler(req, store, env = process.env) {
       const u = await store.transact((state) => ({ value: login(state, input, env) }));
       if (!u) fail('LOGIN_FAILED_OR_RATE_LIMITED', 401);
       return json({ ok: true }, 200, {
-        'Set-Cookie': `${cookie}=${signSession(u, env.NP_SESSION_SECRET)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=28800${secure}`,
+        'Set-Cookie': `${cookie}=${signSession(u, env.NP_SESSION_SECRET)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=28800${secure}`,
       });
     }
 
@@ -97,7 +109,7 @@ export async function handler(req, store, env = process.env) {
         return { value: true };
       });
       return json({ ok: true }, 200, {
-        'Set-Cookie': `${cookie}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${secure}`,
+        'Set-Cookie': `${cookie}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`,
       });
     }
 

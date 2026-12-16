@@ -66,3 +66,19 @@ export function identitySession({client,appOrigin,basePath='',home=basePath+'/'}
  }
  return {handle,current};
 }
+
+// Cooperative gateway helpers for apps behind OpenInfinite Traefik forwardAuth.
+// Only trust these headers when running inside the platform ingress network.
+export function readGatewayIdentity(req){
+ const userId=req?.headers?.get?.('x-ailab-user-id')||'';
+ const accessMode=req?.headers?.get?.('x-ailab-access-mode')||'public';
+ if(!userId)return null;
+ let name=req.headers.get('x-ailab-user-name')||'';
+ try{name=decodeURIComponent(name);}catch{}
+ return {userId,name,role:req.headers.get('x-ailab-user-role')||'viewer',accessMode};
+}
+
+export function isGatewayLoginRequired(req){
+ const accessMode=req?.headers?.get?.('x-ailab-access-mode')||'';
+ return Boolean(accessMode&&accessMode!=='public'&&accessMode!=='probe-exempt');
+}

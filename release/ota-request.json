@@ -1,9 +1,9 @@
 {
-  "version": "1.0.4",
+  "version": "1.1.0",
   "channel": "stable",
   "stage": "stable",
   "worker": true,
-  "notes": "OpenInfinite V1.0.4：正式对外更名为 OpenInfinite（CCVV 出品），基于 OpenInfinite-Website-V1.1 极简工程原型全新适配并替换门户首页（/）与独立实时应用中心（/applications），接入真实 /api/platform 公共目录投影、卡片/列表双视图切换、搜索分类与路径复制，保持 1.0.x 插件 ABI、Traefik 路由与更新代理 100% 向后兼容。",
+  "notes": "OpenInfinite V1.1.0：解除默认安装与运行数量硬限制并升级 2C2G 科学内存治理（OOM保护/V8堆上限/可选Swap缓冲/冷备安装）；修复后台 /admin 刷新登录页闪屏（SSR直出鉴权）；根治升级调配与异常卡点导致的卸载锁定（强制卸载/任务解锁/自动过期/拖拽上传与残留数据一键清理）；新增统一认证中心按应用登录策略开关并自动联动 Traefik forwardAuth 网关热同步。",
   "rollbackCompatible": true,
   "waivers": {},
   "catchupCompatibility": null

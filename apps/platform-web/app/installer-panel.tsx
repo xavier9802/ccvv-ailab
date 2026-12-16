@@ -190,6 +190,7 @@ const labels: Record<string, string> = {
   start: '启动',
   stop: '停止',
   uninstall: '卸载',
+  'force-uninstall': '异常清理 / 强制卸载',
   'purge-retained': '销毁已保留数据',
   'backup-data': '备份文件数据',
   'restore-data': '恢复文件数据',
@@ -255,6 +256,12 @@ const errorMessages: Record<string, string> = {
   APP_STILL_INSTALLED: '请先卸载该应用后再销毁其保留数据。',
   DB_PURGE_FAILED: '销毁独立数据库失败，请检查 installer 容器日志。',
   APP_STORAGE_BLOCK_VOLUME_REQUIRES_OPERATOR: '该应用使用的是独立块设备配额卷，需由宿主机运维手动回收。',
+  RESOURCE_COUNT_LIMIT: '已安装容器数量达到当前宿主机上限，请先卸载不再使用的应用或调高宿主机配置。',
+  INSTALLER_SPEC_MISMATCH: '应用磁盘运行声明与目录记录存在漂移，可使用「强制卸载 / 异常清理」安全移除并重新安装。',
+  CONTAINER_OWNERSHIP_MISMATCH: '未检测到对应的受管容器或容器已被外部改动，可使用「强制卸载 / 异常清理」安全清理残留。',
+  ROUTE_NOT_CLOSED: '反向代理路由尚未完全关闭，可使用「强制卸载 / 异常清理」完成清理。',
+  INTERRUPTED_RECONCILIATION_REQUIRED: '上次任务执行过程中 installer 服务重启中断，请点击「清理卡点并解锁」或对目标应用执行「强制卸载」。',
+  INSTALLER_JOB_ACTIVELY_RUNNING: '当前任务正在执行中，请等待片刻后再操作。',
   INSTALLER_EXECUTION_ERROR: '安装执行阶段发生异常，请检查宿主机 installer 容器日志排查具体原因。',
 };
 
@@ -284,7 +291,9 @@ export default function InstallerPanel({
   const [error, setError] = useState('');
   const [trusted, setTrusted] = useState(false);
   const [statefulApproved, setStatefulApproved] = useState(false);
-  const [reuseRetained, setReuseRetained] = useState(false);
+  const [retainedMode, setRetainedMode] = useState<'reuse' | 'fresh'>('reuse');
+  const [startMode, setStartMode] = useState<'auto' | 'stopped'>('auto');
+  const [dragOver, setDragOver] = useState(false);
   const [progress, setProgress] = useState(0);
   const [intent, setIntent] = useState<Intent>({ operation: 'install' });
   const [showUpload, setShowUpload] = useState(false);
@@ -360,7 +369,9 @@ export default function InstallerPanel({
     setFile(null);
     setTrusted(false);
     setStatefulApproved(false);
-    setReuseRetained(false);
+    setRetainedMode('reuse');
+    setStartMode('auto');
+    setDragOver(false);
     setProgress(0);
     setShowUpload(openDrawer);
     if (openDrawer) setDrawerAppId(null);
@@ -375,7 +386,7 @@ export default function InstallerPanel({
     setValues({});
     setTrusted(false);
     setStatefulApproved(false);
-    setReuseRetained(false);
+    setRetainedMode('reuse');
     setProgress(0);
     if (!next) return;
     setReading(true);
@@ -457,13 +468,14 @@ export default function InstallerPanel({
         trusted: true,
         ...(approvedCapabilities ? { approvedCapabilities } : {}),
         ...(configEnvelope ? { configEnvelope } : {}),
-        ...(matchedRetained && reuseRetained ? { reuseRetainedData: true } : {}),
+        ...(matchedRetained && retainedMode === 'reuse' ? { reuseRetainedData: true } : {}),
+        ...(matchedRetained && retainedMode === 'fresh' ? { freshRetainedData: true } : {}),
+        ...(j.operation === 'install' ? { startMode } : {}),
       });
       choose({ operation: 'install' }, false);
       await refresh();
       await onRefreshCatalog?.();
     } catch (e) {
-      setValues({});
       setError((e as Error).message);
       await refresh();
     } finally {
@@ -659,7 +671,8 @@ export default function InstallerPanel({
           }}
         >
           <span>
-            <b>运行容器</b> {(r.active ?? r.reserved).containers}/{r.limit.containers}（已装 {r.reserved.containers}）
+            <b>运行容器</b> {(r.active ?? r.reserved).containers}
+            {r.limit.containers > 0 ? `/${r.limit.containers}` : '（数量不限）'} · 已装 {r.reserved.containers}
           </span>
           <span>
             <b>内存配额</b> {(r.active ?? r.reserved).memoryMiB}/{r.limit.memoryMiB} MiB
@@ -693,7 +706,22 @@ export default function InstallerPanel({
       )}
 
       {uploadVisible && (
-        <div className="importbox installer-upload">
+        <div
+          className="importbox installer-upload"
+          style={dragOver ? { borderColor: 'var(--brand)', background: '#edf4ff' } : undefined}
+          onDragOver={(e) => {
+            e.preventDefault();
+            if (!dragOver) setDragOver(true);
+          }}
+          onDragLeave={() => setDragOver(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragOver(false);
+            if (busy || reading || (locked && !uploadInProgress) || !data) return;
+            const dropped = e.dataTransfer.files?.[0] || null;
+            if (dropped) void selectFile(dropped);
+          }}
+        >
           <div className="sectionhead">
             <h3>
               {labels[actualIntent.operation || 'install']}{' '}
@@ -761,14 +789,26 @@ export default function InstallerPanel({
                 {matchedRetained.database && matchedRetained.storage ? ' · ' : ''}
                 {matchedRetained.storage ? `持久存储目录 /data (${matchedRetained.storage.quotaMiB} MiB)` : ''}
               </p>
-              <label style={{ margin: '6px 0 0' }}>
-                <input
-                  type="checkbox"
-                  checked={reuseRetained}
-                  onChange={(e) => setReuseRetained(e.target.checked)}
-                />{' '}
-                复用上述已保留数据直接恢复上线（如需全新空库，请先取消上传并在下方「已保留的数据资源」中彻底销毁）
-              </label>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }}>
+                <label style={{ margin: 0 }}>
+                  <input
+                    type="radio"
+                    name="retainedMode"
+                    checked={retainedMode === 'reuse'}
+                    onChange={() => setRetainedMode('reuse')}
+                  />{' '}
+                  复用已有历史数据直接恢复上线（推荐）
+                </label>
+                <label style={{ margin: 0 }}>
+                  <input
+                    type="radio"
+                    name="retainedMode"
+                    checked={retainedMode === 'fresh'}
+                    onChange={() => setRetainedMode('fresh')}
+                  />{' '}
+                  清空上述历史数据并全新安装（自动清理旧库/旧文件，无需手动销毁）
+                </label>
+              </div>
             </div>
           )}
 
@@ -821,6 +861,17 @@ export default function InstallerPanel({
             </label>
           )}
 
+          {actualIntent.operation === 'install' && (
+            <label>
+              <input
+                type="checkbox"
+                checked={startMode === 'stopped'}
+                onChange={(e) => setStartMode(e.target.checked ? 'stopped' : 'auto')}
+              />{' '}
+              安装为冷备待机状态（暂不占用运行内存；不勾选时若宿主机内存已满也会自动冷备落盘）
+            </label>
+          )}
+
           <label>
             <input type="checkbox" checked={trusted} onChange={(e) => setTrusted(e.target.checked)} />{' '}
             我已确认应用来源并允许其在 OpenInfinite 隔离运行环境中执行。
@@ -855,13 +906,34 @@ export default function InstallerPanel({
               </button>
             </>
           )}
-          {data.job.status === 'AWAITING_CONFIG' && !data.job.marketId && (
+          {data.job.status === 'AWAITING_CONFIG' && (
             <button
               className="secondary"
               disabled={busy}
-              onClick={() => void operation('rotate-cancel', { id: data.job?.id })}
+              onClick={() =>
+                void operation(data.job?.marketId ? 'reset-job' : 'rotate-cancel', { id: data.job?.id })
+              }
             >
               取消待提交配置
+            </button>
+          )}
+          {['NEEDS_ATTENTION', 'QUEUED'].includes(data.job.status) && (
+            <button
+              className="secondary"
+              disabled={busy}
+              onClick={() => {
+                if (
+                  confirm(
+                    data.job?.status === 'NEEDS_ATTENTION'
+                      ? '确认清理当前异常卡点任务并解锁平台操作？已受损的单个应用可在其管理抽屉中执行「强制卸载」。'
+                      : '确认取消当前排队中的任务并解锁？'
+                  )
+                ) {
+                  void operation('reset-job', { id: data.job?.id });
+                }
+              }}
+            >
+              {data.job.status === 'NEEDS_ATTENTION' ? '清理卡点并解锁' : '取消排队任务'}
             </button>
           )}
           {data.job.error && (
@@ -1351,39 +1423,85 @@ export default function InstallerPanel({
                   </div>
 
                   <div className="release-block" style={{ margin: 0 }}>
-                    <h3>卸载插件</h3>
+                    <h3>{['RUNNING', 'STOPPED'].includes(drawerPlugin.status) ? '卸载插件' : '异常清理 / 强制卸载'}</h3>
                     <p>
-                      {drawerPlugin.database
-                        ? '卸载将停止并移除容器、路由和目录记录；独立 PostgreSQL 数据库会安全保留在「已保留的数据资源」中，方便后续复用或二次确认销毁。'
-                        : drawerPlugin.storage
-                          ? '卸载将停止并移除容器、路由与目录记录；持久化目录 /data 将安全保留在「已保留的数据资源」中。'
-                          : '卸载将停止并彻底删除容器、路由、发行制品与目录记录。'}
+                      {!['RUNNING', 'STOPPED'].includes(drawerPlugin.status)
+                        ? `当前应用处于「${states[drawerPlugin.status] || drawerPlugin.status}」状态。强制卸载会自动跳过丢失的容器/路由并安全清理残留记录，不再锁死。`
+                        : drawerPlugin.database
+                          ? '卸载将停止并移除容器、路由和目录记录；可选择保留独立 PostgreSQL 数据库以备复用，或直接彻底清理。'
+                          : drawerPlugin.storage
+                            ? '卸载将停止并移除容器、路由与目录记录；可选择保留 /data 持久化目录或直接彻底清理。'
+                            : '卸载将停止并彻底删除容器、路由、发行制品与目录记录。'}
                     </p>
-                    <button
-                      className="ghost danger"
-                      disabled={busy || locked || !['RUNNING', 'STOPPED'].includes(drawerPlugin.status)}
-                      onClick={() => {
-                        if (drawerPlugin.database) {
-                          if (
-                            confirm(
-                              `确认卸载「${drawerPlugin.name}」的容器、路由和目录记录？\n独立 PostgreSQL 数据库将安全保留，可在「已保留的数据资源」中复用或销毁。`
-                            )
-                          ) {
+                    <div className="row-actions" style={{ gap: 8, flexWrap: 'wrap' }}>
+                      {['RUNNING', 'STOPPED'].includes(drawerPlugin.status) && !locked && (
+                        <button
+                          className="ghost danger"
+                          disabled={busy}
+                          onClick={() => {
+                            if (drawerPlugin.database) {
+                              if (
+                                confirm(
+                                  `确认卸载「${drawerPlugin.name}」的容器、路由和目录记录？\n独立 PostgreSQL 数据库将安全保留，可在「已保留的数据资源」中复用或销毁。`
+                                )
+                              ) {
+                                setDrawerAppId(null);
+                                void operation('lifecycle', {
+                                  id: drawerPlugin.id,
+                                  operation: 'uninstall',
+                                  confirmDatabaseRetain: true,
+                                });
+                              }
+                            } else if (confirm(`确认卸载「${drawerPlugin.name}」？`)) {
+                              setDrawerAppId(null);
+                              void operation('lifecycle', { id: drawerPlugin.id, operation: 'uninstall' });
+                            }
+                          }}
+                        >
+                          卸载插件{drawerPlugin.database || drawerPlugin.storage ? '（保留数据）' : ''}
+                        </button>
+                      )}
+                      <button
+                        className="secondary danger"
+                        disabled={busy || (data?.job?.status === 'RUNNING' && data.job.appId !== drawerPlugin.id)}
+                        onClick={() => {
+                          const hasState = Boolean(drawerPlugin.database || drawerPlugin.storage);
+                          const msg = hasState
+                            ? `确认强制卸载「${drawerPlugin.name}」并保留其数据库/文件数据？\n（会自动清理异常卡点、残留容器与路由）`
+                            : `确认强制卸载「${drawerPlugin.name}」？\n（会自动清理异常卡点、残留容器与路由）`;
+                          if (confirm(msg)) {
                             setDrawerAppId(null);
-                            void operation('lifecycle', {
+                            void operation('force-uninstall', {
                               id: drawerPlugin.id,
-                              operation: 'uninstall',
-                              confirmDatabaseRetain: true,
+                              purgeData: false,
                             });
                           }
-                        } else if (confirm(`确认卸载「${drawerPlugin.name}」？`)) {
-                          setDrawerAppId(null);
-                          void operation('lifecycle', { id: drawerPlugin.id, operation: 'uninstall' });
-                        }
-                      }}
-                    >
-                      卸载插件
-                    </button>
+                        }}
+                      >
+                        强制卸载{drawerPlugin.database || drawerPlugin.storage ? '（保留数据）' : ''}
+                      </button>
+                      {(drawerPlugin.database || drawerPlugin.storage) && (
+                        <button
+                          className="ghost danger"
+                          disabled={busy || (data?.job?.status === 'RUNNING' && data.job.appId !== drawerPlugin.id)}
+                          onClick={() => {
+                            if (
+                              confirm(
+                                `高危操作：确认彻底卸载「${drawerPlugin.name}」并同步永久删除其独立数据库与 /data 持久化文件？此操作不可恢复。`
+                              )
+                            ) {
+                              setDrawerAppId(null);
+                              void operation('force-uninstall', {
+                                id: drawerPlugin.id,
+                                purgeData: true,
+                              });
+                            }
+                          }}
+                        >
+                          彻底卸载并清空数据
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </>
               )}
