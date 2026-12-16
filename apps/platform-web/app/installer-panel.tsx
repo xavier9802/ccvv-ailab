@@ -241,8 +241,10 @@ const errorMessages: Record<string, string> = {
   RUNTIME_NOT_APPROVED: '宿主机未配置已批准的 Node.js 运行时镜像（runtimes.ailab-node22-v1）。',
   HEALTH_IDENTITY_FAILED:
     '应用容器健康或就绪检查未通过：请点击应用的「管理 → 运行日志」查看报错详情，并确认 /api/health 与 /api/ready 返回 status:"ok" 及身份字段。',
-  LITE_CAPACITY_EXCEEDED: '已达到当前主机 Lite 容量预算上限（容器数、内存或 CPU 配额不足），请先停止或卸载闲置应用。',
-  HOST_MEMORY_LOW: '宿主机可用内存不足，无法安全启动新容器。',
+  LITE_CAPACITY_EXCEEDED:
+    '已达到当前主机内存/CPU 软超配上限总计预算，可在单个应用的「管理 → 资源配额」适当调低闲置应用内存上限，或先停止闲置应用后重试。',
+  HOST_MEMORY_LOW:
+    '宿主机真实可用内存（MemAvailable）接近安全保护水位，无法安全启动新容器；请先停止闲置应用或勾选「冷备待机安装」。',
   HOST_DISK_LOW: '宿主机上传卷剩余磁盘空间不足（需满足最低预留空间）。',
   APP_OR_ROUTE_CONFLICT: '应用 ID、Slug 或访问路径与已安装应用冲突。若要升级，请点击该应用的「管理 → 上传更新」。',
   APP_CONFIG_INGRESS_DISABLED: '加密配置通道尚未就绪：请重启 installer 容器或检查宿主机配置。',
@@ -675,10 +677,10 @@ export default function InstallerPanel({
             {r.limit.containers > 0 ? `/${r.limit.containers}` : '（数量不限）'} · 已装 {r.reserved.containers}
           </span>
           <span>
-            <b>内存配额</b> {(r.active ?? r.reserved).memoryMiB}/{r.limit.memoryMiB} MiB
+            <b>内存上限总计</b> {(r.active ?? r.reserved).memoryMiB}/{r.limit.memoryMiB} MiB
           </span>
           <span>
-            <b>CPU 配额</b> {(r.active ?? r.reserved).cpu}/{r.limit.cpu}
+            <b>CPU 上限总计</b> {(r.active ?? r.reserved).cpu}/{r.limit.cpu}
           </span>
           {r.hostMemory && (
             <span>
@@ -886,9 +888,20 @@ export default function InstallerPanel({
       )}
 
       {showActiveJob && data?.job && (
-        <div className="release-block">
-          <h3>当前安装 / 运维任务</h3>
-          <p>
+        <div className="release-block" style={{ marginBottom: 14 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+            <h3 style={{ margin: 0 }}>当前安装 / 运维任务</h3>
+            {data.job.status === 'FAILED' && (
+              <button
+                className="secondary"
+                disabled={busy}
+                onClick={() => void operation('reset-job', { id: data.job?.id })}
+              >
+                关闭提示
+              </button>
+            )}
+          </div>
+          <p style={{ marginTop: 6 }}>
             <b>{labels[data.job.operation] || data.job.operation}</b> ·{' '}
             {states[data.job.status] || data.job.status} · {data.job.step || '等待'}
           </p>

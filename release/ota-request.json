@@ -1,9 +1,9 @@
 {
-  "version": "1.1.0",
+  "version": "1.1.1",
   "channel": "stable",
   "stage": "stable",
   "worker": true,
-  "notes": "OpenInfinite V1.1.0：解除默认安装与运行数量硬限制并升级 2C2G 科学内存治理（OOM保护/V8堆上限/可选Swap缓冲/冷备安装）；修复后台 /admin 刷新登录页闪屏（SSR直出鉴权）；根治升级调配与异常卡点导致的卸载锁定（强制卸载/任务解锁/自动过期/拖拽上传与残留数据一键清理）；新增统一认证中心按应用登录策略开关并自动联动 Traefik forwardAuth 网关热同步。",
+  "notes": "OpenInfinite V1.1.1：升级 2C2G 科学内存治理为「峰值上限软超配（2048 MiB / 2.4 CPU）+ 实时 MemAvailable 工作集硬防线」，解决宿主机可用内存充裕时仍因静态 1024 MiB 累加拦截启动第 3+ 个应用的问题；为失败运维任务卡片补充「关闭提示」按钮、间距优化与更准确的容量提示文案。",
   "rollbackCompatible": true,
   "waivers": {},
   "catchupCompatibility": null

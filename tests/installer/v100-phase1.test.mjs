@@ -48,7 +48,7 @@ test('v1.0.0 Phase 1: hostCapacityLimits supports profile presets (lite-2c2g, st
   assert.equal(lite.profile, 'lite-2c2g');
   assert.equal(lite.maxApps, 0);
   assert.equal(lite.maxInstalled, 0);
-  assert.equal(lite.maxMemoryMiB, 1024);
+  assert.equal(lite.maxMemoryMiB, 2048);
   assert.equal(lite.maxAppMemoryMiB, 512);
 
   const std = hostCapacityLimits({ NP_HOST_PROFILE: 'standard-4c8g' });
@@ -164,7 +164,7 @@ test('v1.0.0 Phase 1: resourceSummary and update-resources validate host profile
     { memTotalMiB: 2048, memAvailableMiB: 1200 }
   );
   assert.equal(summary.limit.containers, 0);
-  assert.equal(summary.limit.memoryMiB, 1024);
+  assert.equal(summary.limit.memoryMiB, 2048);
   assert.equal(summary.reserved.containers, 2);
   assert.equal(summary.reserved.memoryMiB, 512);
   assert.equal(summary.active.containers, 1);
