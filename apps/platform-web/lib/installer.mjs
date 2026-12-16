@@ -642,9 +642,12 @@ export async function installerHandler(req, store, env = process.env, { statfsIm
           }
           const removedId = cur.id;
           const wasUploading = cur.status === 'UPLOADING';
-          cur.status = 'CANCELLED';
-          cur.error = 'OPERATOR_RESET';
-          cur.finishedAt = new Date().toISOString();
+          const alreadyTerminal = ['FAILED', 'SUCCEEDED', 'CANCELLED'].includes(cur.status);
+          if (!alreadyTerminal) {
+            cur.status = 'CANCELLED';
+            cur.error = 'OPERATOR_RESET';
+            cur.finishedAt = new Date().toISOString();
+          }
           rememberJob(s);
           s.installerJob = null;
           if (wasUploading) {

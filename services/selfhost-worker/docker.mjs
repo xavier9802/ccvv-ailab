@@ -215,11 +215,13 @@ export async function checkCapacity(s, existing, routeDir, opts = {}) {
   }
   const txt = opts.meminfo ?? (await readFile('/proc/meminfo', 'utf8'));
   const avail = Number(txt.match(/^MemAvailable:\s+(\d+)/m)?.[1]) / 1024;
-  const requiredDeltaMiB =
+  // Docker -m is a peak burst ceiling, not pre-allocated RAM. Reserve 50% working-set
+  // (min 144 MiB, capped at full limit) + host minFreeMiB against real MemAvailable.
+  const requiredReserveMiB =
     typeof opts.previousMemoryMiB === 'number' && Number.isFinite(opts.previousMemoryMiB)
-      ? Math.max(0, s.memory - opts.previousMemoryMiB)
-      : s.memory;
-  if (requiredDeltaMiB > 0 && (!Number.isFinite(avail) || avail < requiredDeltaMiB + lim.minFreeMiB)) {
+      ? Math.max(0, Math.round((s.memory - opts.previousMemoryMiB) * 0.5))
+      : Math.min(s.memory, Math.max(144, Math.round(s.memory * 0.5)));
+  if (requiredReserveMiB > 0 && (!Number.isFinite(avail) || avail < requiredReserveMiB + lim.minFreeMiB)) {
     throw err('HOST_MEMORY_LOW');
   }
   const fs = opts.disk ?? (await statfs(routeDir));
