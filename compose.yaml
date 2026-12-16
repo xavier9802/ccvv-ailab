@@ -13,7 +13,7 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${NP_PG_ADMIN_PASSWORD:?required}
       NP_DB_PASSWORD: ${NP_DB_PASSWORD:?required}
-    command: [postgres, -c, shared_buffers=64MB, -c, max_connections=20, -c, work_mem=2MB, -c, maintenance_work_mem=32MB, -c, effective_cache_size=128MB, -c, password_encryption=scram-sha-256]
+    command: [postgres, -c, shared_buffers=64MB, -c, max_connections=50, -c, work_mem=2MB, -c, maintenance_work_mem=32MB, -c, effective_cache_size=128MB, -c, password_encryption=scram-sha-256]
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./infra/selfhost/001-init.sql:/docker-entrypoint-initdb.d/001-init.sql:ro
@@ -45,6 +45,14 @@ services:
       NP_INSTALLER_ENABLED: ${NP_INSTALLER_ENABLED:-false}
       NP_UPDATE_ENABLED: ${NP_UPDATE_ENABLED:-false}
       NP_HOST_PROFILE: ${NP_HOST_PROFILE:-lite-2c2g}
+      NP_LITE_MAX_APPS: ${NP_LITE_MAX_APPS:-}
+      NP_LITE_MAX_MEMORY_MIB: ${NP_LITE_MAX_MEMORY_MIB:-}
+      NP_LITE_MAX_CPU: ${NP_LITE_MAX_CPU:-}
+      NP_HOST_MIN_FREE_MIB: ${NP_HOST_MIN_FREE_MIB:-}
+      NP_MAX_APP_MEMORY_MIB: ${NP_MAX_APP_MEMORY_MIB:-}
+      NP_MAX_APP_CPU: ${NP_MAX_APP_CPU:-}
+      NP_MAX_INSTALLED_APPS: ${NP_MAX_INSTALLED_APPS:-}
+      NP_PLUGIN_SWAP_MIB: ${NP_PLUGIN_SWAP_MIB:-}
       NP_RELEASE_GITHUB_APP_ID: ${NP_RELEASE_GITHUB_APP_ID:-}
       NP_RELEASE_GITHUB_INSTALLATION_ID: ${NP_RELEASE_GITHUB_INSTALLATION_ID:-}
       NP_RELEASE_GITHUB_PRIVATE_KEY_FILE: /run/release-app/app.pem
@@ -125,6 +133,14 @@ services:
       NP_INSTALLER_ENABLED: ${NP_INSTALLER_ENABLED:-false}
       NP_MANAGED_ENABLED: ${NP_MANAGED_ENABLED:-false}
       NP_HOST_PROFILE: ${NP_HOST_PROFILE:-lite-2c2g}
+      NP_LITE_MAX_APPS: ${NP_LITE_MAX_APPS:-}
+      NP_LITE_MAX_MEMORY_MIB: ${NP_LITE_MAX_MEMORY_MIB:-}
+      NP_LITE_MAX_CPU: ${NP_LITE_MAX_CPU:-}
+      NP_HOST_MIN_FREE_MIB: ${NP_HOST_MIN_FREE_MIB:-}
+      NP_MAX_APP_MEMORY_MIB: ${NP_MAX_APP_MEMORY_MIB:-}
+      NP_MAX_APP_CPU: ${NP_MAX_APP_CPU:-}
+      NP_MAX_INSTALLED_APPS: ${NP_MAX_INSTALLED_APPS:-}
+      NP_PLUGIN_SWAP_MIB: ${NP_PLUGIN_SWAP_MIB:-}
       NP_INSTALLER_HOST_ROOT: ${NP_INSTALLER_HOST_ROOT:-/opt/next-platform/runtime/installer}
       NP_APP_CONFIG_UI_ENABLED: ${NP_APP_CONFIG_UI_ENABLED:-true}
       NP_DATABASE_PROVISIONING: ${NP_DATABASE_PROVISIONING:-false}

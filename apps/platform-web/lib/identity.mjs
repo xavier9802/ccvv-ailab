@@ -39,7 +39,100 @@ export function revokePlatformSession(s,value,env){
 async function body(req,form=false){const mime=req.headers.get('content-type')?.split(';')[0];if(mime!==(form?'application/x-www-form-urlencoded':'application/json'))fail('IDENTITY_CONTENT_TYPE',415);const r=req.body?.getReader();if(!r)fail('IDENTITY_BODY');let size=0,parts=[];while(true){const {done,value}=await r.read();if(done)break;size+=value.length;if(size>8192){await r.cancel();fail('IDENTITY_BODY_LIMIT',413)}parts.push(value)}const raw=Buffer.concat(parts).toString();if(form){const p=new URLSearchParams(raw);if(new Set(p.keys()).size!==[...p.keys()].length)fail('IDENTITY_DUPLICATE_FIELD');return Object.fromEntries(p)}let v;try{v=JSON.parse(raw)}catch{fail('IDENTITY_BODY')}if(!v||Array.isArray(v)||typeof v!=='object')fail('IDENTITY_BODY');return v}
 function checkOrigin(req,env){if(req.headers.get('origin')!==origin(env))fail('ORIGIN_REJECTED',403)}
 function admin(s,req,env){const u=actor(s,session(req),env);if(u?.role!=='admin')fail('FORBIDDEN',403);return u}
-function view(s,env){const d=s.identity??{clients:[],grants:[]};let orig='';try{orig=origin(env);}catch{}return {clients:d.clients.map(({secretHash,...c})=>c),grants:d.grants,apps:s.apps.filter(a=>a.visible&&!a.archived).map(a=>({id:a.id,name:a.name})),users:[{id:'root',name:'环境管理员'},...s.users.map(({id,name})=>({id,name}))],wechat:wechatPublicView(s,orig)}}
+const VALID_ACCESS_MODES = new Set(['public', 'authenticated', 'granted', 'admin']);
+const PROBE_EXEMPT_SUFFIXES = [
+  '/api/health',
+  '/api/ready',
+  '/ailab-health.json',
+  '/manifest.webmanifest',
+  '/sw.js',
+  '/icon.svg',
+  '/api/ailab/callback',
+];
+
+function safeAppReturnTo(raw) {
+  if (typeof raw !== 'string' || !raw.startsWith('/') || raw.startsWith('//') || /[\x00-\x1f\\]/.test(raw)) {
+    return '/';
+  }
+  if (raw === '/' || raw === '/applications' || raw === '/apps' || raw.startsWith('/apps/')) {
+    return raw;
+  }
+  return '/';
+}
+
+function isProbeExempt(basePath, pathname) {
+  if (!basePath || !pathname.startsWith(basePath)) return false;
+  const suffix = pathname.slice(basePath.length);
+  return PROBE_EXEMPT_SUFFIXES.includes(suffix);
+}
+
+function wantsJsonResponse(req, pathname) {
+  const accept = (req.headers.get('accept') || '').toLowerCase();
+  const xrw = (req.headers.get('x-requested-with') || '').toLowerCase();
+  const method = (req.headers.get('x-forwarded-method') || 'GET').toUpperCase();
+  return (
+    method !== 'GET' ||
+    xrw === 'xmlhttprequest' ||
+    (accept.includes('application/json') && !accept.includes('text/html')) ||
+    pathname.includes('/api/')
+  );
+}
+
+function loginPage(returnTo, message = '', wechatChannel = null) {
+  const safeTarget = safeAppReturnTo(returnTo);
+  const wxHref = wechatChannel
+    ? '/api/identity/wechat/start?' + new URLSearchParams({ channel: wechatChannel, returnTo: safeTarget }).toString()
+    : '';
+  const wxBtn = wxHref
+    ? '<a class="wx" href="' + safe(wxHref) + '">' + (wechatChannel === 'mp' ? '微信一键登录' : '微信扫码登录') + '</a>'
+    : '';
+  return new Response(
+    '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>OpenInfinite 平台登录</title><style>body{font:16px system-ui;background:#f4f7fb;color:#15243a;margin:0;display:grid;min-height:100vh;place-items:center}main{background:white;padding:32px;border:1px solid #dee7f2;border-radius:16px;width:min(400px,84vw)}input:not([type=hidden]),button,a.wx{box-sizing:border-box;width:100%;padding:12px;margin:8px 0;border-radius:8px;border:1px solid #ccd7e8;display:block;text-align:center;text-decoration:none}button{background:#0860e6;color:white;border:0;cursor:pointer;font-weight:600}a.wx{background:#07c160;color:white;border:0;font-weight:600}small{overflow-wrap:anywhere;color:#52647e}.err{color:#b91c1c;font-size:14px}</style><main><small>CCVV / OPENINFINITE IDENTITY</small><h1>平台统一登录</h1><p>登录后将返回：<code>' +
+      safe(safeTarget) +
+      '</code></p>' +
+      (message ? '<p class="err">' + safe(message) + '</p>' : '') +
+      wxBtn +
+      '<form method="post"><input type="hidden" name="returnTo" value="' +
+      safe(safeTarget) +
+      '"><label>平台账号<input name="name" autocomplete="username" required maxlength="60"></label><label>密码<input type="password" name="password" autocomplete="current-password" required maxlength="128"></label><button>账号密码登录</button></form><small><a href="/">返回首页</a></small></main></html>',
+    {
+      headers: {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'Referrer-Policy': 'no-referrer',
+        'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+        'X-Frame-Options': 'DENY',
+        'X-Content-Type-Options': 'nosniff',
+      },
+    }
+  );
+}
+
+function view(s, env) {
+  const d = s.identity ?? { clients: [], grants: [] };
+  let orig = '';
+  try {
+    orig = origin(env);
+  } catch {}
+  return {
+    clients: d.clients.map(({ secretHash, ...c }) => c),
+    grants: d.grants,
+    apps: s.apps
+      .filter((a) => !a.archived)
+      .map((a) => ({
+        id: a.id,
+        name: a.name,
+        basePath: a.managed?.basePath ?? a.route?.basePath ?? null,
+        accessMode: VALID_ACCESS_MODES.has(a.accessMode) ? a.accessMode : 'public',
+        auth: a.installer?.auth === true,
+        kind: a.installer?.kind || 'external',
+        status: a.managed?.status || 'RUNNING',
+        visible: Boolean(a.visible),
+      })),
+    users: [{ id: 'root', name: '环境管理员' }, ...s.users.map(({ id, name }) => ({ id, name }))],
+    wechat: wechatPublicView(s, orig),
+  };
+}
 function authInput(input){if(!uuid.test(input.clientId)||!opaque.test(input.state)||!opaque.test(input.challenge)||typeof input.redirectUri!=='string'||input.redirectUri.length>512)fail('IDENTITY_AUTH_REQUEST');return {clientId:input.clientId,state:input.state,challenge:input.challenge,redirectUri:input.redirectUri}}
 function authorizeClient(s,d,p,env){const c=active(s,d,p.clientId,env);if(c.callback!==p.redirectUri)fail('IDENTITY_REDIRECT_MISMATCH');return c}
 function page(p,c,u,message='',wechatChannel=null){
@@ -58,6 +151,21 @@ export async function identityHandler(req,store,op,env=process.env){
    if(req.method!=='POST')fail('METHOD',405);checkOrigin(req,env);const p=await body(req);
    return json(await store.transact(s=>{const u=admin(s,req,env),d=db(s);prune(d);let value={ok:true},target;
     if(p.action==='wechat-save'){saveWechatConfig(s,p,env);value={ok:true,wechat:wechatPublicView(s,origin(env))};target='wechat-auth'}
+    else if(p.action==='set-access-mode'){
+      if(!VALID_ACCESS_MODES.has(p.accessMode))fail('IDENTITY_ACCESS_MODE_INVALID');
+      const a=s.apps.find(x=>x.id===p.appId&&!x.archived);
+      if(!a)fail('APP_NOT_FOUND',404);
+      a.accessMode=p.accessMode;
+      if(p.syncVisibility===true){
+        a.visibility=p.accessMode==='public'?'public':p.accessMode==='admin'?'managers':'authenticated';
+      }
+      const needsRouteSync=Boolean(a.installer&&a.managed?.status==='RUNNING');
+      if(needsRouteSync){
+        s.installerRouteSyncRequest={id:randomUUID(),appId:a.id,requestedAt:new Date().toISOString()};
+      }
+      value={ok:true,appId:a.id,accessMode:a.accessMode,routeSyncQueued:needsRouteSync};
+      target=a.id;
+    }
     else if(p.action==='create'){const stale=new Set(d.clients.filter(c=>!s.apps.some(a=>a.id===c.appId&&a.createdAt===c.appCreatedAt)).map(c=>c.id));for(const x of stale)invalidate(d,x);d.clients=d.clients.filter(c=>!stale.has(c.id));d.grants=d.grants.filter(g=>!stale.has(g.clientId));if(d.clients.length>=30||d.clients.some(c=>c.appId===p.appId))fail('IDENTITY_CLIENT_LIMIT_OR_EXISTS');const secret=random(),id=randomUUID();const a=app(s,p.appId);if(typeof a.createdAt!=='string')fail('IDENTITY_APP_GENERATION_REQUIRED');const c={id,appId:a.id,appCreatedAt:a.createdAt,callback:callback(s,p.appId,env,p.trustedPath),trustedPath:p.trustedPath===true,secretHash:hash(secret)};d.clients.push(c);value={clientId:id,clientSecret:secret,redirectUri:c.callback};target=id}
     else {const c=d.clients.find(x=>x.id===p.clientId);if(!c)fail('IDENTITY_CLIENT_NOT_FOUND',404);target=c.id;
      if(p.action==='rotate'){const secret=random();c.secretHash=hash(secret);invalidate(d,c.id);value={clientId:c.id,clientSecret:secret,redirectUri:c.callback}}
@@ -68,13 +176,84 @@ export async function identityHandler(req,store,op,env=process.env){
     }limit(s);return {value,audit:audit(u,'identity-'+p.action,target)};
    }));
   }
+  if(op==='forward-auth'){
+   if(req.method!=='GET'&&req.method!=='HEAD')fail('METHOD',405);
+   const s=await store.read();
+   const rawUri=req.headers.get('x-forwarded-uri')||new URL(req.url).searchParams.get('uri')||'/';
+   let pathname='/';
+   try{pathname=new URL(rawUri,'http://localhost').pathname;}catch{pathname='/';}
+   const targetApp=s.apps.find(a=>{
+    const bp=a.managed?.basePath??a.route?.basePath;
+    return !a.archived&&bp&&(pathname===bp||pathname.startsWith(bp+'/'));
+   });
+   const bp=targetApp?.managed?.basePath??targetApp?.route?.basePath??'';
+   if(bp&&isProbeExempt(bp,pathname)){
+    return new Response(null,{status:200,headers:{'Cache-Control':'no-store','X-AILAB-Access-Mode':'probe-exempt'}});
+   }
+   const mode=targetApp&&VALID_ACCESS_MODES.has(targetApp.accessMode)?targetApp.accessMode:'public';
+   if(mode==='public'){
+    return new Response(null,{status:200,headers:{'Cache-Control':'no-store','X-AILAB-Access-Mode':'public'}});
+   }
+   const u=actor(s,session(req),env);
+   if(!u){
+    if(wantsJsonResponse(req,pathname)){
+     return json({error:'AUTH_REQUIRED',accessMode:mode},401);
+    }
+    const loginUrl='/api/identity/login?'+new URLSearchParams({returnTo:safeAppReturnTo(rawUri)}).toString();
+    return new Response(null,{status:302,headers:{Location:loginUrl,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'}});
+   }
+   if(mode==='admin'&&u.role!=='admin'){
+    if(wantsJsonResponse(req,pathname))return json({error:'FORBIDDEN',accessMode:mode},403);
+    return new Response('<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>无访问权限</title><body style="font:16px system-ui;display:grid;min-height:100vh;place-items:center;background:#f4f7fb;color:#15243a;margin:0"><main style="background:#fff;padding:28px;border:1px solid #dee7f2;border-radius:14px;max-width:420px"><h2>仅管理员可访问</h2><p>该应用已设置为仅平台管理员访问。</p><p><a href="/">返回首页</a></p></main></body></html>',{status:403,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
+   }
+   if(mode==='granted'&&u.role!=='admin'){
+    const d=s.identity??{clients:[],grants:[]};
+    const client=d.clients.find(c=>c.appId===targetApp.id);
+    const hasGrant=Boolean(client&&d.grants.some(g=>g.clientId===client.id&&g.userId===u.id))||Boolean(s.wechatAuth?.autoGrantApps?.includes(targetApp.id));
+    if(!hasGrant){
+     if(wantsJsonResponse(req,pathname))return json({error:'IDENTITY_GRANT_REQUIRED',accessMode:mode},403);
+     return new Response('<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>需要应用授权</title><body style="font:16px system-ui;display:grid;min-height:100vh;place-items:center;background:#f4f7fb;color:#15243a;margin:0"><main style="background:#fff;padding:28px;border:1px solid #dee7f2;border-radius:14px;max-width:420px"><h2>暂未获得该应用访问权限</h2><p>请联系管理员在「统一身份认证」中为当前账号授予「'+safe(targetApp.name)+'」访问权限。</p><p><a href="/">返回首页</a></p></main></body></html>',{status:403,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
+    }
+   }
+   return new Response(null,{status:200,headers:{
+    'Cache-Control':'no-store',
+    'X-AILAB-User-Id':String(u.id),
+    'X-AILAB-User-Name':encodeURIComponent(String(u.name||'')),
+    'X-AILAB-User-Role':String(u.role||'viewer'),
+    'X-AILAB-Access-Mode':mode,
+   }});
+  }
+  if(op==='login'){
+   if(req.method==='GET'){
+    const q=new URL(req.url).searchParams;
+    const returnTo=safeAppReturnTo(q.get('returnTo')||'/');
+    const s=await store.read();
+    const u=actor(s,session(req),env);
+    if(u)return new Response(null,{status:303,headers:{Location:returnTo,'Cache-Control':'no-store'}});
+    return loginPage(returnTo,'',resolveWechatChannel(s,req));
+   }
+   if(req.method!=='POST')fail('METHOD',405);
+   checkOrigin(req,env);
+   const raw=await body(req,true);
+   const returnTo=safeAppReturnTo(raw.returnTo||'/');
+   const u=await store.transact(s=>({value:login(s,raw,env)}));
+   if(!u){
+    const s=await store.read();
+    return new Response(await loginPage(returnTo,'账号或密码错误，或登录尝试过于频繁。',resolveWechatChannel(s,req)).text(),{status:401,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','X-Content-Type-Options':'nosniff'}});
+   }
+   return new Response(null,{status:303,headers:{Location:returnTo,'Cache-Control':'no-store','Referrer-Policy':'no-referrer','Set-Cookie':'np_session='+signSession(u,env.NP_SESSION_SECRET)+'; Path=/; HttpOnly; SameSite=Lax; Max-Age=28800'+(env.NODE_ENV==='production'?'; Secure':'')}});
+  }
   if(op==='authorize'){
    if(req.method==='GET'){const q=new URL(req.url).searchParams;if(new Set(q.keys()).size!==[...q.keys()].length)fail('IDENTITY_DUPLICATE_FIELD');const p=authInput(Object.fromEntries(q)),s=await store.read(),c=authorizeClient(s,s.identity??{clients:[]},p,env);return page(p,c,actor(s,session(req),env),'',resolveWechatChannel(s,req))}
    if(req.method!=='POST')fail('METHOD',405);checkOrigin(req,env);const raw=await body(req,true),p=authInput(raw);
-   if(raw.action==='login'){const u=await store.transact(s=>{authorizeClient(s,s.identity??{clients:[]},p,env);return {value:login(s,raw,env)}});if(!u)fail('LOGIN_FAILED_OR_RATE_LIMITED',401);return new Response(null,{status:303,headers:{Location:location(p),'Cache-Control':'no-store','Referrer-Policy':'no-referrer','Set-Cookie':'np_session='+signSession(u,env.NP_SESSION_SECRET)+'; Path=/; HttpOnly; SameSite=Strict; Max-Age=28800'+(env.NODE_ENV==='production'?'; Secure':'')}})}
+   if(raw.action==='login'){const u=await store.transact(s=>{authorizeClient(s,s.identity??{clients:[]},p,env);return {value:login(s,raw,env)}});if(!u)fail('LOGIN_FAILED_OR_RATE_LIMITED',401);return new Response(null,{status:303,headers:{Location:location(p),'Cache-Control':'no-store','Referrer-Policy':'no-referrer','Set-Cookie':'np_session='+signSession(u,env.NP_SESSION_SECRET)+'; Path=/; HttpOnly; SameSite=Lax; Max-Age=28800'+(env.NODE_ENV==='production'?'; Secure':'')}})}
    if(raw.action!=='approve')fail('IDENTITY_ACTION_INVALID');
    const result=await store.transact(s=>{const d=db(s),c=authorizeClient(s,d,p,env),u=actor(s,session(req),env);if(!u)return {value:{loginRequired:true,client:c,wxChannel:resolveWechatChannel(s,req)}};
-    const rec=userRecord(s,u.id,env),sessionExp=parseSession(session(req),env.NP_SESSION_SECRET).exp;if(!d.grants.some(x=>x.clientId===c.id&&x.userId===u.id)&&s.wechatAuth?.autoGrantApps?.includes(c.appId)&&d.grants.length<1000){d.grants.push({clientId:c.id,userId:u.id,role:'member'});}permission(s,d,c,u.id,rec.rev,env);prune(d);if(d.codes.length>=100)fail('IDENTITY_CODE_LIMIT',429);const code=random();d.codes.push({hash:hash(code),clientId:c.id,userId:u.id,rev:rec.rev,session:hash(session(req)),challenge:p.challenge,sessionExp,exp:Math.min(sessionExp,now()+60000)});limit(s);const url=new URL(c.callback);url.searchParams.set('code',code);url.searchParams.set('state',p.state);return {value:{url:url.href},audit:audit(u,'identity-authorize',c.appId)}});
+    const rec=userRecord(s,u.id,env),sessionExp=parseSession(session(req),env.NP_SESSION_SECRET).exp;
+    const targetApp=s.apps.find(x=>x.id===c.appId);
+    const allowAutoGrant=targetApp?.accessMode==='authenticated'||Boolean(s.wechatAuth?.autoGrantApps?.includes(c.appId));
+    if(!d.grants.some(x=>x.clientId===c.id&&x.userId===u.id)&&allowAutoGrant&&d.grants.length<1000){d.grants.push({clientId:c.id,userId:u.id,role:'member'});}
+    permission(s,d,c,u.id,rec.rev,env);prune(d);if(d.codes.length>=100)fail('IDENTITY_CODE_LIMIT',429);const code=random();d.codes.push({hash:hash(code),clientId:c.id,userId:u.id,rev:rec.rev,session:hash(session(req)),challenge:p.challenge,sessionExp,exp:Math.min(sessionExp,now()+60000)});limit(s);const url=new URL(c.callback);url.searchParams.set('code',code);url.searchParams.set('state',p.state);return {value:{url:url.href},audit:audit(u,'identity-authorize',c.appId)}});
    if(result.loginRequired)return page(p,result.client,null,'请先登录平台。',result.wxChannel);return new Response(null,{status:303,headers:{Location:result.url,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'}});
   }
   if(!['token','profile','revoke'].includes(op)||req.method!=='POST')fail('METHOD',405);

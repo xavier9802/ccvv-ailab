@@ -121,8 +121,16 @@ function parseStatePayload(raw, secret) {
 }
 
 function safeReturnTo(raw) {
-  if (typeof raw !== 'string' || !raw.startsWith('/') || raw.startsWith('//')) return '/';
-  if (raw === '/' || raw.startsWith('/api/identity/authorize?')) return raw;
+  if (typeof raw !== 'string' || !raw.startsWith('/') || raw.startsWith('//') || /[\x00-\x1f\\]/.test(raw)) return '/';
+  if (
+    raw === '/' ||
+    raw.startsWith('/api/identity/authorize?') ||
+    raw.startsWith('/api/identity/login?') ||
+    raw === '/apps' ||
+    raw.startsWith('/apps/')
+  ) {
+    return raw;
+  }
   return '/';
 }
 
@@ -370,7 +378,7 @@ export async function wechatHandler(req, store, op, env = process.env, { fetchIm
       });
       headers.append(
         'Set-Cookie',
-        `np_session=${signSession(loginUser, env.NP_SESSION_SECRET)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=28800${secure}`
+        `np_session=${signSession(loginUser, env.NP_SESSION_SECRET)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=28800${secure}`
       );
       headers.append(
         'Set-Cookie',

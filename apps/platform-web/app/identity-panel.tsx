@@ -15,12 +15,30 @@ type WechatConfig = {
   verifyFiles: string[];
   callbackUrl: string;
 };
+type AccessMode = 'public' | 'authenticated' | 'granted' | 'admin';
+type IdentityApp = {
+  id: string;
+  name: string;
+  basePath?: string | null;
+  accessMode?: AccessMode;
+  auth?: boolean;
+  kind?: string;
+  status?: string;
+  visible?: boolean;
+};
 type Data = {
   clients: Client[];
   grants: Grant[];
-  apps: { id: string; name: string }[];
+  apps: IdentityApp[];
   users: { id: string; name: string }[];
   wechat?: WechatConfig;
+};
+
+const accessModeLabels: Record<AccessMode, string> = {
+  public: '公开免登录（所有人直达）',
+  authenticated: '需平台登录（全员登录后自动放行）',
+  granted: '需平台登录 + 显式应用授权',
+  admin: '仅平台管理员访问',
 };
 type Credential = { clientId: string; clientSecret: string; redirectUri: string };
 
@@ -79,6 +97,12 @@ export default function IdentityPanel() {
         setVerifyName('');
         setVerifyContent('');
         setNotice('微信登录配置已保存');
+      } else if (input.action === 'set-access-mode') {
+        setNotice(
+          v.routeSyncQueued
+            ? '应用登录策略已更新，Traefik 网关正在热同步（约 1-2 秒生效，无需重启应用）'
+            : '应用登录策略已保存'
+        );
       }
       await load();
     } catch (e) {
@@ -112,6 +136,79 @@ export default function IdentityPanel() {
         </div>
       )}
       {notice && <div className="alert">{notice}</div>}
+
+      <div className="release-block" style={{ marginTop: 16 }}>
+        <h3>应用登录与访问控制（按应用统一开关）</h3>
+        <p>
+          在此按应用统一指定是否需要平台登录。开启登录保护后由 Traefik 网关自动通过 <code>/api/identity/forward-auth</code> 拦截并跳转统一登录页（支持账号密码与微信登录），无需重启应用容器。
+        </p>
+        {data.apps.length === 0 ? (
+          <p className="muted">暂无可配置的应用，请先在「应用管理」中安装或登记应用。</p>
+        ) : (
+          <div className="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>应用名称</th>
+                  <th>路径 / 能力</th>
+                  <th>网关登录策略</th>
+                  <th>同步操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.apps.map((a) => {
+                  const mode: AccessMode = a.accessMode || 'public';
+                  return (
+                    <tr key={a.id}>
+                      <td>
+                        <b>{a.name}</b>
+                        <small>{a.id}</small>
+                      </td>
+                      <td>
+                        {a.basePath ? <code>{a.basePath}</code> : <span className="muted">外部链接</span>}
+                        {a.auth && (
+                          <small>
+                            内置 SSO（<code>capabilities.auth</code>）
+                            {mode === 'public' ? ' · 网关已放行，若插件内强制跳转需插件支持访客态' : ''}
+                          </small>
+                        )}
+                      </td>
+                      <td>
+                        <select
+                          aria-label={`${a.name} 登录策略`}
+                          disabled={busy}
+                          value={mode}
+                          onChange={(e) => {
+                            const nextMode = e.target.value as AccessMode;
+                            setNotice('');
+                            void run({
+                              action: 'set-access-mode',
+                              appId: a.id,
+                              accessMode: nextMode,
+                              syncVisibility: true,
+                            });
+                          }}
+                        >
+                          {(Object.keys(accessModeLabels) as AccessMode[]).map((k) => (
+                            <option key={k} value={k}>
+                              {accessModeLabels[k]}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td>
+                        <span className="pill">
+                          {mode === 'public' ? '免登录公开' : mode === 'admin' ? '仅管理员' : '需登录保护'}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
 
       <div className="release-block" style={{ marginTop: 16 }}>
         <h3>微信统一登录（配置一次，全站插件通用）</h3>

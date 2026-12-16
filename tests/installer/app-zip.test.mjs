@@ -443,7 +443,7 @@ test('platform version metadata is unified across root, web, worker, contracts, 
   const webPkg = JSON.parse(await readFile(new URL('../../apps/platform-web/package.json', import.meta.url), 'utf8'));
   const workerPkg = JSON.parse(await readFile(new URL('../../services/selfhost-worker/package.json', import.meta.url), 'utf8'));
   const otaReq = JSON.parse(await readFile(new URL('../../release/ota-request.json', import.meta.url), 'utf8'));
-  assert.equal(PLATFORM_VERSION, '1.0.4');
+  assert.equal(PLATFORM_VERSION, '1.1.0');
   assert.equal(CATALOG_VERSION, PLATFORM_VERSION);
   assert.equal(rootPkg.version, PLATFORM_VERSION);
   assert.equal(webPkg.version, PLATFORM_VERSION);
@@ -703,9 +703,10 @@ test('v0.9.2: checkCapacity excludes stopped containers, supports 4 running apps
     HostConfig: { Memory: memMiB * 1048576, NanoCpus: Math.round(cpu * 1e9) },
   });
 
-  // Default 2C2G limits
+  // Default 2C2G limits: unlimited app count (0), governed strictly by memory/CPU/MemAvailable
   const defaults = liteCapacityLimits({});
-  assert.equal(defaults.maxApps, 4);
+  assert.equal(defaults.maxApps, 0);
+  assert.equal(defaults.maxInstalled, 0);
   assert.equal(defaults.maxMemoryMiB, 1024);
   assert.equal(defaults.maxCpu, 1.6);
   assert.equal(defaults.minFreeMiB, 192);
@@ -724,16 +725,33 @@ test('v0.9.2: checkCapacity excludes stopped containers, supports 4 running apps
     disk: okDisk,
   });
 
-  // 4 running apps already -> 5th running app rejected with LITE_CAPACITY_EXCEEDED
+  // 4 running apps (192 MiB / 0.25 CPU each = 768 MiB / 1.0 CPU): 5th lightweight app (128 MiB / 0.2 CPU) succeeds under 1024 MiB budget
   const fourRunning = [
     makeContainer(192, 0.25, true),
     makeContainer(192, 0.25, true),
     makeContainer(192, 0.25, true),
     makeContainer(192, 0.25, true),
   ];
+  await checkCapacity({ memory: 128, cpu: 0.2 }, fourRunning, '/routes', {
+    env: {},
+    meminfo: okMem,
+    disk: okDisk,
+  });
+
+  // Pushing total memory past 1024 MiB still rejects with LITE_CAPACITY_EXCEEDED
+  await assert.rejects(
+    checkCapacity({ memory: 320, cpu: 0.2 }, fourRunning, '/routes', {
+      env: {},
+      meminfo: okMem,
+      disk: okDisk,
+    }),
+    /LITE_CAPACITY_EXCEEDED/
+  );
+
+  // Explicit NP_LITE_MAX_APPS=4 env override still enforces hard count cap when operator opts in
   await assert.rejects(
     checkCapacity({ memory: 128, cpu: 0.2 }, fourRunning, '/routes', {
-      env: {},
+      env: { NP_LITE_MAX_APPS: '4' },
       meminfo: okMem,
       disk: okDisk,
     }),
@@ -749,6 +767,14 @@ test('v0.9.2: checkCapacity excludes stopped containers, supports 4 running apps
     }),
     /HOST_MEMORY_LOW/
   );
+
+  // Shrinking memory of an already-running container (previousMemoryMiB=256 -> 192) succeeds even under lowMem
+  await checkCapacity({ memory: 192, cpu: 0.25 }, [], '/routes', {
+    env: {},
+    meminfo: lowMem,
+    disk: okDisk,
+    previousMemoryMiB: 256,
+  });
 
   // Environment variable override allows larger host tuning
   await checkCapacity({ memory: 256, cpu: 0.25 }, fourRunning, '/routes', {

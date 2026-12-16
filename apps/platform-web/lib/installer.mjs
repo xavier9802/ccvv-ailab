@@ -87,7 +87,34 @@ export function rememberJob(s) {
   }
 }
 
-export const pending = (j) => ['UPLOADING', 'AWAITING_CONFIG', 'QUEUED', 'RUNNING', 'NEEDS_ATTENTION'].includes(j?.status);
+const STALE_UPLOAD_MS = 30 * 60 * 1000;
+const STALE_RUNNING_RESET_MS = 10 * 60 * 1000;
+
+export function isJobExpired(j, now = Date.now()) {
+  if (!j || typeof j !== 'object') return false;
+  if (j.status === 'AWAITING_CONFIG' && j.expiresAt) {
+    const exp = Date.parse(j.expiresAt);
+    if (Number.isFinite(exp) && exp <= now) return true;
+  }
+  if (j.status === 'UPLOADING' && j.createdAt) {
+    const created = Date.parse(j.createdAt);
+    if (Number.isFinite(created) && now - created > STALE_UPLOAD_MS) return true;
+  }
+  return false;
+}
+
+export function expireStaleJob(s, now = Date.now()) {
+  if (!isJobExpired(s?.installerJob, now)) return false;
+  s.installerJob.status = 'CANCELLED';
+  s.installerJob.error = 'JOB_EXPIRED';
+  s.installerJob.finishedAt = new Date(now).toISOString();
+  rememberJob(s);
+  s.installerJob = null;
+  return true;
+}
+
+export const pending = (j, now = Date.now()) =>
+  !isJobExpired(j, now) && ['UPLOADING', 'AWAITING_CONFIG', 'QUEUED', 'RUNNING', 'NEEDS_ATTENTION'].includes(j?.status);
 
 const admin = (s, req, env) => {
   const u = actor(s, token(req), env);
@@ -239,7 +266,9 @@ function validateLifecycleTransition(a, operation, input) {
 
   if (operation === 'start' && a.managed.status !== 'STOPPED') return false;
   if (operation === 'stop' && a.managed.status !== 'RUNNING') return false;
-  if (operation === 'uninstall' && !['RUNNING', 'STOPPED'].includes(a.managed.status)) return false;
+  if (operation === 'uninstall' && !['RUNNING', 'STOPPED', 'NEEDS_ATTENTION', 'INSTALLING', 'FAILED'].includes(a.managed.status)) {
+    return false;
+  }
   if (['rollback', 'rollback-data'].includes(operation) && (!a.releaseArchive || !a.previousRelease || a.managed.status !== 'RUNNING')) {
     return false;
   }
@@ -280,7 +309,7 @@ export async function installerHandler(req, store, env = process.env, { statfsIm
       admin(s, req, env);
       const [fs, memInfo] = await Promise.all([statfsImpl(root), readHostMemInfo()]);
       return json({
-        job: publicInstallerJob(s.installerJob),
+        job: isJobExpired(s.installerJob) ? null : publicInstallerJob(s.installerJob),
         history: (s.installerHistory ?? []).map(publicInstallerJob),
         configKey: s.installerConfigKey ?? null,
         resources: resourceSummary(s, fs, env, memInfo),
@@ -345,6 +374,9 @@ export async function installerHandler(req, store, env = process.env, { statfsIm
       await store.transact(async (s) => {
         const dt = deployTokenAuth(s, req);
         const u = dt ? { name: dt.name } : admin(s, req, env);
+        if (op !== 'rotate-submit') {
+          expireStaleJob(s);
+        }
         const j = s.installerJob;
 
         if (op === 'deploy-token-create') {
@@ -503,6 +535,11 @@ export async function installerHandler(req, store, env = process.env, { statfsIm
             }
             if (input.reuseRetainedData === true) {
               j.reuseRetainedData = true;
+            } else if (input.freshRetainedData === true) {
+              j.freshRetainedData = true;
+            }
+            if (['auto', 'stopped', 'strict'].includes(input.startMode)) {
+              j.startMode = input.startMode;
             }
             if (input.configEnvelope !== undefined) {
               if (j.operation === 'attach' || !s.installerConfigKey) {
@@ -593,8 +630,67 @@ export async function installerHandler(req, store, env = process.env, { statfsIm
           return { value: s.installerJob, audit: audit(u, 'installer-update-resources', a.id) };
         }
 
+        if (op === 'reset-job') {
+          expireStaleJob(s);
+          const cur = s.installerJob;
+          if (!cur) return { value: { reset: false } };
+          if (cur.status === 'RUNNING') {
+            const started = Date.parse(cur.createdAt || '');
+            if (!Number.isFinite(started) || Date.now() - started < STALE_RUNNING_RESET_MS) {
+              fail('INSTALLER_JOB_ACTIVELY_RUNNING', 409);
+            }
+          }
+          const removedId = cur.id;
+          const wasUploading = cur.status === 'UPLOADING';
+          cur.status = 'CANCELLED';
+          cur.error = 'OPERATOR_RESET';
+          cur.finishedAt = new Date().toISOString();
+          rememberJob(s);
+          s.installerJob = null;
+          if (wasUploading) {
+            await unlink(file(removedId)).catch(() => {});
+          }
+          return { value: { reset: true, id: removedId }, audit: audit(u, 'installer-reset-job', cur.appId || removedId) };
+        }
+
+        if (op === 'force-uninstall') {
+          expireStaleJob(s);
+          const a = s.apps.find((x) => x.id === input.id && x.installer);
+          if (!a) fail('APP_NOT_FOUND', 404);
+          const cur = s.installerJob;
+          if (cur && ['QUEUED', 'RUNNING'].includes(cur.status) && cur.appId !== a.id) {
+            fail('INSTALLER_BUSY', 409);
+          }
+          if (cur && ['NEEDS_ATTENTION', 'UPLOADING', 'AWAITING_CONFIG', 'QUEUED'].includes(cur.status)) {
+            if (cur.status === 'UPLOADING') {
+              await unlink(file(cur.id)).catch(() => {});
+            }
+            cur.status = 'CANCELLED';
+            cur.error = 'SUPERSEDED_BY_FORCE_UNINSTALL';
+            cur.finishedAt = new Date().toISOString();
+            rememberJob(s);
+            s.installerJob = null;
+          } else if (cur?.status === 'RUNNING') {
+            fail('INSTALLER_JOB_ACTIVELY_RUNNING', 409);
+          }
+          const purgeData = input.purgeData === true;
+          rememberJob(s);
+          s.installerJob = {
+            id: randomUUID(),
+            appId: a.id,
+            operation: 'force-uninstall',
+            purgeData,
+            confirmDatabaseRetain: !purgeData,
+            status: 'QUEUED',
+            createdAt: new Date().toISOString(),
+          };
+          return { value: s.installerJob, audit: audit(u, 'installer-force-uninstall', a.id) };
+        }
+
         if (op === 'lifecycle') {
-          if (pending(j)) fail('INSTALLER_BUSY', 409);
+          expireStaleJob(s);
+          const curJob = s.installerJob;
+          if (pending(curJob)) fail('INSTALLER_BUSY', 409);
           const a = s.apps.find((x) => x.id === input.id && x.installer);
           const operation = input.operation;
           if (

@@ -192,13 +192,22 @@ const errors: Record<string, string> = {
   APP_DELETE_CONFIRMATION_REQUIRED: '请输入完全一致的应用标识以确认永久删除。',
 };
 
-export default function Console() {
-  const [data, setData] = useState<Data | null>(null);
+export type ConsoleInitialData = Data;
+
+export default function Console({
+  initialData = null,
+  initialError = '',
+}: {
+  initialData?: Data | null;
+  initialError?: string;
+} = {}) {
+  const [data, setData] = useState<Data | null>(initialData);
+  const [authLoading, setAuthLoading] = useState(!initialData && !initialError);
   const [page, setPage] = useState('overview');
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [modal, setModal] = useState('');
   const [selected, setSelected] = useState<App | null>(null);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(initialError ? errors[initialError] || initialError : '');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [mobile, setMobile] = useState(false);
@@ -286,8 +295,14 @@ export default function Console() {
   }
 
   useEffect(() => {
-    load().catch((e) => setError(errors[e.message] || e.message));
-  }, []);
+    if (initialData || initialError) {
+      setAuthLoading(false);
+      return;
+    }
+    load()
+      .catch((e) => setError(errors[e.message] || e.message))
+      .finally(() => setAuthLoading(false));
+  }, [initialData, initialError]);
 
   async function call(action: string, input: object = {}) {
     const r = await fetch('/api/platform', {
@@ -495,6 +510,17 @@ export default function Console() {
     </form>
   );
 
+  if (authLoading && !data) {
+    return (
+      <div className="loginwrap" aria-busy="true" aria-live="polite">
+        <div className="panel login" style={{ alignItems: 'center', textAlign: 'center', gap: 12 }}>
+          <img src="/mark.svg" width="58" height="44" alt="" />
+          <p style={{ margin: 0 }}>正在加载管理控制台…</p>
+        </div>
+      </div>
+    );
+  }
+
   if (!data?.user) {
     return (
       <div className="loginwrap">
@@ -681,7 +707,15 @@ export default function Console() {
                 const lim = hostResources.limit;
                 const pct = (u: number, m: number) => Math.min(100, Math.round((u / Math.max(1, m)) * 100));
                 const bars: [string, string, number][] = [
-                  ['运行中插件配额', `${act.containers} / ${lim.containers} 个`, pct(act.containers, lim.containers)],
+                  lim.containers > 0
+                    ? ['运行中插件配额', `${act.containers} / ${lim.containers} 个`, pct(act.containers, lim.containers)]
+                    : [
+                        '托管应用状态',
+                        `${act.containers} 运行中 · 共 ${hostResources.reserved.containers} 个（数量不限）`,
+                        hostResources.reserved.containers > 0
+                          ? pct(act.containers, hostResources.reserved.containers)
+                          : 0,
+                      ],
                   ['容器内存预算', `${act.memoryMiB} / ${lim.memoryMiB} MiB`, pct(act.memoryMiB, lim.memoryMiB)],
                   ['容器 CPU 预算', `${act.cpu} / ${lim.cpu} Core`, pct(act.cpu, lim.cpu)],
                 ];

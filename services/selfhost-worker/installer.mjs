@@ -10,6 +10,8 @@ import {
   inspectAndExtract,
   activate,
   cleanupInstall,
+  writeInstallerSpec,
+  installerRoutes,
   runtimeSpecApproved,
   assertNative,
   inspectAppPackage,
@@ -23,6 +25,7 @@ import { applyDatabaseSchema } from './app-db-migration.mjs';
 import { createDatabaseSnapshot, restoreDatabaseSnapshot, verifyDatabaseSnapshot } from './app-db-snapshot.mjs';
 import { createStorageSnapshot, restoreStorageSnapshot, verifyStorageSnapshot } from './app-storage-snapshot.mjs';
 import { command, containerName, checkCapacity, hostCapacityLimits } from './docker.mjs';
+import { readHostMemInfo } from '../../packages/contracts/host-capacity.mjs';
 import { provisionConfiguration, loadConfiguration } from './app-config-manager.mjs';
 import { provisionAppIdentity, removeIdentityFile } from './app-identity-manager.mjs';
 import { provisionAppAi, removeAiFile, clearAppAi } from './app-ai-manager.mjs';
@@ -176,10 +179,29 @@ async function handleAiRotateRequest() {
   return true;
 }
 
+async function handleRouteSyncRequest() {
+  const state = await store.read();
+  const req = state.installerRouteSyncRequest;
+  if (!req?.appId) return false;
+  await fence();
+  const app = state.apps.find((a) => a.id === req.appId && a.installer && a.managed?.status === 'RUNNING');
+  if (app) {
+    const routes = installerRoutes(origin);
+    await routes.sync(effectiveSpec(app), { accessMode: app.accessMode || 'public' });
+  }
+  await store.transact((s) => {
+    if (s.installerRouteSyncRequest?.id !== req.id) return { value: false };
+    delete s.installerRouteSyncRequest;
+    return { value: true, ...(app ? { audit: audit('installer-route-synced', app.id) } : {}) };
+  });
+  return true;
+}
+
 async function tick() {
   await fence();
   await handleDiagnosticRequest().catch((e) => console.error('DIAGNOSTICS_FAILED', e.message));
   await handleAiRotateRequest().catch((e) => console.error('AI_ROTATE_FAILED', e.message));
+  await handleRouteSyncRequest().catch((e) => console.error('ROUTE_SYNC_FAILED', e.message));
   if ((await store.read()).installerJob?.status !== 'QUEUED') return false;
 
   const j = await store.transact((s) => {
@@ -330,8 +352,7 @@ async function tick() {
             throw Error('FLEET_INSTALLER_CONFLICT');
           }
           if (
-            state.apps.length >= 100 ||
-            (state.apps.filter((a) => a.installer?.kind === 'static').length >= 20 && m.kind === 'static') ||
+            state.apps.length >= 200 ||
             state.apps.some((a) => a.id === m.id || a.route?.basePath === spec.basePath || a.managed?.basePath === spec.basePath)
           ) {
             throw Error('APP_OR_ROUTE_CONFLICT');
@@ -358,6 +379,23 @@ async function tick() {
           return { value: true, audit: audit('installer-reserve', m.id) };
         });
         reserved = true;
+        if (j.freshRetainedData === true) {
+          const retainedEntry = ((await store.read()).retainedResources ?? []).find((x) => x.appId === spec.appId);
+          if (retainedEntry?.database || spec.database === 'postgresql') {
+            await progress('PURGE_DATABASE');
+            await purgeDatabase(spec.appId, { env }).catch(() => {});
+          }
+          if (retainedEntry?.storage?.mode === 'directory' || spec.storageMode === 'directory') {
+            await progress('PURGE_STORAGE');
+            await purgeDirectoryStorage(spec.appId).catch(() => {});
+          }
+          await update(j.id, (state) => {
+            if (Array.isArray(state.retainedResources)) {
+              state.retainedResources = state.retainedResources.filter((x) => x.appId !== spec.appId);
+            }
+            return { value: true };
+          });
+        }
         if (spec.auth === true) {
           await update(j.id, async (state) => {
             const a = state.apps.find((x) => x.id === spec.appId);
@@ -414,6 +452,9 @@ async function tick() {
         if (!sameRelease(spec, app.previousRelease.spec)) throw Error('ARCHIVE_SPEC_MISMATCH');
       } else {
         reserved = ![
+          'start',
+          'stop',
+          'force-uninstall',
           'backup-data',
           'restore-data',
           'backup-db',
@@ -461,22 +502,25 @@ async function tick() {
           nextSpec,
           all.filter((x) => x.Id !== c.Id),
           '/routes',
-          { env }
+          { env, previousMemoryMiB: curSpec.memory }
         );
       }
+      const memInfo = await readHostMemInfo();
+      const effectiveSwapMiB = memInfo && memInfo.swapTotalMiB > 0 ? lim.pluginSwapMiB : 0;
       await progress('UPDATE_RESOURCES');
       await command([
         'update',
         '--memory',
         `${nextMemory}m`,
         '--memory-swap',
-        `${nextMemory}m`,
+        `${nextMemory + effectiveSwapMiB}m`,
         '--cpus',
         String(nextCpu),
         containerName(curSpec),
       ]);
       const updated = JSON.parse((await command(['inspect', '--type', 'container', containerName(curSpec)])) || '[]')[0];
       assertNative(updated, nextSpec, instance, hostRoot);
+      await writeInstallerSpec(nextSpec);
       await update(j.id, (s, r) => {
         const a = s.apps.find((x) => x.id === app.id);
         if (!a || !sameRelease(a.installer, app.installer)) throw Error('APP_STATE_CHANGED');
@@ -727,12 +771,33 @@ async function tick() {
         discard.push(app.previousRelease.archive);
       }
     } else {
+      const lim = hostCapacityLimits(env);
+      const memInfo = await readHostMemInfo();
+      const effectiveSwapMiB = memInfo && memInfo.swapTotalMiB > 0 ? lim.pluginSwapMiB : 0;
       const runtimeSpec = j.operation === 'install' ? spec : effectiveSpec(app);
+      const isForceUninstall = j.operation === 'force-uninstall';
+      const shouldPurgeData = isForceUninstall && j.purgeData === true;
       const result = await activate(runtimeSpec, j.operation, {
         ...ctx,
         prepared: temp,
-        ...(j.operation === 'uninstall' && j.confirmDatabaseRetain === true ? { preserveDatabase: true } : {}),
+        swapMiB: effectiveSwapMiB,
+        accessMode: app?.accessMode || 'public',
+        allowColdStandby: j.operation === 'install' && j.startMode !== 'strict',
+        startMode: j.startMode || 'auto',
+        ...((j.operation === 'uninstall' && j.confirmDatabaseRetain === true) || isForceUninstall
+          ? { preserveDatabase: true }
+          : {}),
       });
+      if (result === 'REMOVED' && shouldPurgeData) {
+        if (app.installer.database) {
+          await progress('PURGE_DATABASE');
+          await purgeDatabase(app.id, { env });
+        }
+        if (app.installer.storageMode === 'directory') {
+          await progress('PURGE_STORAGE');
+          await purgeDirectoryStorage(app.id);
+        }
+      }
       await update(j.id, (s, r) => {
         const a = s.apps.find((x) => x.id === spec.appId && x.installer);
         if (!a) throw Error('APP_NOT_FOUND');
@@ -741,7 +806,11 @@ async function tick() {
         r.finishedAt = new Date().toISOString();
         if (result === 'REMOVED') {
           discard.push(a.releaseArchive, a.previousRelease?.archive);
-          if (a.installer.database || a.installer.storage) {
+          if (shouldPurgeData) {
+            if (Array.isArray(s.retainedResources)) {
+              s.retainedResources = s.retainedResources.filter((x) => x.appId !== a.id);
+            }
+          } else if (a.installer.database || a.installer.storage) {
             const retained = {
               appId: a.id,
               slug: a.installer.slug,
@@ -764,8 +833,11 @@ async function tick() {
           a.managed.status = result;
           if (result === 'STOPPED') clearAppIdentity(s, a.id);
           if (j.operation === 'install') {
-            a.visible = true;
+            a.visible = result === 'RUNNING';
             a.releaseArchive = j.id;
+            if (result === 'STOPPED') {
+              r.step = 'INSTALLED_STOPPED';
+            }
             if (Array.isArray(s.retainedResources)) {
               s.retainedResources = s.retainedResources.filter((x) => x.appId !== a.id);
             }
