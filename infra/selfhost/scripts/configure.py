@@ -139,6 +139,7 @@ def write_initial_config(
         'NP_ADMIN_NAME': 'admin',
         'NP_ADMIN_PASSWORD_HASH': hash_password(password),
         'NP_SESSION_SECRET': secrets.token_hex(48),
+        'NP_DATA_ENCRYPTION_KEY': secrets.token_hex(48),
         'NP_PG_ADMIN_PASSWORD': secrets.token_hex(32),
         'NP_DB_PASSWORD': secrets.token_hex(32),
         'NP_CORE_IMAGE': core_image,

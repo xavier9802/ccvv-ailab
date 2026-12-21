@@ -14,7 +14,7 @@ AILAB V1.0.0 延续并完善了类似 **Discuz! 插件体系** 的极简交付�
 核心原则：
 1. **默认 Plugin ZIP 2.0（`ailab.json`）**：新应用只需 `ailab.json` 3 个必填业务字段（`slug`、`name`、`version`），其余由平台自动推导。
 2. **绝不要求开发者填 `runtimeDigest`**：宿主机在安装时自动绑定当前批准的不可变 Node.js 22 镜像，运行时轮换后已装应用的升级、回滚和配置轮换通过 `pinnedImage` 自动保持兼容。
-3. **非安全类仪式全部改为可选**：`sbom.spdx.json`、`licenses/` 和 PWA（`manifest.webmanifest` / `sw.js`）均不作为管理员直装插件的强制门禁；存在则自动校验启用。
+3. **非安全类仪式全部改为可选**：`sbom.spdx.json`、`licenses/` 和 PWA（`manifest.webmanifest` / `sw.js`）均不作为管理员直装插件的强制门禁；存在则自动校验启用。其中 PWA 在新建或迁移打包应用前应**主动询问用户是否写入**，由用户按需决定。
 4. **有状态与认证能力按需声明**：独立 PostgreSQL 数据库、持久化存储目录 `/data`、平台统一身份认证（`capabilities.auth`）与 AI 网关（`capabilities.ai`）均在 `ailab.json` 一行声明，由宿主机策略与管理员后台二次授权即可直装。
 5. **后台入口与门户图标开箱即用**：`ailab pack` 自动探测 `/manage` 或 `/admin` 写入 `adminPath`，支持自定义 `icon`；管理员也可在控制台随时手工覆写，无需重装。
 6. **跨平台一键构建打包与团队分发**：使用 `scripts/ailab.mjs`（支持 macOS / Windows / Linux）一键 `init` / `pack` / `inspect` / `release-manifest`；仅当引入非 Linux 原生 `.node` C++ 扩展时追加 `--docker` 容器构建。
@@ -150,7 +150,7 @@ AILAB V1.0.0 延续并完善了类似 **Discuz! 插件体系** 的极简交付�
 2. **健康接口**：必须实现 `GET /apps/<slug>/api/health`（返回 HTTP 200 + `Cache-Control: no-store`，JSON 必须包含 `status: "ok"`、`appId`、`version`、`basePath`，优先读取 `AILAB_APP_ID` / `AILAB_APP_VERSION` / `AILAB_BASE_PATH`）。使用数据库时额外实现 `GET /apps/<slug>/api/ready`（同样返回 `status: "ok"`、`appId`、`version`、`basePath`）。
 3. **后台入口**：若插件含独立管理后台，推荐使用 `/manage` 或 `/admin` 路由，`ailab pack` 会自动探测并写入 `adminPath`，也可在 `ailab.json` 显式声明。
 4. **环境变量读取**：运行时平台自动注入 `AILAB_APP_ID`、`AILAB_APP_VERSION`、`AILAB_BASE_PATH`、`AILAB_CACHE_NAMESPACE`、`PORT=3000`、`HOSTNAME=0.0.0.0`、`NODE_ENV=production`（启用 SSO 时额外注入 `AILAB_AUTH_FILE`，启用 AI 时注入 `AILAB_AI_FILE`）。
-5. **PWA（按需可选）**：若提供 `public/manifest.webmanifest`、`public/sw.js` 及本地图标，则 `id`、`scope`、`start_url` 与图标路径必须严格限定在 `/apps/<slug>/` 内，Service Worker 不得缓存鉴权响应或敏感业务数据。
+5. **PWA（按需可选，开发/打包前主动询问）**：若用户未明确说明是否需要 PWA，开发者或 AI Agent 应**主动询问用户是否写入 PWA 体验**（添加到主屏幕、独立全屏窗口与安全静态缓存，尤其适合移动端高频工具与交互应用），既不强迫简单内部工具接入，也不在未确认时静默跳过。若确认启用，需提供 `public/manifest.webmanifest`、`public/sw.js` 及本地图标（`192x192` + `512x512` 或 `any`），且 `id`、`scope`、`start_url` 与图标路径必须严格限定在 `/apps/<slug>/` 内，Service Worker 不得缓存 `/api/*`、鉴权响应或敏感业务数据。
 6. **工程质量**：遵循 [docs/QUALITY_STANDARD.md](QUALITY_STANDARD.md)（响应迅速、明确的空态/加载/错误态、服务端输入校验、禁止伪造后端成功状态）。
 
 ---
@@ -221,7 +221,7 @@ node /path/to/ccvv-ailab/scripts/ailab.mjs deploy ./dist/my-tool-1.0.0.zip --ser
 任何开发者或 AI Agent 在默认开发新应用时，**禁止**出现以下行为：
 - ❌ 向用户索要或猜测服务器的 `runtimeDigest`；
 - ❌ 因为没有 `sbom.spdx.json` 或 `licenses/` 而阻断打包或拒绝交付；
-- ❌ 强迫简单内部工具编写 `sw.js` 和多套 PWA 图标；
+- ❌ 强迫拒绝 PWA 的简单内部工具编写 `sw.js` 和多套图标，或在用户未明确表态时未询问即静默跳过 PWA；
 - ❌ 用 4 条 `native-builder.mjs` + `app-zip.mjs` 命令替代 `ailab pack`；
 - ❌ 在用户只需自托管有状态或团队分发插件时强推复杂的 Ed25519 私钥签名 NPKG3；
 - ❌ 在需要平台登录时手动让用户复制粘贴 `clientSecret` 到 `config`，而忽略 `capabilities.auth: true` / `--with-auth`；

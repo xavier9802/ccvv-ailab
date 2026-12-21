@@ -7,9 +7,11 @@ type WechatConfig = {
   enabled: boolean;
   mpAppId: string;
   hasMpSecret: boolean;
+  mpSecretStatus?: 'ok' | 'reencrypt_recommended' | 'decrypt_failed' | 'missing';
   mpScope: string;
   openAppId: string;
   hasOpenSecret: boolean;
+  openSecretStatus?: 'ok' | 'reencrypt_recommended' | 'decrypt_failed' | 'missing';
   autoRegister: boolean;
   autoGrantApps: string[];
   verifyFiles: string[];
@@ -219,6 +221,11 @@ export default function IdentityPanel() {
           <p>
             授权回调地址：<code>{data.wechat.callbackUrl}</code>
           </p>
+        )}
+        {(data.wechat?.mpSecretStatus === 'decrypt_failed' || data.wechat?.openSecretStatus === 'decrypt_failed') && (
+          <div className="alert error" role="alert" style={{ marginBottom: 12 }}>
+            检测到微信 <b>AppSecret</b> 密文无法使用当前宿主机密钥解密，请重新粘贴对应 AppSecret 并保存（或在宿主机 <code>.env</code> 中补充 <code>NP_SESSION_SECRET_PREVIOUS</code>）。
+          </div>
         )}
         <form
           onSubmit={(e) => {

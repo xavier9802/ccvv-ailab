@@ -37,26 +37,107 @@ function keyFromSecret(secret, domain = 'ailab-ai-gateway-v1') {
   return createHash('sha256').update(`${domain}:${secret}`).digest();
 }
 
-export function encryptGatewaySecret(plaintext, secret, domain = 'ailab-ai-gateway-v1') {
-  const key = keyFromSecret(secret, domain);
+function keyFingerprint(keyBuf) {
+  return createHash('sha256').update(keyBuf).digest('hex').slice(0, 8);
+}
+
+/**
+ * Resolve ordered candidate encryption secrets from either an env object or a raw secret string.
+ * Primary key prefers dedicated NP_DATA_ENCRYPTION_KEY, falling back to NP_SESSION_SECRET for zero-config upgrade.
+ * Previous keys (NP_DATA_ENCRYPTION_KEY_PREVIOUS / NP_SESSION_SECRET_PREVIOUS) enable zero-downtime key rotation.
+ */
+export function resolveSecretKeyRing(secretOrEnv) {
+  if (typeof secretOrEnv === 'string') {
+    return secretOrEnv.length >= 32 ? [{ secret: secretOrEnv, source: 'direct', primary: true }] : [];
+  }
+  const env = secretOrEnv && typeof secretOrEnv === 'object' ? secretOrEnv : {};
+  const candidates = [
+    { secret: env.NP_DATA_ENCRYPTION_KEY, source: 'data_key' },
+    { secret: env.NP_SESSION_SECRET, source: 'session_key' },
+    { secret: env.NP_DATA_ENCRYPTION_KEY_PREVIOUS, source: 'data_key_previous' },
+    { secret: env.NP_SESSION_SECRET_PREVIOUS, source: 'session_key_previous' },
+  ];
+  const seen = new Set();
+  const ring = [];
+  for (const item of candidates) {
+    const val = typeof item.secret === 'string' ? item.secret.trim() : '';
+    if (val.length < 32 || seen.has(val)) continue;
+    seen.add(val);
+    ring.push({ secret: val, source: item.source, primary: ring.length === 0 });
+  }
+  return ring;
+}
+
+export function encryptGatewaySecret(plaintext, secretOrEnv, domain = 'ailab-ai-gateway-v1') {
+  const ring = resolveSecretKeyRing(secretOrEnv);
+  if (!ring.length) fail('AUTH_NOT_CONFIGURED', 503);
+  const key = keyFromSecret(ring[0].secret, domain);
+  const kid = keyFingerprint(key);
   const iv = randomBytes(12);
   const cipher = createCipheriv('aes-256-gcm', key, iv);
   const enc = Buffer.concat([cipher.update(String(plaintext), 'utf8'), cipher.final()]);
   const tag = cipher.getAuthTag();
-  return `v1:${iv.toString('base64url')}:${tag.toString('base64url')}:${enc.toString('base64url')}`;
+  return `v2:${kid}:${iv.toString('base64url')}:${tag.toString('base64url')}:${enc.toString('base64url')}`;
 }
 
-export function decryptGatewaySecret(blob, secret, domain = 'ailab-ai-gateway-v1') {
-  if (typeof blob !== 'string' || !blob.startsWith('v1:')) fail('SECRET_CORRUPT', 500);
+function parseEncryptedBlob(blob) {
+  if (typeof blob !== 'string' || !blob) fail('SECRET_CORRUPT', 500);
   const parts = blob.split(':');
-  if (parts.length !== 4) fail('SECRET_CORRUPT', 500);
-  const key = keyFromSecret(secret, domain);
-  const iv = Buffer.from(parts[1], 'base64url');
-  const tag = Buffer.from(parts[2], 'base64url');
-  const enc = Buffer.from(parts[3], 'base64url');
-  const decipher = createDecipheriv('aes-256-gcm', key, iv);
-  decipher.setAuthTag(tag);
-  return Buffer.concat([decipher.update(enc), decipher.final()]).toString('utf8');
+  if (parts[0] === 'v1' && parts.length === 4) {
+    return { version: 1, kid: null, ivB64: parts[1], tagB64: parts[2], encB64: parts[3] };
+  }
+  if (parts[0] === 'v2' && parts.length === 5) {
+    return { version: 2, kid: parts[1], ivB64: parts[2], tagB64: parts[3], encB64: parts[4] };
+  }
+  fail('SECRET_CORRUPT', 500);
+}
+
+function decryptWithKeyRing(blob, secretOrEnv, domain = 'ailab-ai-gateway-v1') {
+  const parsed = parseEncryptedBlob(blob);
+  const ring = resolveSecretKeyRing(secretOrEnv);
+  if (!ring.length) fail('AUTH_NOT_CONFIGURED', 503);
+  const iv = Buffer.from(parsed.ivB64, 'base64url');
+  const tag = Buffer.from(parsed.tagB64, 'base64url');
+  const enc = Buffer.from(parsed.encB64, 'base64url');
+  if (iv.length !== 12 || tag.length !== 16) fail('SECRET_CORRUPT', 500);
+
+  const keyed = ring.map((entry) => {
+    const key = keyFromSecret(entry.secret, domain);
+    return { ...entry, key, kid: keyFingerprint(key) };
+  });
+  // Try fingerprint-matched key first for v2 blobs, then remaining ring in order.
+  const ordered = parsed.kid
+    ? [...keyed.filter((k) => k.kid === parsed.kid), ...keyed.filter((k) => k.kid !== parsed.kid)]
+    : keyed;
+
+  for (const entry of ordered) {
+    try {
+      const decipher = createDecipheriv('aes-256-gcm', entry.key, iv);
+      decipher.setAuthTag(tag);
+      const plaintext = Buffer.concat([decipher.update(enc), decipher.final()]).toString('utf8');
+      return { plaintext, usedFallback: !entry.primary || parsed.version === 1 };
+    } catch {
+      // Try next key in ring
+    }
+  }
+  fail('AI_SECRET_DECRYPT_FAILED', 500);
+}
+
+export function decryptGatewaySecret(blob, secretOrEnv, domain = 'ailab-ai-gateway-v1') {
+  return decryptWithKeyRing(blob, secretOrEnv, domain).plaintext;
+}
+
+export function inspectGatewaySecret(blob, secretOrEnv, domain = 'ailab-ai-gateway-v1') {
+  if (typeof blob !== 'string' || !blob) return { status: 'missing', usedFallback: false };
+  try {
+    const res = decryptWithKeyRing(blob, secretOrEnv, domain);
+    return {
+      status: res.usedFallback ? 'reencrypt_recommended' : 'ok',
+      usedFallback: res.usedFallback,
+    };
+  } catch {
+    return { status: 'decrypt_failed', usedFallback: false };
+  }
 }
 
 function maskKey(k) {
@@ -143,7 +224,7 @@ async function readJsonBody(req, limit = MAX_BODY_BYTES) {
   }
 }
 
-export function sanitizeAdminView(state) {
+export function sanitizeAdminView(state, env = null) {
   const gw = ensureState(structuredClone(state));
   const today = todayKey();
   const todayRows = (gw.usage ?? []).filter((u) => u.date === today);
@@ -162,15 +243,41 @@ export function sanitizeAdminView(state) {
     acc.errors += row.errors || 0;
   }
 
+  let brokenCount = 0;
+  let reencryptCount = 0;
+  const providers = gw.providers.map(({ apiKeyEnc, ...p }) => {
+    const check = env ? inspectGatewaySecret(apiKeyEnc, env) : { status: apiKeyEnc ? 'ok' : 'missing' };
+    if (check.status === 'decrypt_failed') brokenCount++;
+    if (check.status === 'reencrypt_recommended') reencryptCount++;
+    return {
+      ...p,
+      hasApiKey: Boolean(apiKeyEnc),
+      secretStatus: check.status,
+    };
+  });
+
+  if (env && state?.wechatAuth) {
+    for (const blob of [state.wechatAuth.mpAppSecretEnc, state.wechatAuth.openAppSecretEnc]) {
+      if (!blob) continue;
+      const wCheck = inspectGatewaySecret(blob, env, 'ailab-wechat-v1');
+      if (wCheck.status === 'reencrypt_recommended') reencryptCount++;
+    }
+  }
+
   return {
     enabled: gw.enabled === true,
     globalDailyRequestLimit: gw.globalDailyRequestLimit ?? 2000,
     globalDailyTokenLimit: gw.globalDailyTokenLimit ?? 2000000,
     aliases: gw.aliases ?? {},
-    providers: gw.providers.map(({ apiKeyEnc, ...p }) => ({
-      ...p,
-      hasApiKey: Boolean(apiKeyEnc),
-    })),
+    providers,
+    keyHealth: {
+      hasDedicatedKey: typeof env?.NP_DATA_ENCRYPTION_KEY === 'string' && env.NP_DATA_ENCRYPTION_KEY.trim().length >= 32,
+      hasPreviousKey:
+        (typeof env?.NP_DATA_ENCRYPTION_KEY_PREVIOUS === 'string' && env.NP_DATA_ENCRYPTION_KEY_PREVIOUS.trim().length >= 32) ||
+        (typeof env?.NP_SESSION_SECRET_PREVIOUS === 'string' && env.NP_SESSION_SECRET_PREVIOUS.trim().length >= 32),
+      brokenCount,
+      reencryptCount,
+    },
     clients: gw.clients.map(({ tokenHash, ...c }) => {
       const app = state.apps.find((a) => a.id === c.appId);
       return {
@@ -299,7 +406,7 @@ export async function aiGatewayHandler(req, store, segments, env = process.env, 
       if (req.method === 'GET') {
         const state = await store.read();
         requireAdmin(state, req, env);
-        return json(sanitizeAdminView(state));
+        return json(sanitizeAdminView(state, env));
       }
       if (req.method !== 'POST') fail('METHOD', 405);
       adminOrigin(env, req);
@@ -311,7 +418,17 @@ export async function aiGatewayHandler(req, store, segments, env = process.env, 
         const gw = ensureState(state);
         const provider = gw.providers.find((p) => p.id === input.id);
         if (!provider) fail('AI_PROVIDER_NOT_FOUND', 404);
-        const apiKey = decryptGatewaySecret(provider.apiKeyEnc, env.NP_SESSION_SECRET);
+        let apiKey;
+        try {
+          apiKey = decryptGatewaySecret(provider.apiKeyEnc, env);
+        } catch (err) {
+          return json({
+            ok: false,
+            status: 0,
+            latencyMs: 0,
+            error: err?.status ? err.message : 'AI_SECRET_DECRYPT_FAILED',
+          });
+        }
         const started = Date.now();
         try {
           const upstream = await fetchImpl(`${provider.baseUrl}/models`, {
@@ -364,7 +481,7 @@ export async function aiGatewayHandler(req, store, segments, env = process.env, 
             existing.enabled = enabled;
             existing.priority = priority;
             if (rawKey) {
-              existing.apiKeyEnc = encryptGatewaySecret(rawKey, env.NP_SESSION_SECRET);
+              existing.apiKeyEnc = encryptGatewaySecret(rawKey, env);
               existing.apiKeyHint = maskKey(rawKey);
             }
             existing.updatedAt = new Date().toISOString();
@@ -380,7 +497,7 @@ export async function aiGatewayHandler(req, store, segments, env = process.env, 
               models,
               enabled,
               priority,
-              apiKeyEnc: encryptGatewaySecret(rawKey, env.NP_SESSION_SECRET),
+              apiKeyEnc: encryptGatewaySecret(rawKey, env),
               apiKeyHint: maskKey(rawKey),
               createdAt: new Date().toISOString(),
               updatedAt: new Date().toISOString(),
@@ -452,11 +569,36 @@ export async function aiGatewayHandler(req, store, segments, env = process.env, 
           if (!client) fail('AI_CLIENT_NOT_FOUND', 404);
           state.aiRotateRequest = { id: randomUUID(), appId: client.appId, requestedAt: new Date().toISOString() };
           target = client.appId;
+        } else if (input.action === 'reencrypt-secrets') {
+          let migrated = 0;
+          for (const p of gw.providers) {
+            if (!p.apiKeyEnc) continue;
+            const info = inspectGatewaySecret(p.apiKeyEnc, env);
+            if (info.status === 'reencrypt_recommended') {
+              const plain = decryptGatewaySecret(p.apiKeyEnc, env);
+              p.apiKeyEnc = encryptGatewaySecret(plain, env);
+              p.updatedAt = new Date().toISOString();
+              migrated++;
+            }
+          }
+          if (state.wechatAuth) {
+            for (const field of ['mpAppSecretEnc', 'openAppSecretEnc']) {
+              const blob = state.wechatAuth[field];
+              if (!blob) continue;
+              const info = inspectGatewaySecret(blob, env, 'ailab-wechat-v1');
+              if (info.status === 'reencrypt_recommended') {
+                const plain = decryptGatewaySecret(blob, env, 'ailab-wechat-v1');
+                state.wechatAuth[field] = encryptGatewaySecret(plain, env, 'ailab-wechat-v1');
+                migrated++;
+              }
+            }
+          }
+          target = `migrated:${migrated}`;
         } else {
           fail('AI_ACTION_INVALID');
         }
 
-        return { value: sanitizeAdminView(state), audit: audit(u, `ai-${input.action}`, target) };
+        return { value: sanitizeAdminView(state, env), audit: audit(u, `ai-${input.action}`, target) };
       });
       return json(out);
     }
@@ -493,9 +635,18 @@ export async function aiGatewayHandler(req, store, segments, env = process.env, 
       const wantStream = route === 'v1/chat/completions' && payload.stream === true;
       let lastStatus = 502;
       let lastErrorText = 'UPSTREAM_FAILED';
+      let lastErrorCode = 'AI_UPSTREAM_UNAVAILABLE';
 
       for (const candidate of candidates) {
-        const apiKey = decryptGatewaySecret(candidate.provider.apiKeyEnc, env.NP_SESSION_SECRET);
+        let apiKey;
+        try {
+          apiKey = decryptGatewaySecret(candidate.provider.apiKeyEnc, env);
+        } catch (err) {
+          lastStatus = 500;
+          lastErrorCode = err?.status ? err.message : 'AI_SECRET_DECRYPT_FAILED';
+          lastErrorText = 'Provider API key cannot be decrypted with active host key';
+          continue;
+        }
         const upstreamBody = JSON.stringify({ ...payload, model: candidate.model });
         let res;
         try {
@@ -511,12 +662,14 @@ export async function aiGatewayHandler(req, store, segments, env = process.env, 
           });
         } catch (err) {
           lastStatus = 504;
+          lastErrorCode = 'AI_UPSTREAM_UNAVAILABLE';
           lastErrorText = err?.message || 'UPSTREAM_TIMEOUT';
           continue;
         }
 
         if (res.status >= 500 || res.status === 429) {
           lastStatus = res.status;
+          lastErrorCode = 'AI_UPSTREAM_UNAVAILABLE';
           lastErrorText = (await res.text().catch(() => '')).slice(0, 500);
           continue;
         }
@@ -556,7 +709,15 @@ export async function aiGatewayHandler(req, store, segments, env = process.env, 
           });
         }
 
-        const data = await res.json();
+        let data;
+        try {
+          data = await res.json();
+        } catch {
+          lastStatus = 502;
+          lastErrorCode = 'AI_UPSTREAM_INVALID_JSON';
+          lastErrorText = 'Upstream AI returned non-JSON payload';
+          continue;
+        }
         const promptTokens = Number(data?.usage?.prompt_tokens || 0);
         const completionTokens = Number(data?.usage?.completion_tokens || 0);
         await store
@@ -581,11 +742,14 @@ export async function aiGatewayHandler(req, store, segments, env = process.env, 
           return { value: true };
         })
         .catch(() => {});
-      return json({ error: { message: lastErrorText, code: 'AI_UPSTREAM_UNAVAILABLE' } }, lastStatus);
+      return json({ error: { message: lastErrorText, code: lastErrorCode } }, lastStatus);
     }
 
     return json({ error: 'NOT_FOUND' }, 404);
   } catch (e) {
+    if (!e?.status) {
+      console.error('[ai-gateway]', Array.isArray(segments) ? segments.join('/') : String(segments || ''), e?.code || e?.name || 'Error');
+    }
     return json({ error: e.status ? e.message : 'AI_GATEWAY_ERROR' }, e.status || 503);
   }
 }

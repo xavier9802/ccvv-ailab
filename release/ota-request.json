@@ -1,9 +1,9 @@
 {
-  "version": "1.1.1",
+  "version": "1.1.2",
   "channel": "stable",
   "stage": "stable",
   "worker": true,
-  "notes": "OpenInfinite V1.1.1：升级 2C2G 科学内存治理为「峰值上限软超配（2048 MiB / 2.4 CPU）+ 实时 MemAvailable 工作集硬防线」，解决宿主机可用内存充裕时仍因静态 1024 MiB 累加拦截启动第 3+ 个应用的问题；为失败运维任务卡片补充「关闭提示」按钮、间距优化与更准确的容量提示文案。",
+  "notes": "OpenInfinite V1.1.2：彻底根治 AI 网关与微信密钥解密失效问题——新增独立数据加密主密钥（NP_DATA_ENCRYPTION_KEY）与旧密钥无缝回退（*_PREVIOUS）、v2 密文指纹、后台一键迁移重加密与主动密文自检告警；修复 AI 网关解密失败返回笼统 AI_GATEWAY_ERROR 及测试卡片卡在「测试中…」的问题，支持主服务商密文异常时自动降级备用模型。",
   "rollbackCompatible": true,
   "waivers": {},
   "catchupCompatibility": null

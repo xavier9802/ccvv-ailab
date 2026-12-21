@@ -130,7 +130,7 @@ function view(s, env) {
         visible: Boolean(a.visible),
       })),
     users: [{ id: 'root', name: '环境管理员' }, ...s.users.map(({ id, name }) => ({ id, name }))],
-    wechat: wechatPublicView(s, orig),
+    wechat: wechatPublicView(s, orig, env),
   };
 }
 function authInput(input){if(!uuid.test(input.clientId)||!opaque.test(input.state)||!opaque.test(input.challenge)||typeof input.redirectUri!=='string'||input.redirectUri.length>512)fail('IDENTITY_AUTH_REQUEST');return {clientId:input.clientId,state:input.state,challenge:input.challenge,redirectUri:input.redirectUri}}
@@ -150,7 +150,7 @@ export async function identityHandler(req,store,op,env=process.env){
    if(req.method==='GET'){const s=await store.read();admin(s,req,env);return json(view(s,env))}
    if(req.method!=='POST')fail('METHOD',405);checkOrigin(req,env);const p=await body(req);
    return json(await store.transact(s=>{const u=admin(s,req,env),d=db(s);prune(d);let value={ok:true},target;
-    if(p.action==='wechat-save'){saveWechatConfig(s,p,env);value={ok:true,wechat:wechatPublicView(s,origin(env))};target='wechat-auth'}
+    if(p.action==='wechat-save'){saveWechatConfig(s,p,env);value={ok:true,wechat:wechatPublicView(s,origin(env),env)};target='wechat-auth'}
     else if(p.action==='set-access-mode'){
       if(!VALID_ACCESS_MODES.has(p.accessMode))fail('IDENTITY_ACCESS_MODE_INVALID');
       const a=s.apps.find(x=>x.id===p.appId&&!x.archived);
