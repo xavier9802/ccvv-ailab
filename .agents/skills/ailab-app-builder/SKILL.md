@@ -29,7 +29,7 @@ Read in this order if you need contract details:
 When building or updating a standard AILAB V1.0.x plugin, **DO NOT**:
 - **DO NOT** ask the user for a server `runtimeDigest` or put placeholder digests in `ailab.json` — the host automatically binds the approved Node.js 22 runtime image.
 - **DO NOT** block packaging or ask the user to manually write `sbom.spdx.json` or `licenses/` — compliance files are optional for admin-admitted Plugin ZIP 2.0.
-- **DO NOT** force PWA (`public/manifest.webmanifest`, `public/sw.js`, icons) unless the user wants PWA or mobile installability — PWA is optional and auto-enabled only when present.
+- **DO NOT** force PWA (`public/manifest.webmanifest`, `public/sw.js`, icons) when the user opts out, and **DO NOT** silently skip PWA without asking — always proactively ask the user whether to include PWA when creating or packaging an app if they have not stated a preference. PWA remains optional for admission and is auto-enabled when present.
 - **DO NOT** run the old 4-command `native-builder.mjs doctor / prepare` + `app-zip.mjs` flow — use `scripts/ailab.mjs init` and `scripts/ailab.mjs pack`.
 - **DO NOT** push signed NPKG3 / Ed25519 keys for self-hosted stateful apps or internal team distribution — Plugin ZIP 2.0 supports `capabilities.database`, `capabilities.storage`, `capabilities.auth`, `capabilities.ai`, and team GitHub Release distribution via `ailab release-manifest` (`format: 2`). Only escalate to signed NPKG3 (`format: 1`) if the user explicitly asks for multi-party public cryptographic signing.
 - **DO NOT** claim the user must build on a Linux server — `scripts/ailab.mjs pack` works on macOS, Windows, and Linux (and automatically flags non-Linux native `.node` addons with the `--docker` flag).
@@ -60,9 +60,9 @@ Translate the user's request into:
   - Optional `icon` (`"compass"`, `"🧭"`, or `"/icon.svg"`) for the portal homepage card;
   - Optional `adminPath` (e.g. `"/manage"` or `"/admin"` — automatically detected by `ailab pack` if `app/manage/page.*` or `app/admin/page.*` exists);
 - **External secrets / API keys** (e.g. `OPENAI_API_KEY`, `APP_*`) → declare in `ailab.json` `config` array (never hardcode values);
-- **Optional PWA** → include `--with-pwa` only if requested or clearly beneficial for mobile home-screen usage.
+- **PWA (proactively ask)** → when the user has not explicitly stated whether they want PWA, **always proactively ask** if they want to add PWA support (`public/manifest.webmanifest`, `public/sw.js`, home-screen icons, standalone launch, safe static-asset caching — especially recommended for mobile-friendly apps, frequent tools, and games). Include `--with-pwa` or add compliant PWA files once confirmed; skip cleanly if the user declines.
 
-Do not interrogate the user with a long questionnaire. Make safe defaults, state assumptions briefly, and ask at most 1–2 high-impact questions if persistence or external APIs are genuinely ambiguous.
+Do not interrogate the user with a long questionnaire. Make safe defaults, state assumptions briefly, proactively confirm whether to include PWA when unspecified, and ask at most 1–2 other high-impact questions if persistence or external APIs are genuinely ambiguous.
 
 ### Step 2 — Scaffold with `ailab init` (or inspect existing app)
 

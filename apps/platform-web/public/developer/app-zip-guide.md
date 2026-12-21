@@ -73,7 +73,7 @@ node /path/to/ccvv-ailab/scripts/ailab.mjs pack .
 - **`capabilities.storage`**（可选）：设为 `true`（默认 256 MiB + 缓存）或 `{ quotaMiB, cache, dataVersion }`，容器内通过 `APP_DATA_DIR`（`/data`）读写持久化文件；卸载后自动保留，可在重装时复用或在「已保留的数据资源」二次确认销毁。
 - **`capabilities.database`**（可选）：设为 `true` 或 `{ dataVersion: "1" }`，为应用分配独立隔离 PostgreSQL 数据库与受限角色（通过 `DATABASE_URL` 访问），需提供 `/api/ready` 接口；卸载后自动保留，支持复用或二次确认销毁。
 - **团队插件源分发（V0.9.0+）**：运行 `node scripts/ailab.mjs release-manifest dist/<slug>-<version>.zip --repo owner/repo --out dist/ailab-release.json`，将 `.zip` 与 `ailab-release.json` 一并上传到 GitHub Release，即可在 AILAB「应用市场」审核上架并一键在线安装/升级。
-- **PWA / SBOM / `licenses/`**（可选）：按需放入即自动校验启用，不放亦可正常上线。
+- **PWA / SBOM / `licenses/`**（可选）：按需放入即自动校验启用，不放亦可正常上线；新建或迁移打包应用时，若用户未明确表态，AI Agent 与开发者应**主动询问用户是否需要写入 PWA 体验**（桌面图标、独立全屏窗口与安全静态缓存）。
 
 ### V1.0.0 验证与单应用部署
 ```sh

@@ -166,11 +166,17 @@ run_doctor() {
   [[ -f runtime/policy/installer-trust.json ]] && echo 'installer trust policy: OK' || echo 'installer trust policy: NOT CONFIGURED'
 
   if [[ -f .env ]]; then
-    local profile origin
+    local profile origin data_key
     profile="$(read_env_value NP_HOST_PROFILE .env)"
     origin="$(read_env_value NP_PUBLIC_ORIGIN .env)"
+    data_key="$(read_env_value NP_DATA_ENCRYPTION_KEY .env)"
     echo "host profile: ${profile:-lite-2c2g (default)}"
     echo "public origin: ${origin:-UNSET}"
+    if [[ -n "$data_key" ]]; then
+      echo "data encryption key: DEDICATED (NP_DATA_ENCRYPTION_KEY)"
+    else
+      echo "data encryption key: FALLBACK (NP_SESSION_SECRET; set NP_DATA_ENCRYPTION_KEY to decouple session rotation)"
+    fi
   fi
 
   if [[ -f runtime/policy/installer-trust.json ]]; then

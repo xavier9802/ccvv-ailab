@@ -1,7 +1,7 @@
 // CCVV AILAB Unified WeChat Login (Official Account Web OAuth2 + Open Platform PC QR Connect + UnionID merging).
-// Secrets are AES-256-GCM encrypted at rest via NP_SESSION_SECRET.
+// Secrets are AES-256-GCM encrypted at rest via NP_DATA_ENCRYPTION_KEY (fallback NP_SESSION_SECRET).
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { encryptGatewaySecret, decryptGatewaySecret } from './ai-gateway.mjs';
+import { encryptGatewaySecret, decryptGatewaySecret, inspectGatewaySecret } from './ai-gateway.mjs';
 import { fail, passwordHash, signSession } from './catalog.mjs';
 
 const WECHAT_DOMAIN = 'ailab-wechat-v1';
@@ -29,15 +29,19 @@ function ensureWechat(s) {
   return w;
 }
 
-export function wechatPublicView(state, origin) {
+export function wechatPublicView(state, origin, env = null) {
   const w = ensureWechat(structuredClone(state));
+  const mpStatus = env ? inspectGatewaySecret(w.mpAppSecretEnc, env, WECHAT_DOMAIN).status : w.mpAppSecretEnc ? 'ok' : 'missing';
+  const openStatus = env ? inspectGatewaySecret(w.openAppSecretEnc, env, WECHAT_DOMAIN).status : w.openAppSecretEnc ? 'ok' : 'missing';
   return {
     enabled: w.enabled === true,
     mpAppId: w.mpAppId || '',
     hasMpSecret: Boolean(w.mpAppSecretEnc),
+    mpSecretStatus: mpStatus,
     mpScope: w.mpScope === 'snsapi_base' ? 'snsapi_base' : 'snsapi_userinfo',
     openAppId: w.openAppId || '',
     hasOpenSecret: Boolean(w.openAppSecretEnc),
+    openSecretStatus: openStatus,
     autoRegister: w.autoRegister !== false,
     autoGrantApps: [...(w.autoGrantApps ?? [])],
     verifyFiles: Object.keys(w.verifyFiles ?? {}),
@@ -56,7 +60,7 @@ export function saveWechatConfig(state, input, env) {
     w.mpAppId = v;
   }
   if (typeof input.mpAppSecret === 'string' && input.mpAppSecret.trim()) {
-    w.mpAppSecretEnc = encryptGatewaySecret(input.mpAppSecret.trim(), env.NP_SESSION_SECRET, WECHAT_DOMAIN);
+    w.mpAppSecretEnc = encryptGatewaySecret(input.mpAppSecret.trim(), env, WECHAT_DOMAIN);
   }
   if (input.mpScope !== undefined) {
     if (!['snsapi_userinfo', 'snsapi_base'].includes(input.mpScope)) fail('WECHAT_SCOPE_INVALID');
@@ -69,7 +73,7 @@ export function saveWechatConfig(state, input, env) {
     w.openAppId = v;
   }
   if (typeof input.openAppSecret === 'string' && input.openAppSecret.trim()) {
-    w.openAppSecretEnc = encryptGatewaySecret(input.openAppSecret.trim(), env.NP_SESSION_SECRET, WECHAT_DOMAIN);
+    w.openAppSecretEnc = encryptGatewaySecret(input.openAppSecret.trim(), env, WECHAT_DOMAIN);
   }
 
   if (Array.isArray(input.autoGrantApps)) {
@@ -275,7 +279,12 @@ export async function wechatHandler(req, store, op, env = process.env, { fetchIm
       const appId = isMp ? w.mpAppId : w.openAppId;
       const secretEnc = isMp ? w.mpAppSecretEnc : w.openAppSecretEnc;
       if (!appId || !secretEnc) return errorPage('微信配置不完整', '请联系管理员检查微信 AppID 与 AppSecret。');
-      const appSecret = decryptGatewaySecret(secretEnc, env.NP_SESSION_SECRET, WECHAT_DOMAIN);
+      let appSecret;
+      try {
+        appSecret = decryptGatewaySecret(secretEnc, env, WECHAT_DOMAIN);
+      } catch {
+        return errorPage('微信密钥解密失败', '平台加密密钥可能已变更，请联系管理员在「统一身份认证」中重新保存微信 AppSecret。');
+      }
 
       const tokenQs = new URLSearchParams({
         appid: appId,

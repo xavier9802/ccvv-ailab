@@ -10,6 +10,7 @@ type Provider = {
   priority: number;
   hasApiKey: boolean;
   apiKeyHint?: string;
+  secretStatus?: 'ok' | 'reencrypt_recommended' | 'decrypt_failed' | 'missing';
 };
 
 type AliasTarget = {
@@ -35,10 +36,36 @@ type GatewayData = {
   globalDailyTokenLimit: number;
   aliases: Record<string, AliasTarget>;
   providers: Provider[];
+  keyHealth?: {
+    hasDedicatedKey: boolean;
+    hasPreviousKey: boolean;
+    brokenCount: number;
+    reencryptCount: number;
+  };
   clients: ClientRow[];
   todaySummary: { date: string; requests: number; tokens: number; errors: number };
   rotatePendingAppId: string | null;
 };
+
+const AI_ERROR_MESSAGES: Record<string, string> = {
+  AI_SECRET_DECRYPT_FAILED:
+    'API Key 解密失败（通常是宿主机加密密钥已变更或密文失效）：请点击该服务商右侧「编辑」重新粘贴 API Key 并保存，或在 .env 中配置 NP_SESSION_SECRET_PREVIOUS 兼容旧密钥。',
+  SECRET_CORRUPT: '密文格式损坏，请点击「编辑」重新填入 API Key 并保存。',
+  AI_GATEWAY_ERROR: 'AI 网关发生内部异常，请刷新重试或查看 core 容器日志。',
+  AI_GATEWAY_UNAVAILABLE: 'AI 网关暂时不可用，请稍后重试。',
+  AI_PROVIDER_URL_INVALID: 'Base URL 格式无效（生产环境需以 https:// 开头，且不可包含查询参数）。',
+  AI_PROVIDER_MODELS_REQUIRED: '请至少填写一个模型名称。',
+  AI_PROVIDER_KEY_REQUIRED: '新增服务商时必须填写 API Key。',
+  AI_PROVIDER_NOT_FOUND: '未找到对应的模型服务商，请刷新列表。',
+  AI_MODEL_UNAVAILABLE: '当前没有可用的上游模型，请检查服务商是否启用且密钥有效。',
+  ORIGIN_REJECTED: '请求来源校验未通过，请确认访问域名与平台配置一致后刷新重试。',
+  FORBIDDEN: '管理员会话已过期，请刷新页面重新登录。',
+};
+
+function formatAiError(code: string) {
+  const clean = String(code || '').trim();
+  return AI_ERROR_MESSAGES[clean] ? `${AI_ERROR_MESSAGES[clean]} (${clean})` : clean || '操作失败';
+}
 
 const ALIAS_LABELS: [string, string][] = [
   ['default', '默认对话模型 (default)'],
@@ -96,10 +123,11 @@ export default function AiGatewayPanel() {
         setAliases(g.aliases ?? {});
       }
       setNotice(msg);
-      return j;
+      return { ok: true as const, data: j };
     } catch (e) {
-      setError(e instanceof Error ? e.message : '操作失败');
-      return null;
+      const code = e instanceof Error ? e.message : '操作失败';
+      setError(formatAiError(code));
+      return { ok: false as const, error: code };
     } finally {
       setBusy(false);
     }
@@ -126,12 +154,18 @@ export default function AiGatewayPanel() {
   async function testProvider(id: string) {
     setTestResult((prev) => ({ ...prev, [id]: '测试中…' }));
     const res = await post({ action: 'test-provider', id }, '已完成连通性测试');
-    if (res) {
+    if (res.ok) {
+      const payload = res.data;
       setTestResult((prev) => ({
         ...prev,
-        [id]: res.ok
-          ? `连接成功（HTTP ${res.status} · ${res.latencyMs}ms${res.sampleModels?.length ? ` · 探测到 ${res.sampleModels.length} 个模型` : ''}）`
-          : `连接失败（${res.error || `HTTP ${res.status}`} · ${res.latencyMs}ms）`,
+        [id]: payload.ok
+          ? `连接成功（HTTP ${payload.status} · ${payload.latencyMs}ms${payload.sampleModels?.length ? ` · 探测到 ${payload.sampleModels.length} 个模型` : ''}）`
+          : `连接失败（${payload.error ? formatAiError(payload.error) : `HTTP ${payload.status}`}${payload.latencyMs ? ` · ${payload.latencyMs}ms` : ''}）`,
+      }));
+    } else {
+      setTestResult((prev) => ({
+        ...prev,
+        [id]: `测试失败（${formatAiError(res.error)}）`,
       }));
     }
   }
@@ -167,6 +201,27 @@ export default function AiGatewayPanel() {
         </div>
       )}
       {notice && <div className="alert">{notice}</div>}
+
+      {data?.keyHealth && data.keyHealth.brokenCount > 0 && (
+        <div className="alert error" role="alert">
+          检测到 <b>{data.keyHealth.brokenCount}</b> 个模型服务商的 API Key 无法使用当前宿主机密钥解密（通常因更换 <code>NP_SESSION_SECRET</code> 或跨机迁移导致）。请点击下方对应服务商的「重新配置 Key」重新保存，或在宿主机 <code>.env</code> 中补充 <code>NP_SESSION_SECRET_PREVIOUS</code> 兼容旧密钥。
+        </div>
+      )}
+
+      {data?.keyHealth && data.keyHealth.reencryptCount > 0 && (
+        <div className="alert" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+          <span>
+            当前有 <b>{data.keyHealth.reencryptCount}</b> 份密文正在通过兼容/旧版格式解密运行（业务不受影响）。建议一键迁移重加密至当前主密钥。
+          </span>
+          <button
+            className="primary"
+            disabled={busy}
+            onClick={() => void post({ action: 'reencrypt-secrets' }, '已完成密文迁移至当前主密钥')}
+          >
+            一键迁移至当前主密钥
+          </button>
+        </div>
+      )}
 
       {data && (
         <div className="stats" style={{ marginBottom: 16 }}>
@@ -207,8 +262,8 @@ export default function AiGatewayPanel() {
                 priority: Number.parseInt(pPriority, 10) || 100,
               },
               editingId ? '服务商配置已更新' : '服务商已添加'
-            ).then((ok) => {
-              if (ok) startEdit(undefined);
+            ).then((res) => {
+              if (res.ok) startEdit(undefined);
             });
           }}
         >
@@ -253,6 +308,16 @@ export default function AiGatewayPanel() {
                 <div className="grow">
                   <b>
                     {p.name} <span className="pill">{p.enabled ? '启用' : '停用'}</span>
+                    {p.secretStatus === 'decrypt_failed' && (
+                      <span className="pill" style={{ background: '#fee2e2', color: '#991b1b', marginLeft: 6 }}>
+                        密钥不可用，需重新填写
+                      </span>
+                    )}
+                    {p.secretStatus === 'reencrypt_recommended' && (
+                      <span className="pill" style={{ background: '#fef3c7', color: '#92400e', marginLeft: 6 }}>
+                        兼容密钥运行中
+                      </span>
+                    )}
                   </b>
                   <small>
                     {p.baseUrl} · 密钥：{p.apiKeyHint || '已配置'} · 模型：{p.models.join(', ')}
@@ -263,8 +328,12 @@ export default function AiGatewayPanel() {
                   <button className="secondary" disabled={busy} onClick={() => void testProvider(p.id)}>
                     测试连通
                   </button>
-                  <button className="secondary" disabled={busy} onClick={() => startEdit(p)}>
-                    编辑
+                  <button
+                    className={p.secretStatus === 'decrypt_failed' ? 'primary' : 'secondary'}
+                    disabled={busy}
+                    onClick={() => startEdit(p)}
+                  >
+                    {p.secretStatus === 'decrypt_failed' ? '重新配置 Key' : '编辑'}
                   </button>
                   <button
                     className="ghost danger"
