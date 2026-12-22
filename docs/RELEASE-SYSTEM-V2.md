@@ -1,6 +1,6 @@
 # CCVV AILAB Release System V2.0 — Offline Signing (Legacy Compatibility)
 
-> **Historical Compatibility Note**: Current CCVV AILAB (`v0.9.0+` / `v1.0.x`) uses the public repository `xavier9802/ccvv-ailab`, public GHCR images (`core` / `worker` / `ailab-node22-v1`), and `.github/workflows/release-images.yml` with host-side SLSA Build Provenance verification (see [infra/updater/README.md](../infra/updater/README.md) and [infra/selfhost/README.md](../infra/selfhost/README.md)). This document is retained only for legacy offline-signing OTA deployments.
+> **Historical Compatibility Note**: Current OpenInfinite (`v1.2.x`) uses the public repository `xavier9802/ccvv-ailab`, public GHCR images (`core` / `worker` / `ailab-node22-v1`), and `.github/workflows/release-images.yml` with host-side SLSA Build Provenance verification (see [infra/updater/README.md](../infra/updater/README.md) and [infra/selfhost/README.md](../infra/selfhost/README.md)). This document is retained only for legacy offline-signing OTA deployments.
 
 Release System V2.0 automates build, evidence collection, signature verification and public-feed publication while preserving the existing Update Agent envelope. The Ed25519 release private key remains on the approved offline signing workstation. It is never copied to GitHub, CI, the production server, WorkBuddy or the public release repository.
 

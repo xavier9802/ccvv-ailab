@@ -1,9 +1,9 @@
 ---
 name: ailab-app-builder
-description: Build, modify, test, verify, deploy, and package Next.js standalone or zero-memory static AI plugin applications for OpenInfinite / CCVV AILAB V1.2.1 (Plugin ZIP 2.0) using ailab.json, built-in Remote MCP (/api/mcp), and scripts/ailab.mjs. Use whenever the user describes an app idea, asks to create a new OpenInfinite/AILAB app/plugin, or wants to update and package an existing app on macOS, Windows, or Linux.
+description: Build, modify, test, verify, deploy, and package Next.js standalone or zero-memory static AI plugin applications for OpenInfinite V1.2.1 (Plugin ZIP 2.0) using ailab.json, built-in Remote MCP (/api/mcp), and scripts/ailab.mjs. Use whenever the user describes an app idea, asks to create a new OpenInfinite app/plugin, or wants to update and package an existing app on macOS, Windows, or Linux.
 ---
 
-# OpenInfinite / AILAB App Builder Skill — V1.2.1 (Plugin ZIP 2.0 + Remote MCP)
+# OpenInfinite App Builder Skill — V1.2.1 (Plugin ZIP 2.0 + Remote MCP)
 
 ## Goal
 
@@ -26,7 +26,7 @@ Read in this order if you need contract details:
 
 ## Anti-Regression Guardrails (STRICTLY FORBIDDEN)
 
-When building or updating a standard AILAB V1.0.x plugin, **DO NOT**:
+When building or updating a standard OpenInfinite V1.2.x plugin, **DO NOT**:
 - **DO NOT** ask the user for a server `runtimeDigest` or put placeholder digests in `ailab.json` — the host automatically binds the approved Node.js 22 runtime image.
 - **DO NOT** block packaging or ask the user to manually write `sbom.spdx.json` or `licenses/` — compliance files are optional for admin-admitted Plugin ZIP 2.0.
 - **DO NOT** force PWA (`public/manifest.webmanifest`, `public/sw.js`, icons) when the user opts out, and **DO NOT** silently skip PWA without asking — always proactively ask the user whether to include PWA when creating or packaging an app if they have not stated a preference. PWA remains optional for admission and is auto-enabled when present.
@@ -36,7 +36,7 @@ When building or updating a standard AILAB V1.0.x plugin, **DO NOT**:
 
 ---
 
-## V1.2.0 baseline (Dual-Engine: Native Next.js + Zero-Memory Static AI)
+## V1.2.1 baseline (Dual-Engine: Zero-Memory Static AI + Native Next.js + Remote MCP)
 
 - **Two runtime engines** under Plugin ZIP 2.0 (`ailab.json`, accepts ABI `0.8.x`–`1.2.x`):
   1. **Zero-Memory Static / SPA (`runtime: "static"`) — recommended for lightweight personal/team AI tools**:
@@ -64,7 +64,7 @@ Translate the user's request into:
   - Shared files / uploads / local JSON/SQLite-free artifacts → `capabilities.storage: true` (`--with-storage`, mounted at `process.env.APP_DATA_DIR` / `/data`);
   - Shared structured multi-user data → `capabilities.database: true` (`--with-db`, isolated PostgreSQL via `process.env.DATABASE_URL`, requires `/api/ready`);
 - **Platform SSO & WeChat Login**:
-  - If the plugin needs user login / roles using AILAB platform accounts or **WeChat Login** → `capabilities.auth: true` (`--with-auth`, auto-provisions confidential OAuth2+PKCE credentials at `process.env.AILAB_AUTH_FILE` / `/run/ailab-auth/client.json` and scaffolds `/api/ailab/{login,callback,me,logout}`). When WeChat Login is configured in AILAB Admin, every `capabilities.auth` plugin automatically inherits WeChat web/QR login and avatar with zero extra plugin code!
+  - If the plugin needs user login / roles using OpenInfinite platform accounts or **WeChat Login** → `capabilities.auth: true` (`--with-auth`, auto-provisions confidential OAuth2+PKCE credentials at `process.env.AILAB_AUTH_FILE` / `/run/ailab-auth/client.json` and scaffolds `/api/ailab/{login,callback,me,logout}`). When WeChat Login is configured in OpenInfinite Admin, every `capabilities.auth` plugin automatically inherits WeChat web/QR login and avatar with zero extra plugin code!
 - **Unified AI Gateway**:
   - If the plugin uses LLMs / chat / embeddings → `capabilities.ai: true` (`--with-ai`, auto-provisions `/run/ailab-ai/client.json` at `process.env.AILAB_AI_FILE` with `{ baseUrl, apiKey, defaultModel }` speaking standard OpenAI `/v1/chat/completions` & `/v1/embeddings`, with server-side alias routing `default`/`fast`/`strong`/`embedding` and fallback). Do not request upstream API keys for platform-managed AI. Keep the app token server-side; handle missing configuration, quota and provider errors.
 - **Portal display & admin entry**:

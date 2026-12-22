@@ -1,15 +1,15 @@
-# CCVV AILAB 应用与插件开发规范 V1.0.2
+# OpenInfinite 应用与插件开发规范 V1.2.1
 
-> **当前唯一权威规范：CCVV AILAB V1.0.2（Plugin ZIP 2.0 / ABI 1.0.x）**  
-> 本规范适用于所有面向 CCVV AILAB 的人类开发者与 AI Coding Agent（Antigravity、Claude Code、Codex、Cursor、WorkBuddy 等）。  
+> **当前唯一权威规范：OpenInfinite V1.2.1（Plugin ZIP 2.0 · ABI 1.2.x / 1.0.x · 静态 AI + Next.js 全栈 + 内置远程 MCP）**  
+> 本规范适用于所有面向 OpenInfinite 的人类开发者与 AI Coding Agent（Antigravity、Claude Code、Codex、Cursor、WorkBuddy 等）。  
 > 历史文档（V0.3 / V0.4 / V0.5 / V0.7.0）仅作兼容参考，**不得覆盖本规范**。  
-> *(注：文件名沿用 `APP-DEVELOPMENT-STANDARD-V0.8.0.md` 以保持既有链接稳定，内容以 V1.0.2 实际代码为准。)*
+> *(注：文件名沿用 `APP-DEVELOPMENT-STANDARD-V0.8.0.md` 以保持既有链接稳定，内容以 V1.2.1 实际代码为准。)*
 
 ---
 
 ## 1. 设计理念：安全留在平台，简单还给开发者
 
-AILAB V1.0.0 延续并完善了类似 **Discuz! 插件体系** 的极简交付体验：**约定优于配置、免签名直装、跨平台一键打包、一键统一 SSO、后台直达与全链路运维抽屉**。
+OpenInfinite V1.2.1 提供双引擎极简交付体验：**零内存静态 AI 插件 + 轻 BaaS + 内置远程 MCP 一句话直发**，以及 **Next.js 全栈容器插件（约定优于配置、免签名直装、跨平台一键打包、一键统一 SSO 与全链路运维抽屉）**。
 
 核心原则：
 1. **默认 Plugin ZIP 2.0（`ailab.json`）**：新应用只需 `ailab.json` 3 个必填业务字段（`slug`、`name`、`version`），其余由平台自动推导。
@@ -26,10 +26,11 @@ AILAB V1.0.0 延续并完善了类似 **Discuz! 插件体系** 的极简交付�
 
 | 格式 | 适用场景 | 信任边界 | 是否推荐 |
 | --- | --- | --- | --- |
-| **Plugin ZIP 2.0（`ailab.json`）** | 个人、团队、企业内部及 AI Agent 开发的全部 Next.js 应用（无状态 + 策略授权的有状态应用 + 一键 SSO） | 免发行者签名；登录管理员预览权限并显式确认后直装，或通过团队 GitHub Release（`format: 2`）经 SHA-256 与声明摘要绑定审核上架 | **默认首选** |
+| **Plugin ZIP 2.0 — 零内存静态 AI（`runtime: "static"`，V1.2.0+）** | 个人与团队轻量 AI 工具、看板、前端 SPA（0 MiB 增量内存，支持同域浏览器 AI 网关与轻 BaaS） | 通过内置远程 MCP（`/api/mcp` → `openinfinite_deploy_static`）受控直发，或管理员后台上传 ZIP | **轻量 AI 首选** |
+| **Plugin ZIP 2.0 — Next.js 全栈（`runtime: "node22"`）** | 需要独立 PostgreSQL、`/data` 持久化存储、自定义后端逻辑的 Next.js 全栈应用 | 免发行者签名；登录管理员预览权限并显式确认后直装，或通过团队 GitHub Release（`format: 2`）经 SHA-256 与声明摘要绑定审核上架 | **全栈应用首选** |
 | **签名 NPKG3（`format: 1`）** | 多方公开发行者供应链场景，或宿主机关闭免签名有状态策略的高安全场景 | 独立发行者 Ed25519 私钥签名 + 宿主机逐应用白名单策略 | 按需选用 |
 | **App ZIP 1.0 / NPKG2** | 既有历史应用兼容运行与维护 | 保留既有校验逻辑 | 仅兼容，不用于新开发 |
-| **GitHub Release / Direct Deploy** | AILAB 平台 Core / Worker 自身升级 | 宿主机 `gh` + 本地信任根校验 SLSA 构建来源证明 | 仅平台升级，不可与业务包混用 |
+| **GitHub Release / Direct Deploy** | OpenInfinite 平台 Core / Worker 自身升级 | 宿主机 `gh` + 本地信任根校验 SLSA 构建来源证明 | 仅平台升级，不可与业务包混用 |
 
 ---
 
@@ -56,17 +57,16 @@ AILAB V1.0.0 延续并完善了类似 **Discuz! 插件体系** 的极简交付�
 | `version` | 是 | — | 严格三段式 `MAJOR.MINOR.PATCH`（如 `1.0.0`），升级必须单调递增 |
 | `description` | 否 | `""` | 应用简介，最多 `500` 字符 |
 | `id` | 否 | `app.ailab.<slug>` | 反向域名式唯一标识（至少三级，小写，如 `com.team.crm`）；首次上线后不可更改 |
-| `platform` | 否 | 省略 | 兼容 `0.8.x`、`0.9.x`、`1.0.x`（通常可省略） |
+| `platform` | 否 | 省略 | 兼容 `0.8.x`、`0.9.x`、`1.0.x`、`1.1.x`、`1.2.x`（通常可省略） |
 | `basePath` | 否 | `/apps/<slug>` | 若显式填写，必须严格等于 `/apps/<slug>` |
 | `adminPath` | 否 | 打包自动探测 `/manage` 或 `/admin` | 应用独立管理后台相对路径（如 `/manage`，最多 `120` 字符，不含 `..`）；控制台可手工覆写 |
 | `icon` | 否 | 按分类默认图标 | 门户首页图标：支持内置 SVG 图标名（如 `compass`/`bot`/`book`/`code`/`shield`/`rocket`/`database`/`chart`/`sparkles`/`wrench`）、简短 Emoji（≤ 8 字符）或相对图片路径（如 `/icon.svg`） |
-| `entrypoint` | 否 | 自动探测 `server.js` | standalone 入口相对路径；Monorepo 自动识别唯一 `<subdir>/server.js` |
-| `memoryMiB` | 否 | `256` | 容器内存上限，整数 `128–2048` MiB |
-| `cpu` | 否 | `0.25` | 容器 CPU 上限，`0.1–4.0` |
-| `runtime` | 否 | `ailab-node22-v1` | 可填 `node22` 或 `ailab-node22-v1`（无需填 `runtimeDigest`） |
-| `pwa` | 否 | 自动检测 | 缺省时若存在 `public/manifest.webmanifest` 与 `public/sw.js` 则自动启用并校验；设为 `false` 显式关闭 |
-| `config` | 否 | 无 | 服务端配置变量声明数组（最多 32 项），见第 4 节 |
-| `capabilities` | 否 | 无状态 | 声明 `database`、`storage`、`dbSchema`、`auth`、`ai`，见第 5 节 |
+| `entrypoint` | 否 | 自动探测 `server.js` | 仅原生模式：standalone 入口相对路径；Monorepo 自动识别唯一 `<subdir>/server.js` |
+| `memoryMiB` / `cpu` | 否 | 原生 `256`/`0.25`；静态 `0`/`0` | 原生范围 `128–2048` MiB、`0.1–4.0` CPU；静态模式固定 `0` |
+| `runtime` | 否 | `ailab-node22-v1` | 原生填 `node22`/`ailab-node22-v1`（可省略）；零内存静态填 `"static"`（支持可选 `spa: true`） |
+| `pwa` | 否 | 自动检测 | 缺省时若存在 `manifest.webmanifest` 与 `sw.js` 则自动启用并校验；设为 `false` 显式关闭 |
+| `config` | 否 | 无 | 仅原生模式：服务端配置变量声明数组（最多 32 项），见第 4 节 |
+| `capabilities` | 否 | 无状态 | 声明 `database`、`storage`、`dbSchema`、`auth`、`ai`、`appData`、`appFiles`，见第 5 节 |
 
 ### 3.3 带配置、有状态能力与一键 SSO 的完整示例
 
@@ -138,7 +138,16 @@ AILAB V1.0.0 延续并完善了类似 **Discuz! 插件体系** 的极简交付�
 - 平台支持 `default` / `fast` / `strong` / `embedding` 场景别名、SSE、主备切换及全局/分应用每日请求与 Token 预算。应用必须处理未配置、拒绝、限额与上游错误，不得伪造成功。AI 网关不等于免费模型服务。
 - `capabilities.auth: true` 的应用可继承平台已配置的公众号网页授权和 PC 扫码登录；平台处理 UnionID 合并、域名校验文件、可选自动注册及 member 授权；manager 仍由管理员显式授权。无需为每个应用重复设置微信密钥。
 
-### 5.5 宿主机策略与管理员授权边界
+### 5.5 零内存静态 AI、轻 BaaS 与内置远程 MCP（V1.2.0 / V1.2.1）
+- **零内存静态 AI 插件（`runtime: "static"`）**：由共享 `installer-static` Nginx 托管，增量常驻内存为 `0 MiB`；设置 `spa: true` 时由 Traefik 自动提供无刷新 HTTP 200 回退，无需修改宿主机 `nginx.conf`。
+- **同域浏览器 AI 网关 & 轻 BaaS 4 件套（`/sdk/openinfinite.js`）**：引入 `<script src="/sdk/openinfinite.js"></script>` 后通过 `const oi = OpenInfinite.createClient()` 调用：
+  - `oi.auth.me()`（`/api/app-sdk/me`）：零 OAuth 样板的同域身份信息；
+  - `oi.ai.chat()` / `oi.ai.stream()`（`/api/ai/browser/v1/*`，需声明 `capabilities.ai: true`）：同域登录态调用统一模型别名与主备切换，上游 API Key 永不暴露给前端；
+  - `oi.db.collection(name)`（`/api/app-sdk/data/*`，需声明 `capabilities.appData: true`）：按 `(appId, userId)` 强隔离的 JSON 轻文档库（`32 KiB/doc`、`500 docs/collection`、`5 MiB/app`）；
+  - `oi.files`（`/api/app-sdk/files/*`，需声明 `capabilities.appFiles: true`）：沙箱轻文件存储（强制 `CSP: sandbox` + `nosniff`，`10 MiB/file`、`50 MiB/app`）。
+- **内置远程 Streamable HTTP MCP（`/api/mcp`）**：管理员在后台「MCP 与开发」签发细粒度限权密钥（`oi_mcp_*`）后，AI 客户端即可零本地路径调用 `openinfinite_deploy_static`、`openinfinite_list_apps`、`openinfinite_status` 与 `openinfinite_logs`（严格隔离后台管理接口、禁 Cookie CSRF、防覆盖原生容器应用、防静默扩权与限流审计）。
+
+### 5.6 宿主机策略与管理员授权边界
 - 宿主机 `runtime/policy/installer-trust.json` 需开启 `"allowAdminUnsignedStateful": true`（可通过 `sudo bash infra/selfhost/scripts/enable-plugin-mode.sh --approve` 一键开启）。
 - 管理员在后台上传有状态插件时，必须明确勾选能力授权确认框，Worker 端强制校验 `approvedCapabilities` 后才允许执行。资源声明范围并非可用容量承诺；实际受宿主规格、运行应用及实时内存水位限制。AI、认证亦需平台配置及授权。
 
@@ -191,14 +200,17 @@ node /path/to/ccvv-ailab/scripts/ailab.mjs release-manifest ./dist/my-tool-1.0.0
 
 ---
 
-### V1.0.0 验证与单应用部署
+### CLI 验证、推送部署与状态日志观测
 ```sh
-# 可按需初始化完整骨架（DB + Auth + AI + PWA；存储另加 --with-storage）
+# 可按需初始化零内存静态 AI 或 Next.js 全栈骨架
+node scripts/ailab.mjs init paper-cards --static --spa --with-ai --with-data --with-files
 node scripts/ailab.mjs init my-tool --full
-# 打包后运行本地 standalone 探针
+# 打包后运行本地探针校验
 node /path/to/ccvv-ailab/scripts/ailab.mjs verify ./dist/my-tool-1.0.0.zip
-# 预先安全设置 AILAB_DEPLOY_TOKEN（后台颁发的单应用发布令牌）
-node /path/to/ccvv-ailab/scripts/ailab.mjs deploy ./dist/my-tool-1.0.0.zip --server https://ailab.example.com
+# 预先安全设置 OPENINFINITE_DEPLOY_TOKEN（单应用令牌或开启容器升级的 oi_mcp_* 密钥）
+node /path/to/ccvv-ailab/scripts/ailab.mjs deploy ./dist/my-tool-1.0.0.zip --server https://openinfinite.example.com
+node /path/to/ccvv-ailab/scripts/ailab.mjs status --server https://openinfinite.example.com
+node /path/to/ccvv-ailab/scripts/ailab.mjs logs --server https://openinfinite.example.com --lines 120
 ```
 本地 verify 不替代真实数据库、微信、AI 网关、宿主策略和生产健康验收。使用 HTTPS，令牌通过环境变量提供，不进入源码、命令示例真实值或日志。单应用令牌不得用于平台升级；管理员上传 ZIP 仍是标准备选路径。
 

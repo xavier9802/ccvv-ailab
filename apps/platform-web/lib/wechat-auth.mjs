@@ -1,4 +1,4 @@
-// CCVV AILAB Unified WeChat Login (Official Account Web OAuth2 + Open Platform PC QR Connect + UnionID merging).
+// OpenInfinite Unified WeChat Login (Official Account Web OAuth2 + Open Platform PC QR Connect + UnionID merging).
 // Secrets are AES-256-GCM encrypted at rest via NP_DATA_ENCRYPTION_KEY (fallback NP_SESSION_SECRET).
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { encryptGatewaySecret, decryptGatewaySecret, inspectGatewaySecret } from './ai-gateway.mjs';
