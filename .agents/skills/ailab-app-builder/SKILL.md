@@ -1,9 +1,9 @@
 ---
 name: ailab-app-builder
-description: Build, modify, test, verify, deploy, and package Next.js standalone or zero-memory static AI plugin applications for OpenInfinite / CCVV AILAB V1.2.0 (Plugin ZIP 2.0) using ailab.json and scripts/ailab.mjs. Use whenever the user describes an app idea, asks to create a new OpenInfinite/AILAB app/plugin, or wants to update and package an existing app on macOS, Windows, or Linux.
+description: Build, modify, test, verify, deploy, and package Next.js standalone or zero-memory static AI plugin applications for OpenInfinite / CCVV AILAB V1.2.1 (Plugin ZIP 2.0) using ailab.json, built-in Remote MCP (/api/mcp), and scripts/ailab.mjs. Use whenever the user describes an app idea, asks to create a new OpenInfinite/AILAB app/plugin, or wants to update and package an existing app on macOS, Windows, or Linux.
 ---
 
-# OpenInfinite / AILAB App Builder Skill — V1.2.0 (Plugin ZIP 2.0)
+# OpenInfinite / AILAB App Builder Skill — V1.2.1 (Plugin ZIP 2.0 + Remote MCP)
 
 ## Goal
 
@@ -51,7 +51,7 @@ When building or updating a standard AILAB V1.0.x plugin, **DO NOT**:
   2. **Native Next.js 16 Standalone (`runtime: "node22"`, default) — for stateful PostgreSQL / custom server apps**:
      - Declared memory: 128–2048 MiB; CPU: 0.1–4.0; actual admission depends on host profile (`NP_HOST_PROFILE`) and live `/proc/meminfo` `MemAvailable` guardrails.
 - Fresh servers deployed via `sudo bash infra/selfhost/scripts/ailab-host.sh init` automatically verify & bind the official `ailab-node22-v1` runtime digest (`ghcr.io/xavier9802/ailab-node22-v1`) and enable Plugin ZIP 2.0 + Updater out of the box.
-- Use the app-scoped deploy token via `OPENINFINITE_DEPLOY_TOKEN` / `AILAB_DEPLOY_TOKEN` (HTTPS), not a platform administrator credential. For closed-loop coding, connect `scripts/openinfinite-mcp.mjs` (stdio MCP server exposing `openinfinite_init`, `openinfinite_pack`, `openinfinite_verify`, `openinfinite_deploy`, `openinfinite_status`, `openinfinite_logs`) or use `node scripts/ailab.mjs status` / `logs` to inspect live probe results and redacted container logs and self-heal errors. Local verification does not replace production capability and health acceptance.
+- **Zero-Config Remote MCP (`/api/mcp`, recommended for V1.2.1+)**: Admin creates a scoped platform Agent key (`oi_mcp_*`) once in Admin →「MCP 与开发」and runs the pure-local one-line setup command for Antigravity / Cursor / Claude Code. Agents can then directly call `openinfinite_deploy_static` (create/upgrade zero-memory static AI apps from source files in one call), `openinfinite_list_apps`, `openinfinite_status`, `openinfinite_logs`, and `openinfinite_sdk_guide` with zero local repo paths. For heavy local-build Next.js apps, use `OPENINFINITE_DEPLOY_TOKEN` (`ailab_dep_*` or opt-in `nativeUpgrade` `oi_mcp_*`) with `node scripts/ailab.mjs deploy / status / logs` or local stdio `scripts/openinfinite-mcp.mjs`. Local verification does not replace production capability and health acceptance.
 
 ## Workflow (5 Steps)
 

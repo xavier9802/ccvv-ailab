@@ -1,9 +1,9 @@
 {
-  "version": "1.2.0",
+  "version": "1.2.1",
   "channel": "stable",
   "stage": "stable",
   "worker": true,
-  "notes": "OpenInfinite V1.2.0：推出零内存轻量 AI 插件（Plugin ZIP 2.0 `runtime: \"static\"` + 零配置 Traefik 双层 SPA 回退）、同域浏览器 AI 网关（`/api/ai/browser/v1/*`）、OpenInfinite 轻 BaaS 4 件套（`/api/app-sdk/{me,data,files}` + `/sdk/openinfinite.js`），以及 Agent 闭环部署 MCP（`scripts/openinfinite-mcp.mjs` + 单应用只读 `status/logs/probe` 观测 API 与防静默扩权护栏）。",
+  "notes": "OpenInfinite V1.2.1：推出内置远程 Streamable HTTP MCP（`/api/mcp`）、平台级细粒度限权 Agent 密钥（`oi_mcp_*` + 后台全局紧急熔断）、`openinfinite_deploy_static` 一句话新建/更新零内存静态 AI 插件，以及管理后台「MCP 与开发」纯本地一条命令自动写入 Antigravity / Cursor / Claude Code 配置，同时强化后台同域防越权与宿主机限流/防覆盖护栏。",
   "rollbackCompatible": true,
   "waivers": {},
   "catchupCompatibility": null

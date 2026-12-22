@@ -2,13 +2,18 @@
 
 **AI Native Application Platform · 面向 Next.js 的轻量级自托管应用基础设施（CCVV 出品，原工程代号 CCVV AILAB）**
 
-![Version](https://img.shields.io/badge/version-V1.2.0-2563eb) ![Runtime](https://img.shields.io/badge/runtime-Node.js%2022%20%2B%20Static%200MB-43853d) ![Delivery](https://img.shields.io/badge/app%20delivery-Plugin%20ZIP%202.0-64748b)
+![Version](https://img.shields.io/badge/version-V1.2.1-2563eb) ![Runtime](https://img.shields.io/badge/runtime-Node.js%2022%20%2B%20Static%200MB-43853d) ![Delivery](https://img.shields.io/badge/app%20delivery-Plugin%20ZIP%202.0-64748b)
 
 OpenInfinite 将独立开发的 Next.js 全栈应用与零内存静态 AI 应用集中到统一门户、独立应用中心与管理后台，提供标准插件包、受控运行环境、统一 AI 网关、轻 BaaS（身份/轻数据/轻文件）、统一身份认证、新服务器一键装机及 SLSA 验签在线更新能力。面向个人开发者、团队与 AI Coding Agent，支持自托管部署。
 
-**当前源码版本：V1.2.0 · Plugin ZIP 2.0（ABI 1.0.x / 1.2.x）。** 为保证老节点平滑升级与现有工具链兼容，代码仓库、GHCR 镜像与 CLI 保留历史工程名 `ccvv-ailab` / `ailab`。借鉴 Discuz! 插件开发体验：开发者在自己的环境中开发、构建并打包 Next.js 全栈插件或零内存静态 AI 插件，管理员在后台上传 ZIP（或通过单应用发布令牌 `ailab deploy` 一键推送）、确认权限并上线。
+**当前源码版本：V1.2.1 · Plugin ZIP 2.0（ABI 1.0.x / 1.2.x）。** 为保证老节点平滑升级与现有工具链兼容，代码仓库、GHCR 镜像与 CLI 保留历史工程名 `ccvv-ailab` / `ailab`。借鉴 Discuz! 插件开发体验：开发者在自己的环境中开发、构建并打包 Next.js 全栈插件或零内存静态 AI 插件，管理员在后台上传 ZIP（或通过内置远程 MCP `/api/mcp` / `ailab deploy` 一键直发上线）。
 
 [新服务器一键部署](infra/selfhost/README.md) · [专业开发规范](docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md) · [Plugin ZIP 2.0 契约](docs/PLUGIN-ZIP-2.0.md) · [快速开发指南](apps/platform-web/public/developer/app-zip-guide.md) · [App Builder Skill](.agents/skills/ailab-app-builder/SKILL.md) · [开发者入口](apps/platform-web/public/developer/guide.md) · [更新日志](CHANGELOG.md)
+
+## V1.2.1 更新内容
+
+- **内置远程 Streamable HTTP MCP（`/api/mcp`）—— 零本地路径、配一次管全部**：OpenInfinite Core 原生暴露标准 MCP Streamable HTTP 端点，无需 clone 仓库或修改本地脚本路径；内置 `openinfinite_deploy_static` 支持 AI Agent 一句话新建/更新零内存静态 AI 插件（服务端自动打包 Plugin ZIP 2.0、升级自动递增 Patch 版本号、默认按登录门禁上线），同时提供 `openinfinite_list_apps`、`openinfinite_status`、`openinfinite_logs` 与 `openinfinite_sdk_guide`。
+- **后台「MCP 与开发」一键接入与多层安全护栏**：支持签发细粒度限权平台 Agent 密钥（`oi_mcp_*`，仅存 SHA-256 摘要，可选静态直发/AI 网关/轻存储/只读日志/容器升级权限与应用白名单）、一键生成纯本地写入命令自动配置 Antigravity / Cursor / Claude Code（无远程脚本下载）、紧急一键全局熔断开关（`mcpDisabled`）、`/api/mcp` 严格禁 Cookie 防 CSRF、`/api/mcp/keys` 强校验管理员会话 + `Origin` + `Referer:/admin` 防同域插件越权，以及宿主机限流与防覆盖容器应用护栏。
 
 ## V1.2.0 更新内容
 
