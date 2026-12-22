@@ -4,7 +4,8 @@ import { downloadRelease } from '../../packages/contracts/marketplace-fetch.mjs'
 import { shaFile } from '../../packages/contracts/npkg2.mjs';
 import { clearAppIdentity } from '../../packages/contracts/identity-lifecycle.mjs';
 import { readFile, rm, unlink } from 'node:fs/promises';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { join } from 'node:path';
 import { connectPostgres, postgresStore } from '../../apps/platform-web/lib/postgres-store.mjs';
 import {
   inspectAndExtract,
@@ -142,6 +143,16 @@ async function handleDiagnosticRequest() {
       restartCount: 0,
       stats: null,
       logs: '应用不存在或已卸载。',
+    };
+  } else if (app.installer.kind === 'static') {
+    diag = {
+      appId: app.id,
+      collectedAt: new Date().toISOString(),
+      containerStatus: app.managed?.status === 'RUNNING' ? 'static-running' : 'static-stopped',
+      startedAt: null,
+      restartCount: 0,
+      stats: null,
+      logs: `零内存静态应用（${app.installer.basePath}），由平台共享 Nginx 直接分发，占用 0 MiB 容器内存。`,
     };
   } else {
     let secrets = [];
@@ -396,7 +407,7 @@ async function tick() {
             return { value: true };
           });
         }
-        if (spec.auth === true) {
+        if (spec.auth === true && spec.kind === 'native') {
           await update(j.id, async (state) => {
             const a = state.apps.find((x) => x.id === spec.appId);
             if (!a) throw Error('APP_NOT_FOUND');
@@ -687,7 +698,7 @@ async function tick() {
       return true;
     }
 
-    if (j.operation === 'upgrade' && spec.auth === true) {
+    if (j.operation === 'upgrade' && spec.auth === true && spec.kind === 'native') {
       await update(j.id, async (state) => {
         const a = state.apps.find((x) => x.id === app.id);
         if (!a) throw Error('APP_NOT_FOUND');
@@ -796,6 +807,12 @@ async function tick() {
         if (app.installer.storageMode === 'directory') {
           await progress('PURGE_STORAGE');
           await purgeDirectoryStorage(app.id);
+        }
+        if (app.installer.appData || app.installer.appFiles) {
+          const appHash = createHash('sha256').update(app.id).digest('hex');
+          const sdkRoot = env.NP_APP_SDK_DIR || '/installer-incoming/.openinfinite-app-sdk';
+          await rm(join(sdkRoot, 'data', appHash), { recursive: true, force: true }).catch(() => {});
+          await rm(join(sdkRoot, 'files', appHash), { recursive: true, force: true }).catch(() => {});
         }
       }
       await update(j.id, (s, r) => {

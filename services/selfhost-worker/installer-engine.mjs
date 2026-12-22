@@ -140,6 +140,9 @@ export function specFrom(info, policy, { pinnedImage } = {}) {
   if (typeof m.icon === 'string') s.icon = m.icon;
   if (m.auth === true) s.auth = true;
   if (m.ai === true) s.ai = true;
+  if (m.appData === true) s.appData = true;
+  if (m.appFiles === true) s.appFiles = true;
+  if (m.kind === 'static' && m.spa === true) s.spa = true;
   if (m.pwa !== undefined) s.pwa = pwaProfile(m.pwa, m.basePath);
 
   if (m.kind === 'native') {
@@ -495,13 +498,14 @@ export function assertNative(c, s, instance, hostRoot) {
 
 function buildInstallerRoute(s, origin, { withCompress = true, accessMode = 'public' } = {}) {
   const c = routeConfig(s, origin);
+  const name = containerName(s);
   if (s.kind === 'static') {
-    c.http.services[containerName(s)].loadBalancer.servers = [{ url: 'http://installer-static:8080' }];
+    c.http.services[name].loadBalancer.servers = [{ url: 'http://installer-static:8080' }];
   }
   const middlewares = {};
   const names = [];
   if (accessMode && accessMode !== 'public') {
-    const authName = containerName(s) + '-auth';
+    const authName = name + '-auth';
     middlewares[authName] = {
       forwardAuth: {
         address: 'http://core:3000/api/identity/forward-auth',
@@ -512,18 +516,42 @@ function buildInstallerRoute(s, origin, { withCompress = true, accessMode = 'pub
     names.push(authName);
   }
   if (withCompress) {
-    const compName = containerName(s) + '-compress';
+    const compName = name + '-compress';
     middlewares[compName] = { compress: {} };
     names.push(compName);
   }
   if (s.pwa) {
-    const pwaName = containerName(s) + '-pwa';
+    const pwaName = name + '-pwa';
     middlewares[pwaName] = { headers: { customResponseHeaders: { 'Service-Worker-Allowed': s.basePath + '/' } } };
     names.push(pwaName);
   }
-  if (names.length) {
+
+  // Zero-config SPA fallback for static apps declaring `spa: true`:
+  // - Exact root, `/ailab-health.json`, and any file with an extension hit static Nginx directly (priority 105).
+  // - Extensionless client-side routes under `/apps/<slug>/...` rewrite to `/apps/<slug>/index.html` with HTTP 200 (priority 100).
+  if (s.kind === 'static' && s.spa === true) {
+    const host = new URL(origin).hostname;
+    const escapedBase = s.basePath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const spaMwName = name + '-spa-rewrite';
+    middlewares[spaMwName] = { replacePath: { path: `${s.basePath}/index.html` } };
+    c.http.routers[name].rule =
+      `Host(\`${host}\`) && (Path(\`${s.basePath}\`) || Path(\`${s.basePath}/\`) || Path(\`${s.basePath}/ailab-health.json\`) || PathRegexp(\`^${escapedBase}/.*\\.[A-Za-z0-9]{1,8}$\`) || Path(\`${s.basePath}/sw.js\`) || Path(\`${s.basePath}/manifest.webmanifest\`))`;
+    c.http.routers[name].priority = 105;
+    c.http.routers[`${name}-spa`] = {
+      rule: `Host(\`${host}\`) && PathPrefix(\`${s.basePath}/\`)`,
+      entryPoints: ['websecure'],
+      priority: 100,
+      service: name,
+      tls: { certResolver: 'le' },
+      middlewares: [...names, spaMwName],
+    };
+  }
+
+  if (Object.keys(middlewares).length) {
     c.http.middlewares = middlewares;
-    c.http.routers[containerName(s)].middlewares = names;
+  }
+  if (names.length) {
+    c.http.routers[name].middlewares = names;
   }
   return c;
 }
@@ -540,8 +568,14 @@ export function installerRoutes(origin, dir = '/routes') {
   const path = (s) => join(dir, `${containerName(s)}.yml`);
   const body = (s, opts = {}) => JSON.stringify(installerRoute(s, origin, opts), null, 2) + '\n';
   const legacyBody = (s) => JSON.stringify(legacyInstallerRoute(s, origin), null, 2) + '\n';
-  const authBody = (s) => body(s, { accessMode: 'authenticated' });
-  const matchesOwned = (raw, s) => raw === body(s) || raw === legacyBody(s) || raw === authBody(s);
+  const ownedBodies = (s) => [
+    body(s),
+    legacyBody(s),
+    body(s, { accessMode: 'authenticated' }),
+    body(s, { accessMode: 'granted' }),
+    body(s, { accessMode: 'admin' }),
+  ];
+  const matchesOwned = (raw, s) => raw !== null && ownedBodies(s).includes(raw);
   const read = async (s) => {
     try {
       return await readFile(path(s), 'utf8');

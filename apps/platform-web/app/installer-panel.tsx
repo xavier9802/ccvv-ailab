@@ -62,6 +62,7 @@ type UploadPreview = {
     name: string;
     version: string;
     description: string;
+    kind?: string;
     basePath: string;
     memoryMiB: number;
     cpu: number;
@@ -72,6 +73,9 @@ type UploadPreview = {
     storage: { quotaMiB: number; cache: boolean } | null;
     auth?: boolean;
     ai?: boolean;
+    appData?: boolean;
+    appFiles?: boolean;
+    spa?: boolean;
     pwa: boolean;
   };
 };
@@ -104,6 +108,9 @@ type App = {
   icon?: string | null;
   auth?: boolean;
   ai?: boolean;
+  appData?: boolean;
+  appFiles?: boolean;
+  spa?: boolean;
   publicConfig?: Record<string, string>;
   configuredKeys?: string[];
   database?: string | null;
@@ -760,12 +767,19 @@ export default function InstallerPanel({
               </h3>
               <p>
                 格式：{formatLabels[preview.format] || preview.format} · 路径：<code>{preview.app.basePath}</code> ·
-                配额：{preview.app.memoryMiB} MiB / {preview.app.cpu} CPU
+                {preview.app.kind === 'static'
+                  ? ' 零内存静态应用（0 MiB / 共享 Nginx）'
+                  : ` 配额：${preview.app.memoryMiB} MiB / ${preview.app.cpu} CPU`}
               </p>
               {preview.app.description && <p>{preview.app.description}</p>}
               <p>
                 申请能力：
-                {!preview.capabilities.database && !preview.capabilities.storage && !preview.capabilities.auth
+                {!preview.capabilities.database &&
+                !preview.capabilities.storage &&
+                !preview.capabilities.auth &&
+                !preview.capabilities.ai &&
+                !preview.capabilities.appData &&
+                !preview.capabilities.appFiles
                   ? ' 无状态运行'
                   : [
                       preview.capabilities.database
@@ -774,10 +788,14 @@ export default function InstallerPanel({
                       preview.capabilities.storage
                         ? ` 持久化存储 /data（${preview.capabilities.storage.quotaMiB} MiB）`
                         : '',
-                      preview.capabilities.auth ? ' 统一身份认证（SSO）' : '',
+                      preview.capabilities.auth ? ' 统一身份认证' : '',
+                      preview.capabilities.ai ? ' 统一 AI 大模型网关' : '',
+                      preview.capabilities.appData ? ' 隔离轻数据存储 (App Data)' : '',
+                      preview.capabilities.appFiles ? ' 隔离轻文件存储 (App Files)' : '',
                     ]
                       .filter(Boolean)
                       .join(' · ')}
+                {preview.capabilities.spa ? ' · SPA 路由回退' : ''}
                 {preview.capabilities.pwa ? ' · 启用 PWA' : ''}
               </p>
             </div>
@@ -863,7 +881,7 @@ export default function InstallerPanel({
             </label>
           )}
 
-          {actualIntent.operation === 'install' && (
+          {actualIntent.operation === 'install' && preview?.app?.kind !== 'static' && (
             <label>
               <input
                 type="checkbox"

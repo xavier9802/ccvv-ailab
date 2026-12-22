@@ -94,23 +94,49 @@ export async function provisionAppAi(
   gw.clients ??= [];
 
   const existing = gw.clients.find((c) => c.appId === spec.appId);
+  const now = new Date().toISOString();
+
+  // Zero-memory static plugins call /api/ai/browser/v1/* via same-origin logged-in session;
+  // they have no container mount file and never receive a static bearer token.
+  if (spec.kind === 'static') {
+    if (existing) {
+      existing.mode = 'browser';
+      existing.tokenHash = null;
+      existing.rotatedAt = now;
+      return { appId: spec.appId, reused: true, path: null, mode: 'browser' };
+    }
+    if (gw.clients.length >= 64) fail('AI_CLIENT_LIMIT');
+    gw.clients.push({
+      appId: spec.appId,
+      mode: 'browser',
+      tokenHash: null,
+      enabled: true,
+      dailyRequestLimit: null,
+      dailyTokenLimit: null,
+      createdAt: now,
+      rotatedAt: now,
+    });
+    return { appId: spec.appId, reused: false, path: null, mode: 'browser' };
+  }
+
   const target = aiCredentialPath(spec, root);
 
-  if (!forceRotate && existing && (await fileExists(target))) {
+  if (!forceRotate && existing && existing.tokenHash && (await fileExists(target))) {
     return { appId: spec.appId, reused: true, path: target };
   }
 
   const apiKey = randomToken();
   const tokenHash = sha256(apiKey);
-  const now = new Date().toISOString();
 
   if (existing) {
+    existing.mode = 'container';
     existing.tokenHash = tokenHash;
     existing.rotatedAt = now;
   } else {
     if (gw.clients.length >= 64) fail('AI_CLIENT_LIMIT');
     gw.clients.push({
       appId: spec.appId,
+      mode: 'container',
       tokenHash,
       enabled: true,
       dailyRequestLimit: null,

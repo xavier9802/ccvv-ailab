@@ -40,7 +40,7 @@ function parseFlags(argv) {
       } else {
         const key = arg.slice(2);
         const next = argv[i + 1];
-        if (['dir', 'name', 'description', 'out', 'docker-image'].includes(key) && next && !next.startsWith('--')) {
+        if (['dir', 'name', 'description', 'out', 'docker-image', 'static-dir'].includes(key) && next && !next.startsWith('--')) {
           flags[key] = next;
           i++;
         } else {
@@ -223,7 +223,220 @@ function runDockerBuild(projectDir, pm, image = 'node:22-bookworm-slim') {
 }
 
 /**
- * Scaffold a Discuz!-style minimal Next.js plugin project for AILAB V0.8.0.
+ * Scaffold a zero-memory static/SPA AI plugin for OpenInfinite V1.2.0 (`runtime: "static"`).
+ */
+async function initStaticPlugin(slug, targetDir, { name, description, basePath, spa, withAuth, withAi, withData, withFiles, withPwa }) {
+  const caps = {
+    ...(withAuth ? { auth: true } : {}),
+    ...(withAi ? { ai: true } : {}),
+    ...(withData ? { appData: true } : {}),
+    ...(withFiles ? { appFiles: true } : {}),
+  };
+  const ailabManifest = {
+    slug,
+    name,
+    version: '1.0.0',
+    description,
+    runtime: 'static',
+    ...(spa ? { spa: true } : {}),
+    ...(Object.keys(caps).length ? { capabilities: caps } : {}),
+  };
+
+  await mkdir(targetDir, { recursive: true });
+  await writeFile(join(targetDir, 'ailab.json'), JSON.stringify(ailabManifest, null, 2) + '\n');
+
+  await writeFile(
+    join(targetDir, 'style.css'),
+    `:root{--ink:#171717;--muted:#606060;--line:#dcdcd8;--mist:#f5f5f3;--blue:#2458d3}
+*{box-sizing:border-box}
+body{margin:0;font-family:Inter,'Noto Sans CJK SC','Microsoft YaHei',sans-serif;color:var(--ink);background:#fff;line-height:1.6}
+main{max-width:780px;margin:0 auto;padding:32px 20px 64px}
+header{display:flex;justify-content:space-between;align-items:center;gap:16px;border-bottom:1px solid var(--line);padding-bottom:16px;margin-bottom:24px;flex-wrap:wrap}
+h1{margin:0;font-size:26px;letter-spacing:-.03em}
+.muted{color:var(--muted);font-size:13px}
+.card{border:1px solid var(--line);border-radius:10px;padding:18px;margin-bottom:18px;background:#fff}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+input,textarea{font:inherit;border:1px solid var(--line);border-radius:6px;padding:9px 11px;width:100%}
+button,.btn{display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--ink);background:var(--ink);color:#fff;border-radius:6px;padding:8px 14px;font:inherit;font-size:13px;font-weight:600;cursor:pointer;text-decoration:none}
+button.light,.btn.light{background:#fff;color:var(--ink);border-color:var(--line)}
+pre{background:var(--mist);border:1px solid var(--line);border-radius:8px;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
+ul{list-style:none;padding:0;margin:12px 0 0;display:grid;gap:8px}
+li{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:8px}
+`
+  );
+
+  await writeFile(
+    join(targetDir, 'index.html'),
+    `<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>${name}</title>
+  ${withPwa ? `<link rel="manifest" href="${basePath}/manifest.webmanifest" />` : ''}
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <h1>${name}</h1>
+        <div class="muted">${description} · 零内存静态应用 (<code>${basePath}</code>)</div>
+      </div>
+      <div id="auth-bar" class="row"><span class="muted">检测登录态…</span></div>
+    </header>
+    ${withAi ? `<section class="card"><h2>AI 助手</h2><textarea id="ai-prompt" rows="3" placeholder="输入问题，直连 OpenInfinite 统一 AI 网关…"></textarea><div class="row" style="margin-top:10px"><button id="ai-send" type="button">发送（流式）</button></div><pre id="ai-out" hidden></pre></section>` : ''}
+    ${withData ? `<section class="card"><h2>云端轻数据（多端同步）</h2><div class="row"><input id="note-input" placeholder="记录一条云端笔记…" /><button id="note-add" type="button">保存</button></div><ul id="note-list"></ul></section>` : ''}
+    ${withFiles ? `<section class="card"><h2>私人轻文件</h2><div class="row"><input id="file-input" type="file" /><button id="file-upload" type="button">上传</button></div><ul id="file-list"></ul></section>` : ''}
+  </main>
+  <script src="/sdk/openinfinite.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
+`
+  );
+
+  await writeFile(
+    join(targetDir, 'app.js'),
+    `(async function () {
+  const oi = window.OpenInfinite.createClient({ app: ${JSON.stringify(slug)} });
+  const authBar = document.getElementById('auth-bar');
+
+  async function initAuth() {
+    try {
+      const info = await oi.auth.me();
+      if (info.authenticated) {
+        authBar.innerHTML = '<span class="muted">已登录：<b>' + info.user.name + '</b></span>';
+      } else {
+        authBar.innerHTML = '<a class="btn" href="' + info.loginUrl + '">登录平台账号</a>';
+      }
+      return info.authenticated;
+    } catch {
+      authBar.innerHTML = '<span class="muted">本地离线预览模式</span>';
+      return false;
+    }
+  }
+
+  const loggedIn = await initAuth();
+${withAi ? `
+  const aiBtn = document.getElementById('ai-send');
+  const aiInput = document.getElementById('ai-prompt');
+  const aiOut = document.getElementById('ai-out');
+  aiBtn?.addEventListener('click', async () => {
+    const text = (aiInput.value || '').trim();
+    if (!text) return;
+    aiOut.hidden = false;
+    aiOut.textContent = '';
+    aiBtn.disabled = true;
+    try {
+      await oi.ai.stream([{ role: 'user', content: text }], (delta) => {
+        aiOut.textContent += delta;
+      });
+    } catch (e) {
+      aiOut.textContent = '调用失败：' + (e.code || e.message);
+    } finally {
+      aiBtn.disabled = false;
+    }
+  });` : ''}
+${withData ? `
+  const notes = oi.db.collection('notes');
+  const noteInput = document.getElementById('note-input');
+  const noteList = document.getElementById('note-list');
+  async function refreshNotes() {
+    if (!loggedIn) return;
+    const res = await notes.list({ limit: 50 });
+    noteList.innerHTML = '';
+    for (const item of res.items) {
+      const li = document.createElement('li');
+      const span = document.createElement('span');
+      span.textContent = item.data?.text || '';
+      const del = document.createElement('button');
+      del.className = 'light';
+      del.textContent = '删除';
+      del.onclick = async () => { await notes.remove(item.id); await refreshNotes(); };
+      li.append(span, del);
+      noteList.append(li);
+    }
+  }
+  document.getElementById('note-add')?.addEventListener('click', async () => {
+    const text = (noteInput.value || '').trim();
+    if (!text) return;
+    await notes.create({ text });
+    noteInput.value = '';
+    await refreshNotes();
+  });
+  await refreshNotes().catch(() => {});` : ''}
+${withFiles ? `
+  const fileInput = document.getElementById('file-input');
+  const fileList = document.getElementById('file-list');
+  async function refreshFiles() {
+    if (!loggedIn) return;
+    const res = await oi.files.list();
+    fileList.innerHTML = '';
+    for (const f of res.files) {
+      const li = document.createElement('li');
+      const a = document.createElement('a');
+      a.href = f.url;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.textContent = f.name + ' (' + Math.ceil(f.size / 1024) + ' KB)';
+      const del = document.createElement('button');
+      del.className = 'light';
+      del.textContent = '删除';
+      del.onclick = async () => { await oi.files.remove(f.id); await refreshFiles(); };
+      li.append(a, del);
+      fileList.append(li);
+    }
+  }
+  document.getElementById('file-upload')?.addEventListener('click', async () => {
+    const f = fileInput.files?.[0];
+    if (!f) return;
+    await oi.files.upload(f);
+    fileInput.value = '';
+    await refreshFiles();
+  });
+  await refreshFiles().catch(() => {});` : ''}
+})();
+`
+  );
+
+  if (withPwa) {
+    await writeFile(
+      join(targetDir, 'manifest.webmanifest'),
+      JSON.stringify(
+        {
+          name,
+          short_name: name.slice(0, 12),
+          id: `${basePath}/`,
+          scope: `${basePath}/`,
+          start_url: `${basePath}/`,
+          display: 'standalone',
+          icons: [{ src: `${basePath}/icon.svg`, sizes: 'any', type: 'image/svg+xml' }],
+        },
+        null,
+        2
+      ) + '\n'
+    );
+    await writeFile(
+      join(targetDir, 'sw.js'),
+      `self.addEventListener('install', () => self.skipWaiting());\nself.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));\n`
+    );
+    await writeFile(
+      join(targetDir, 'icon.svg'),
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#171717"/><text x="32" y="42" text-anchor="middle" fill="#fff" font-size="28" font-family="sans-serif">${slug[0].toUpperCase()}</text></svg>\n`
+    );
+  }
+
+  await writeFile(
+    join(targetDir, 'README.md'),
+    `# ${name}\n\nOpenInfinite 零内存静态插件（路由 \`${basePath}\`，常驻内存 0 MiB）。\n\n## 打包与校验\n\n\`\`\`sh\nnode /path/to/ccvv-ailab/scripts/ailab.mjs pack .\nnode /path/to/ccvv-ailab/scripts/ailab.mjs verify ./dist/${slug}-1.0.0.zip\n\`\`\`\n`
+  );
+
+  return { dir: targetDir, slug, name, basePath, runtime: 'static', manifest: ailabManifest };
+}
+
+/**
+ * Scaffold a Discuz!-style minimal Next.js or zero-memory static plugin project.
  */
 export async function initPlugin(slug, options = {}) {
   if (!SLUG_RE.test(slug || '')) {
@@ -236,21 +449,38 @@ export async function initPlugin(slug, options = {}) {
   }
 
   const name = (options.name || titleFromSlug(slug)).trim();
-  const description = (options.description || `${name} — CCVV AILAB 插件应用`).trim();
+  const description = (options.description || `${name} — OpenInfinite 插件应用`).trim();
   const full = Boolean(options.full);
+  const basePath = `/apps/${slug}`;
+
+  if (options.static) {
+    return initStaticPlugin(slug, targetDir, {
+      name,
+      description,
+      basePath,
+      spa: Boolean(options.spa),
+      withAuth: full || Boolean(options.withAuth),
+      withAi: full || Boolean(options.withAi),
+      withData: full || Boolean(options.withData),
+      withFiles: full || Boolean(options.withFiles),
+      withPwa: full || Boolean(options.withPwa),
+    });
+  }
+
   const withDb = full || Boolean(options.withDb);
   const withStorage = Boolean(options.withStorage);
   const withAuth = full || Boolean(options.withAuth);
   const withAi = full || Boolean(options.withAi);
+  const withData = Boolean(options.withData);
+  const withFiles = Boolean(options.withFiles);
   const withPwa = full || Boolean(options.withPwa);
-  const basePath = `/apps/${slug}`;
 
   const ailabManifest = {
     slug,
     name,
     version: '1.0.0',
     description,
-    ...(withDb || withStorage || withAuth || withAi
+    ...(withDb || withStorage || withAuth || withAi || withData || withFiles
       ? {
           capabilities: {
             ...(withDb
@@ -281,6 +511,8 @@ export async function initPlugin(slug, options = {}) {
             ...(withStorage ? { storage: true } : {}),
             ...(withAuth ? { auth: true } : {}),
             ...(withAi ? { ai: true } : {}),
+            ...(withData ? { appData: true } : {}),
+            ...(withFiles ? { appFiles: true } : {}),
           },
         }
       : {}),
@@ -706,6 +938,122 @@ export async function packPlugin(projectDirArg = '.', options = {}) {
   const rawManifest = JSON.parse(await readFile(manifestPath, 'utf8'));
   const normalized = normalizePluginManifest(rawManifest).manifest;
 
+  // Zero-memory static/SPA plugin packaging path (`runtime: "static"` / `kind: "static"`)
+  if (normalized.kind === 'static') {
+    const pkgPath = join(projectDir, 'package.json');
+    let hasBuildScript = false;
+    if (existsSync(pkgPath)) {
+      try {
+        const pkg = JSON.parse(await readFile(pkgPath, 'utf8'));
+        hasBuildScript = typeof pkg?.scripts?.build === 'string' && pkg.scripts.build.trim().length > 0;
+      } catch {}
+    }
+    if (hasBuildScript && !options.skipBuild) {
+      const pm = detectPackageManager(projectDir);
+      runCommand(pm, ['run', 'build'], projectDir);
+    }
+
+    const workRoot = await mkdtemp(join(tmpdir(), 'ailab-pack-static-'));
+    try {
+      const stageDir = join(workRoot, 'stage');
+      const payloadDir = join(stageDir, 'payload');
+      const projectReal = await realpath(projectDir);
+
+      let sourceDir = null;
+      if (typeof options.staticDir === 'string' && options.staticDir.trim()) {
+        sourceDir = resolve(projectDir, options.staticDir.trim());
+      } else {
+        for (const candidate of ['dist', 'out', 'build']) {
+          const p = join(projectDir, candidate);
+          if (existsSync(join(p, 'index.html'))) {
+            sourceDir = p;
+            break;
+          }
+        }
+      }
+
+      if (sourceDir) {
+        const sourceReal = await realpath(sourceDir);
+        if (!existsSync(join(sourceReal, 'index.html'))) {
+          fail(`AILAB_STATIC_INDEX_MISSING: 未找到 ${sourceDir}/index.html`);
+        }
+        await copyTreeSafe(sourceReal, sourceReal, payloadDir);
+      } else {
+        if (!existsSync(join(projectReal, 'index.html'))) {
+          fail('AILAB_STATIC_INDEX_MISSING: 静态插件必须在根目录或 dist/out/build 中包含 index.html');
+        }
+        await mkdir(payloadDir, { recursive: true });
+        const skipRoot = new Set([
+          'ailab.json',
+          'manifest.json',
+          'sbom.spdx.json',
+          'licenses',
+          'dist',
+          'node_modules',
+          'README.md',
+          'package.json',
+          'package-lock.json',
+          'pnpm-lock.yaml',
+          'yarn.lock',
+          '.gitignore',
+        ]);
+        for (const name of (await readdir(projectReal)).sort()) {
+          if (isSkippedName(name) || skipRoot.has(name) || name.endsWith('.zip')) continue;
+          const srcChild = join(projectReal, name);
+          const st = await lstat(srcChild);
+          let realChild = srcChild;
+          if (st.isSymbolicLink()) {
+            realChild = await realpath(srcChild);
+            if (realChild !== projectReal && !realChild.startsWith(projectReal + sep)) {
+              fail('AILAB_SYMLINK_ESCAPE');
+            }
+          }
+          const targetStat = await stat(realChild);
+          if (targetStat.isDirectory()) {
+            await copyTreeSafe(projectReal, realChild, join(payloadDir, name));
+          } else if (targetStat.isFile()) {
+            await copyFile(realChild, join(payloadDir, name));
+          }
+        }
+      }
+
+      const licensesDir = join(projectDir, 'licenses');
+      if (existsSync(licensesDir)) {
+        const licensesReal = await realpath(licensesDir);
+        await copyTreeSafe(licensesReal, licensesReal, join(stageDir, 'licenses'));
+      }
+      const sbomPath = join(projectDir, 'sbom.spdx.json');
+      if (existsSync(sbomPath)) {
+        const sbomReal = await realpath(sbomPath);
+        if (sbomReal !== projectReal && !sbomReal.startsWith(projectReal + sep)) {
+          fail('AILAB_SYMLINK_ESCAPE');
+        }
+        await copyFile(sbomReal, join(stageDir, 'sbom.spdx.json'));
+      }
+
+      const finalOut = resolve(options.out || join(projectDir, 'dist', `${normalized.slug}-${normalized.version}.zip`));
+      await mkdir(dirname(finalOut), { recursive: true });
+      const tempOut = join(workRoot, `${normalized.slug}-${normalized.version}.zip`);
+
+      const packed = await buildAppZip({
+        stage: stageDir,
+        manifest: rawManifest,
+        out: tempOut,
+        format: 2,
+        ignoreJunk: true,
+      });
+
+      await rm(finalOut, { force: true });
+      await copyFile(tempOut, finalOut).catch(async () => {
+        await rename(tempOut, finalOut);
+      });
+
+      return { ...packed, output: finalOut, runtime: 'static' };
+    } finally {
+      await rm(workRoot, { recursive: true, force: true });
+    }
+  }
+
   const pm = detectPackageManager(projectDir);
   if (!options.skipBuild) {
     if (options.docker) {
@@ -865,10 +1213,25 @@ export async function verifyPlugin(zipPathArg, { timeoutMs = 15000, allowHostNat
   let logs = '';
 
   try {
-    checks.push({ name: 'zip-integrity', ok: true, detail: `format=${info.formatVersion}, files=${info.entries.length}` });
+    checks.push({ name: 'zip-integrity', ok: true, detail: `format=${info.formatVersion}, kind=${m.kind}, files=${info.entries.length}` });
     const extractDir = join(stageDir, 'extracted');
     await extractAppZip(zipPath, info, extractDir);
     const payloadDir = join(extractDir, 'payload');
+
+    if (m.kind === 'static') {
+      const hasIndex = existsSync(join(payloadDir, 'index.html'));
+      checks.push({ name: 'static-index', ok: hasIndex, detail: hasIndex ? 'payload/index.html present' : 'missing payload/index.html' });
+      const hasReserved = existsSync(join(payloadDir, 'ailab-health.json'));
+      checks.push({ name: 'static-reserved-health', ok: !hasReserved, detail: hasReserved ? 'payload/ailab-health.json is reserved' : 'clean' });
+      if (m.pwa) {
+        const hasManifest = existsSync(join(payloadDir, 'manifest.webmanifest'));
+        const hasSw = existsSync(join(payloadDir, 'sw.js'));
+        checks.push({ name: 'pwa-manifest', ok: hasManifest, detail: hasManifest ? 'present' : 'missing' });
+        checks.push({ name: 'pwa-sw', ok: hasSw, detail: hasSw ? 'present' : 'missing' });
+      }
+      return { ok: checks.every((c) => c.ok), app: m, checks };
+    }
+
     const badBins = await findIncompatibleNativeBinaries(payloadDir);
     if (badBins.length && !allowHostNativeBins) {
       checks.push({ name: 'linux-native-binaries', ok: false, detail: badBins.map((b) => b.path).join(', ') });
@@ -1063,21 +1426,22 @@ export async function deployPlugin(
 
 function usage() {
   return [
-    'CCVV AILAB 插件 CLI (V1.0 · 支持 macOS / Windows / Linux)',
+    'OpenInfinite / AILAB 插件 CLI (V1.2 · 支持 macOS / Windows / Linux)',
     '',
     '用法:',
-    '  ailab init <slug> [--dir <目录>] [--name <名称>] [--full] [--with-db] [--with-storage] [--with-auth] [--with-ai] [--with-pwa]',
-    '  ailab pack [项目目录] [--out <输出.zip>] [--skip-build] [--docker]',
+    '  ailab init <slug> [--static] [--spa] [--dir <目录>] [--name <名称>] [--full] [--with-db] [--with-storage] [--with-auth] [--with-ai] [--with-data] [--with-files] [--with-pwa]',
+    '  ailab pack [项目目录] [--out <输出.zip>] [--static-dir <目录>] [--skip-build] [--docker]',
     '  ailab verify <插件包.zip> [--timeout <ms>]',
     '  ailab deploy <项目目录|插件包.zip> --server <https://...> --token <ailab_dep_...> [--skip-build] [--skip-verify] [--docker]',
     '  ailab inspect <插件包.zip>',
     '  ailab release-manifest <插件包.zip> --repo <owner/repo> [--out ailab-release.json]',
     '',
     '示例:',
+    '  node scripts/ailab.mjs init paper-cards --static --with-ai --with-data --with-files --name "论文精读卡片"',
     '  node scripts/ailab.mjs init invoice-helper --name "发票助手" --with-db --with-auth --with-ai',
-    '  node scripts/ailab.mjs pack ./invoice-helper',
-    '  node scripts/ailab.mjs verify ./invoice-helper/dist/invoice-helper-1.0.0.zip',
-    '  node scripts/ailab.mjs deploy ./invoice-helper --server https://ailab.example.com --token ailab_dep_xxx',
+    '  node scripts/ailab.mjs pack ./paper-cards',
+    '  node scripts/ailab.mjs verify ./paper-cards/dist/paper-cards-1.0.0.zip',
+    '  node scripts/ailab.mjs deploy ./paper-cards --server https://ailab.example.com --token ailab_dep_xxx',
   ].join('\n');
 }
 
@@ -1096,11 +1460,15 @@ async function main() {
       dir: flags.dir,
       name: flags.name,
       description: flags.description,
+      static: Boolean(flags.static),
+      spa: Boolean(flags.spa),
       full: Boolean(flags.full),
       withDb: Boolean(flags['with-db']),
       withStorage: Boolean(flags['with-storage']),
       withAuth: Boolean(flags['with-auth']),
       withAi: Boolean(flags['with-ai']),
+      withData: Boolean(flags['with-data']),
+      withFiles: Boolean(flags['with-files']),
       withPwa: Boolean(flags['with-pwa']),
     });
     process.stdout.write(JSON.stringify(result, null, 2) + '\n');
@@ -1111,6 +1479,7 @@ async function main() {
     const [dir = '.'] = positional;
     const result = await packPlugin(dir, {
       out: flags.out,
+      staticDir: typeof flags['static-dir'] === 'string' ? flags['static-dir'] : undefined,
       skipBuild: Boolean(flags['skip-build']),
       docker: Boolean(flags.docker),
       dockerImage: typeof flags['docker-image'] === 'string' ? flags['docker-image'] : undefined,
