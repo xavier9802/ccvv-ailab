@@ -279,7 +279,7 @@ function validateLifecycleTransition(a, operation, input) {
   return true;
 }
 
-export async function installerHandler(req, store, env = process.env, { statfsImpl = statfs } = {}) {
+export async function installerHandler(req, store, env = process.env, { statfsImpl = statfs, fetchImpl = fetch } = {}) {
   try {
     const root = env.NP_INSTALLER_INCOMING || '/installer-incoming';
     const file = (id) => incoming(id, root);
@@ -303,10 +303,18 @@ export async function installerHandler(req, store, env = process.env, { statfsIm
       if (depToken) {
         const dt = deployTokenAuth(s, req);
         const target = s.apps.find((a) => a.id === dt.appId && a.installer);
+        const recentJobs = (s.installerHistory ?? [])
+          .filter((h) => h?.appId === dt.appId)
+          .slice(0, 10)
+          .map(publicInstallerJob);
+        const diag = s.installerDiagnostics?.appId === dt.appId ? s.installerDiagnostics : null;
         return json({
           appId: dt.appId,
           job: s.installerJob?.appId === dt.appId ? publicInstallerJob(s.installerJob) : null,
+          recentJobs,
           app: target ? mapInstallerApp(target) : null,
+          diagnostics: diag,
+          diagnosticPending: Boolean(s.installerDiagnosticRequest?.appId === dt.appId),
         });
       }
       admin(s, req, env);
@@ -329,7 +337,7 @@ export async function installerHandler(req, store, env = process.env, { statfsIm
     }
 
     const op = req.headers.get('x-installer-action');
-    if (depToken && !['begin', 'chunk', 'submit', 'cancel'].includes(op)) {
+    if (depToken && !['begin', 'chunk', 'submit', 'cancel', 'diagnostics', 'probe'].includes(op)) {
       fail('FORBIDDEN', 403);
     }
 
@@ -371,7 +379,96 @@ export async function installerHandler(req, store, env = process.env, { statfsIm
     }
 
     const maxBody = ['submit', 'rotate-submit'].includes(op) ? 768 * 1024 : 4096;
-    const input = JSON.parse((await smallBody(req, maxBody)).toString('utf8'));
+    const rawBody = await smallBody(req, maxBody);
+    const input = rawBody.length ? JSON.parse(rawBody.toString('utf8')) : {};
+
+    if (op === 'probe') {
+      const s = await store.read();
+      const dt = deployTokenAuth(s, req);
+      if (!dt) admin(s, req, env);
+      const targetId = dt ? dt.appId : String(input.appId || '');
+      if (dt && input.appId && input.appId !== dt.appId) {
+        fail('DEPLOY_TOKEN_SCOPE_MISMATCH', 403);
+      }
+      const a = s.apps.find((x) => x.id === targetId && x.installer);
+      if (!a) fail('APP_NOT_FOUND', 404);
+      const publicOrigin = (env.NP_PUBLIC_ORIGIN || new URL(req.url, 'http://localhost').origin).replace(/\/+$/, '');
+      const validSlug = typeof a.installer.slug === 'string' && /^[a-z][a-z0-9-]{1,39}$/.test(a.installer.slug);
+      const internalOrigin =
+        env.NP_PROBE_MODE === 'public' || !validSlug
+          ? null
+          : a.installer.kind === 'static'
+            ? 'http://installer-static:8080'
+            : `http://np-app-${a.installer.slug}:3000`;
+      const probeEndpoint = async (path, expectJson = false) => {
+        const publicUrl = `${publicOrigin}${path}`;
+        const candidates = internalOrigin
+          ? [
+              { url: `${internalOrigin}${path}`, via: 'internal' },
+              { url: publicUrl, via: 'public' },
+            ]
+          : [{ url: publicUrl, via: 'public' }];
+        const started = Date.now();
+        let lastErr = null;
+        for (const c of candidates) {
+          try {
+            const res = await fetchImpl(c.url, {
+              method: 'GET',
+              redirect: 'manual',
+              signal: AbortSignal.timeout(5000),
+            });
+            const latencyMs = Date.now() - started;
+            let body = null;
+            if (expectJson) {
+              try {
+                body = await res.json();
+              } catch {
+                body = null;
+              }
+            }
+            const ok = expectJson
+              ? res.status === 200 &&
+                body?.status === 'ok' &&
+                body.appId === a.id &&
+                body.version === a.version &&
+                body.basePath === a.installer.basePath
+              : res.status >= 200 && res.status < 400;
+            return { url: publicUrl, via: c.via, ok, status: res.status, latencyMs, ...(expectJson ? { body } : {}) };
+          } catch (err) {
+            lastErr = err;
+          }
+        }
+        return {
+          url: publicUrl,
+          via: candidates[candidates.length - 1].via,
+          ok: false,
+          status: 0,
+          latencyMs: Date.now() - started,
+          error: lastErr?.message || 'PROBE_FAILED',
+        };
+      };
+
+      const healthPath = a.installer.healthPath || `${a.installer.basePath}${a.installer.kind === 'static' ? '/ailab-health.json' : '/api/health'}`;
+      const health = await probeEndpoint(healthPath, true);
+      const ready =
+        a.installer.database === 'postgresql'
+          ? await probeEndpoint(a.installer.readyPath || `${a.installer.basePath}/api/ready`, true)
+          : null;
+      const rootRes = await probeEndpoint(`${a.installer.basePath}/`, false);
+      return json({
+        appId: a.id,
+        slug: a.installer.slug,
+        version: a.version,
+        kind: a.installer.kind,
+        status: a.managed?.status || 'UNKNOWN',
+        basePath: a.installer.basePath,
+        probedAt: new Date().toISOString(),
+        ok: Boolean(health.ok && (!ready || ready.ok) && rootRes.ok),
+        health,
+        ready,
+        root: rootRes,
+      });
+    }
 
     return json(
       await store.transact(async (s) => {
@@ -524,6 +621,7 @@ export async function installerHandler(req, store, env = process.env, { statfsIm
             if (dt) {
               const target = s.apps.find((x) => x.id === dt.appId && x.installer);
               if (!target) fail('APP_NOT_FOUND', 404);
+              j.byDeployToken = true;
               // Scoped deploy token inherits ALREADY-approved stateful capabilities only; never escalates privileges.
               const inherited = {
                 ...(target.installer.database ? { database: true } : {}),
@@ -569,14 +667,27 @@ export async function installerHandler(req, store, env = process.env, { statfsIm
         }
 
         if (op === 'diagnostics') {
-          const a = s.apps.find((x) => x.id === input.appId && x.installer);
+          if (dt && input.appId && input.appId !== dt.appId) {
+            fail('DEPLOY_TOKEN_SCOPE_MISMATCH', 403);
+          }
+          const targetId = dt ? dt.appId : String(input.appId || '');
+          const a = s.apps.find((x) => x.id === targetId && x.installer);
           if (!a) fail('APP_NOT_FOUND', 404);
+          if (
+            dt &&
+            s.installerDiagnosticRequest &&
+            s.installerDiagnosticRequest.appId !== dt.appId &&
+            Date.now() - Date.parse(s.installerDiagnosticRequest.requestedAt || '') < 30000
+          ) {
+            fail('DIAGNOSTICS_BUSY', 409);
+          }
+          const requestedAt = new Date().toISOString();
           s.installerDiagnosticRequest = {
             id: randomUUID(),
             appId: a.id,
-            requestedAt: new Date().toISOString(),
+            requestedAt,
           };
-          return { value: { queued: true, appId: a.id }, audit: audit(u, 'installer-diagnostics', a.id) };
+          return { value: { queued: true, appId: a.id, requestedAt }, audit: audit(u, 'installer-diagnostics', a.id) };
         }
 
         if (op === 'purge-retained') {

@@ -271,6 +271,8 @@ const errorMessages: Record<string, string> = {
   ROUTE_NOT_CLOSED: '反向代理路由尚未完全关闭，可使用「强制卸载 / 异常清理」完成清理。',
   INTERRUPTED_RECONCILIATION_REQUIRED: '上次任务执行过程中 installer 服务重启中断，请点击「清理卡点并解锁」或对目标应用执行「强制卸载」。',
   INSTALLER_JOB_ACTIVELY_RUNNING: '当前任务正在执行中，请等待片刻后再操作。',
+  DEPLOY_TOKEN_CAPABILITY_ESCALATION_BLOCKED:
+    '限权发布令牌禁止静默新增高危能力（数据库 / 存储 / 身份 / AI 网关 / 轻数据 / 轻文件），请由管理员在后台手工上传并确认授权。',
   INSTALLER_EXECUTION_ERROR: '安装执行阶段发生异常，请检查宿主机 installer 容器日志排查具体原因。',
 };
 
@@ -1388,15 +1390,33 @@ export default function InstallerPanel({
                   )}
 
                   <div className="release-block" style={{ margin: 0 }}>
-                    <h3>CLI 一键推送部署（<code>ailab deploy</code>）</h3>
+                    <h3>CLI 推送部署 &amp; Agent 闭环 MCP（<code>ailab deploy</code> / <code>openinfinite-mcp</code>）</h3>
                     {(() => {
                       const activeTok = (data?.deployTokens ?? []).find((t) => t.appId === drawerPlugin.id);
                       const freshTok = issuedDeployToken?.appId === drawerPlugin.id ? issuedDeployToken : null;
-                      const originUrl = typeof window !== 'undefined' ? window.location.origin : 'https://your-ailab-domain';
+                      const originUrl = typeof window !== 'undefined' ? window.location.origin : 'https://your-openinfinite-domain';
+                      const mcpJson = freshTok
+                        ? JSON.stringify(
+                            {
+                              mcpServers: {
+                                openinfinite: {
+                                  command: 'node',
+                                  args: ['/path/to/ccvv-ailab/scripts/openinfinite-mcp.mjs'],
+                                  env: {
+                                    OPENINFINITE_SERVER: originUrl,
+                                    OPENINFINITE_DEPLOY_TOKEN: freshTok.token,
+                                  },
+                                },
+                              },
+                            },
+                            null,
+                            2
+                          )
+                        : '';
                       return (
                         <>
                           <p>
-                            生成单应用限权发布令牌后，本地或 AI Coding Agent 可一条命令完成打包、自检与在线升级（仅允许升级当前应用，不可越权开启新数据库/存储权限）。
+                            生成单应用限权发布令牌后，本地 CLI 或 AI Coding Agent（Cursor / Claude Code / Antigravity）可闭环完成打包、自检、在线升级、健康探针与只读脱敏日志排错（严格限定当前应用，禁止静默新增权限）。
                           </p>
                           {activeTok && (
                             <small style={{ display: 'block', marginBottom: 8 }}>
@@ -1407,11 +1427,26 @@ export default function InstallerPanel({
                             <div className="alert warning" style={{ marginBottom: 10 }}>
                               <b>请立即保存发布令牌（仅显示一次）：</b>
                               <pre style={{ marginTop: 6, whiteSpace: 'pre-wrap', wordBreak: 'break-all', fontSize: 12 }}>
-                                {`node scripts/ailab.mjs deploy . --server ${originUrl} --token ${freshTok.token}`}
+                                {`# 推送部署 / 查看状态 / 拉取脱敏日志\nnode scripts/ailab.mjs deploy . --server ${originUrl} --token ${freshTok.token}\nnode scripts/ailab.mjs status --server ${originUrl} --token ${freshTok.token}\nnode scripts/ailab.mjs logs --server ${originUrl} --token ${freshTok.token}`}
                               </pre>
-                              <button className="secondary" type="button" onClick={() => setIssuedDeployToken(null)}>
-                                我已保存，隐藏
-                              </button>
+                              <b style={{ display: 'block', marginTop: 10 }}>Agent MCP 配置（粘贴到 Cursor / Claude Code / Antigravity）：</b>
+                              <pre style={{ marginTop: 6, whiteSpace: 'pre-wrap', wordBreak: 'break-all', fontSize: 12 }}>
+                                {mcpJson}
+                              </pre>
+                              <div className="row-actions" style={{ gap: 8, marginTop: 8 }}>
+                                <button
+                                  className="secondary"
+                                  type="button"
+                                  onClick={() => {
+                                    void navigator.clipboard?.writeText(mcpJson);
+                                  }}
+                                >
+                                  复制 MCP JSON
+                                </button>
+                                <button className="secondary" type="button" onClick={() => setIssuedDeployToken(null)}>
+                                  我已保存，隐藏
+                                </button>
+                              </div>
                             </div>
                           )}
                           <div className="row-actions" style={{ gap: 8 }}>

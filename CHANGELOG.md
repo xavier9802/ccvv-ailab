@@ -1,4 +1,4 @@
-# 1.2.0 — Zero-Memory Lightweight AI Plugins, Browser AI Gateway & OpenInfinite Light BaaS
+# 1.2.0 — Zero-Memory Lightweight AI Plugins, OpenInfinite Light BaaS & Agent Closed-Loop MCP
 - **Zero-Memory Static / SPA Plugins (`runtime: "static"`)**: Extend Plugin ZIP 2.0 (`ailab.json`, accepting `platform: "1.2.x"`) with `runtime: "static"`, optional `spa: true`, `capabilities.appData`, and `capabilities.appFiles`; reuse the shared `installer-static` Nginx container (`0 MiB` incremental RAM per app) and emit zero-config two-tier Traefik SPA rewrite routes (`HTTP 200` for extensionless client routes, direct static serving for assets) so existing upgraded hosts work with zero manual `nginx.conf` edits.
 - **Same-Origin Browser AI Gateway (`/api/ai/browser/v1/*`)**: Enable static and web plugins declaring `capabilities.ai: true` to call OpenAI-compatible `models`, `chat/completions` (including SSE streaming), and `embeddings` via same-origin logged-in `np_session` cookies + `Origin` CSRF validation + `X-OpenInfinite-App` capability & `accessMode` enforcement + per-app daily budgets, without ever exposing upstream LLM API keys or container tokens to browsers.
 - **OpenInfinite Light BaaS 4-Piece Kit (`/api/app-sdk/*` + `/sdk/openinfinite.js`)**:
@@ -6,6 +6,9 @@
   - `/api/app-sdk/data[/:collection[/:docId]]`: Isolated JSON document CRUD & search strictly partitioned by `(appId, userId)` with atomic writes and bounded quotas (`32 KiB/doc`, `500 docs/collection`, `5 MiB/app`).
   - `/api/app-sdk/files[/:fileId]`: Isolated per-app/per-user file upload & download with `Content-Security-Policy: sandbox`, `X-Content-Type-Options: nosniff`, safe `Content-Disposition`, and bounded quotas (`10 MiB/file`, `50 MiB/app`).
   - Zero-dependency browser helper `/sdk/openinfinite.js` (`OpenInfinite.createClient()`).
+- **Agent Closed-Loop Deployment MCP (`scripts/openinfinite-mcp.mjs`) & Scoped Read-Only Observability**:
+  - Extend single-app scoped deploy tokens (`ailab_dep_*`) with strictly isolated read-only `recentJobs`, live `/api/health` + `/api/ready` + root HTTP `probe`, and worker-collected redacted container `diagnostics` (`logs` + CPU/memory stats), while enforcing `DEPLOY_TOKEN_CAPABILITY_ESCALATION_BLOCKED` so Agents can never silently add new capabilities without explicit admin consent.
+  - Ship a zero-dependency standard stdio MCP server (`scripts/openinfinite-mcp.mjs`) exposing 6 cohesive tools (`openinfinite_init`, `openinfinite_pack`, `openinfinite_verify`, `openinfinite_deploy`, `openinfinite_status`, `openinfinite_logs`), add `ailab status` / `ailab logs` CLI subcommands, and generate ready-to-paste `mcpServers` JSON in the Admin Console deploy-token drawer.
 - **CLI & Admin UI Support**: Add `ailab init <slug> --static [--spa] [--with-ai] [--with-data] [--with-files] [--with-pwa]`, static auto-packing in `ailab pack`, fast static validation in `ailab verify`, and static 0 MiB / BaaS capability badges in the Installer and AI Gateway panels.
 
 # 1.1.2 — Dedicated Data Encryption Keyring, Seamless Key Rotation & AI Gateway Resilience

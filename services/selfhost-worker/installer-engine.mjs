@@ -906,6 +906,20 @@ export async function activate(
   return 'RUNNING';
 }
 
+export function checkDeployTokenEscalation(existingSpec, nextSpec) {
+  if (!existingSpec || !nextSpec) return;
+  const escalated = [];
+  if (nextSpec.database && !existingSpec.database) escalated.push('database');
+  if (nextSpec.storage && !existingSpec.storage) escalated.push('storage');
+  if (nextSpec.auth === true && existingSpec.auth !== true) escalated.push('auth');
+  if (nextSpec.ai === true && existingSpec.ai !== true) escalated.push('ai');
+  if (nextSpec.appData === true && existingSpec.appData !== true) escalated.push('appData');
+  if (nextSpec.appFiles === true && existingSpec.appFiles !== true) escalated.push('appFiles');
+  if (escalated.length) {
+    fail('DEPLOY_TOKEN_CAPABILITY_ESCALATION_BLOCKED');
+  }
+}
+
 // Cleanup only resources whose ownership and creation are established by the current attempt.
 // Any ambiguous side effect is deliberately left for operator reconciliation rather than deleted blindly.
 export async function cleanupInstall(

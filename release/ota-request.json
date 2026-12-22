@@ -3,7 +3,7 @@
   "channel": "stable",
   "stage": "stable",
   "worker": true,
-  "notes": "OpenInfinite V1.2.0：推出零内存轻量 AI 插件（Plugin ZIP 2.0 `runtime: \"static\"` + 零配置 Traefik 双层 SPA 回退）、同域浏览器 AI 大模型网关（`/api/ai/browser/v1/*`，上游 API Key 永不暴露前端）、以及 OpenInfinite 轻 BaaS 4 件套（`/api/app-sdk/me`、按应用与用户强隔离的 `/api/app-sdk/data` 轻文档库与 `/api/app-sdk/files` 沙箱文件存储 + 零依赖 `/sdk/openinfinite.js`），配套 `ailab init --static / pack / verify` 完整闭环。",
+  "notes": "OpenInfinite V1.2.0：推出零内存轻量 AI 插件（Plugin ZIP 2.0 `runtime: \"static\"` + 零配置 Traefik 双层 SPA 回退）、同域浏览器 AI 网关（`/api/ai/browser/v1/*`）、OpenInfinite 轻 BaaS 4 件套（`/api/app-sdk/{me,data,files}` + `/sdk/openinfinite.js`），以及 Agent 闭环部署 MCP（`scripts/openinfinite-mcp.mjs` + 单应用只读 `status/logs/probe` 观测 API 与防静默扩权护栏）。",
   "rollbackCompatible": true,
   "waivers": {},
   "catchupCompatibility": null

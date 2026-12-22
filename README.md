@@ -15,6 +15,7 @@ OpenInfinite 将独立开发的 Next.js 全栈应用与零内存静态 AI 应用
 - **零内存轻量 AI 插件（`runtime: "static"` + `spa: true`）**：Plugin ZIP 2.0 新增静态/SPA 运行时，由平台共享 `installer-static` Nginx 直接托管，**单个应用增量常驻内存为 0 MiB**（不占 2C2G 容器内存预算）；声明 `spa: true` 时由 Traefik 自动生成双层无刷新回退路由，老宿主机一键升级后免改 `nginx.conf` 即刻生效。
 - **同域浏览器 AI 网关（`/api/ai/browser/v1/*`）**：静态与前端插件声明 `capabilities.ai: true` 后，通过同域登录会话（`np_session` + `Origin` 校验 + `X-OpenInfinite-App` 权限校验）直接调用统一模型别名、主备降级与 SSE 流式对话，真实上游 API Key 永不进入前端。
 - **OpenInfinite 轻 BaaS 4 件套（`/api/app-sdk/*` + `/sdk/openinfinite.js`）**：为静态与全栈插件内置统一身份（`/api/app-sdk/me`）、按 `(appId, userId)` 强隔离的云端轻文档库（`/api/app-sdk/data`）与沙箱轻文件存储（`/api/app-sdk/files`，强制 `CSP: sandbox` + `nosniff`），搭配零依赖 `/sdk/openinfinite.js` 与 `ailab init --static --with-ai --with-data --with-files` 脚手架。
+- **Agent 闭环部署 MCP（`scripts/openinfinite-mcp.mjs`）与单应用只读观测 API**：为单应用限权发布令牌（`ailab_dep_*`）补齐严格单应用隔离的实时状态、HTTP 健康/就绪探针（`probe`）与脱敏容器日志（`diagnostics`），同时阻止令牌静默扩权（`DEPLOY_TOKEN_CAPABILITY_ESCALATION_BLOCKED`）；内置零依赖标准 stdio MCP Server（暴露 `init / pack / verify / deploy / status / logs` 6 个闭环工具）与 CLI `ailab status` / `ailab logs`，管理后台一键生成 Cursor / Claude Code / Antigravity MCP 配置片段。
 
 ## V1.1.0 / V1.1.1 / V1.1.2 更新内容
 

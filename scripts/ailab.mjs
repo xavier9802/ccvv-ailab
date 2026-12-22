@@ -40,7 +40,7 @@ function parseFlags(argv) {
       } else {
         const key = arg.slice(2);
         const next = argv[i + 1];
-        if (['dir', 'name', 'description', 'out', 'docker-image', 'static-dir'].includes(key) && next && !next.startsWith('--')) {
+        if (['dir', 'name', 'description', 'out', 'docker-image', 'static-dir', 'server', 'token', 'repo', 'timeout', 'lines'].includes(key) && next && !next.startsWith('--')) {
           flags[key] = next;
           i++;
         } else {
@@ -177,15 +177,26 @@ export function commandSpec(cmd, args, { platform = process.platform } = {}) {
   return { cmd, args, shell: isWindowsBatchPm };
 }
 
-function runCommand(cmd, args, cwd) {
+function runCommand(cmd, args, cwd, { quietStdout = false } = {}) {
   const spec = commandSpec(cmd, args);
+  const muteStdout = quietStdout || process.env.OPENINFINITE_MCP_STDIO === '1';
   const res = spawnSync(spec.cmd, spec.args, {
     cwd,
-    stdio: 'inherit',
+    stdio: muteStdout ? ['ignore', 'pipe', 'pipe'] : 'inherit',
+    encoding: muteStdout ? 'utf8' : undefined,
     shell: spec.shell,
   });
+  if (muteStdout) {
+    if (res.stdout) process.stderr.write(res.stdout);
+    if (res.stderr) process.stderr.write(res.stderr);
+  }
   if (res.error) throw res.error;
-  if (res.status !== 0) fail(`COMMAND_FAILED: ${cmd} ${args.join(' ')} (exit ${res.status})`);
+  if (res.status !== 0) {
+    const tail = muteStdout
+      ? `${res.stderr || ''}\n${res.stdout || ''}`.trim().split('\n').slice(-12).join('\n')
+      : '';
+    fail(`COMMAND_FAILED: ${cmd} ${args.join(' ')} (exit ${res.status})${tail ? `\n${tail}` : ''}`);
+  }
 }
 
 export function buildDockerBuildArgs(projectDir, pm, { hasPackageLock = false, image = 'node:22-bookworm-slim' } = {}) {
@@ -214,12 +225,12 @@ export function buildDockerBuildArgs(projectDir, pm, { hasPackageLock = false, i
   ];
 }
 
-function runDockerBuild(projectDir, pm, image = 'node:22-bookworm-slim') {
+function runDockerBuild(projectDir, pm, image = 'node:22-bookworm-slim', opts = {}) {
   const args = buildDockerBuildArgs(projectDir, pm, {
     hasPackageLock: existsSync(join(projectDir, 'package-lock.json')),
     image,
   });
-  runCommand('docker', args, projectDir);
+  runCommand('docker', args, projectDir, opts);
 }
 
 /**
@@ -950,7 +961,7 @@ export async function packPlugin(projectDirArg = '.', options = {}) {
     }
     if (hasBuildScript && !options.skipBuild) {
       const pm = detectPackageManager(projectDir);
-      runCommand(pm, ['run', 'build'], projectDir);
+      runCommand(pm, ['run', 'build'], projectDir, { quietStdout: Boolean(options.quietStdout) });
     }
 
     const workRoot = await mkdtemp(join(tmpdir(), 'ailab-pack-static-'));
@@ -1057,9 +1068,11 @@ export async function packPlugin(projectDirArg = '.', options = {}) {
   const pm = detectPackageManager(projectDir);
   if (!options.skipBuild) {
     if (options.docker) {
-      runDockerBuild(projectDir, pm, options.dockerImage || 'node:22-bookworm-slim');
+      runDockerBuild(projectDir, pm, options.dockerImage || 'node:22-bookworm-slim', {
+        quietStdout: Boolean(options.quietStdout),
+      });
     } else {
-      runCommand(pm, ['run', 'build'], projectDir);
+      runCommand(pm, ['run', 'build'], projectDir, { quietStdout: Boolean(options.quietStdout) });
     }
   }
 
@@ -1336,7 +1349,16 @@ export async function verifyPlugin(zipPathArg, { timeoutMs = 15000, allowHostNat
  */
 export async function deployPlugin(
   targetArg,
-  { server, token, skipBuild = false, skipVerify = false, docker = false, chunkSize = 4 * 1024 * 1024, fetchImpl = fetch } = {}
+  {
+    server,
+    token,
+    skipBuild = false,
+    skipVerify = false,
+    docker = false,
+    quietStdout = false,
+    chunkSize = 4 * 1024 * 1024,
+    fetchImpl = fetch,
+  } = {}
 ) {
   if (!server || !/^https?:\/\//.test(server)) fail('AILAB_DEPLOY_SERVER_REQUIRED');
   if (!token || !token.startsWith('ailab_dep_')) fail('AILAB_DEPLOY_TOKEN_REQUIRED');
@@ -1346,7 +1368,7 @@ export async function deployPlugin(
 
   let zipPath = targetPath;
   if (st.isDirectory()) {
-    const packed = await packPlugin(targetPath, { skipBuild, docker });
+    const packed = await packPlugin(targetPath, { skipBuild, docker, quietStdout: Boolean(quietStdout) });
     zipPath = packed.output;
   }
 
@@ -1424,6 +1446,101 @@ export async function deployPlugin(
   return { ok: true, appId, version: info.index.manifest.version, jobId: uploadId, status: finalJob.status };
 }
 
+/**
+ * Inspect live status, recent deployment jobs, and optional live HTTP probe
+ * for the single application bound to a scoped deploy token (`ailab_dep_*`).
+ */
+export async function statusPlugin({ server, token, probe = true, fetchImpl = fetch } = {}) {
+  if (!server || !/^https?:\/\//.test(server)) fail('AILAB_DEPLOY_SERVER_REQUIRED');
+  if (!token || !token.startsWith('ailab_dep_')) fail('AILAB_DEPLOY_TOKEN_REQUIRED');
+  const origin = server.replace(/\/+$/, '');
+  const authHeader = { Authorization: `Bearer ${token}` };
+
+  const res = await fetchImpl(`${origin}/api/installer`, { headers: authHeader });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) fail(`AILAB_STATUS_FAILED: ${data?.error || res.status}`);
+
+  let probeResult = null;
+  if (probe && data?.app) {
+    const pRes = await fetchImpl(`${origin}/api/installer`, {
+      method: 'POST',
+      headers: { ...authHeader, 'x-installer-action': 'probe', 'content-type': 'application/json' },
+      body: JSON.stringify({ appId: data.appId }),
+    });
+    if (pRes.ok) {
+      probeResult = await pRes.json().catch(() => null);
+    } else {
+      const errBody = await pRes.json().catch(() => null);
+      probeResult = { ok: false, error: errBody?.error || `HTTP_${pRes.status}` };
+    }
+  }
+
+  return {
+    ok: true,
+    server: origin,
+    appId: data.appId,
+    app: data.app ?? null,
+    activeJob: data.job ?? null,
+    recentJobs: data.recentJobs ?? [],
+    probe: probeResult,
+  };
+}
+
+/**
+ * Trigger and fetch read-only redacted container diagnostics and logs
+ * for the single application bound to a scoped deploy token (`ailab_dep_*`).
+ */
+export async function logsPlugin({ server, token, lines = 120, waitMs = 15000, pollIntervalMs = 1500, fetchImpl = fetch } = {}) {
+  if (!server || !/^https?:\/\//.test(server)) fail('AILAB_DEPLOY_SERVER_REQUIRED');
+  if (!token || !token.startsWith('ailab_dep_')) fail('AILAB_DEPLOY_TOKEN_REQUIRED');
+  const origin = server.replace(/\/+$/, '');
+  const authHeader = { Authorization: `Bearer ${token}` };
+  const maxLines = Math.min(Math.max(Number.parseInt(String(lines || 120), 10) || 120, 1), 400);
+
+  const reqRes = await fetchImpl(`${origin}/api/installer`, {
+    method: 'POST',
+    headers: { ...authHeader, 'x-installer-action': 'diagnostics', 'content-type': 'application/json' },
+    body: JSON.stringify({}),
+  });
+  const reqBody = await reqRes.json().catch(() => null);
+  if (!reqRes.ok) fail(`AILAB_LOGS_REQUEST_FAILED: ${reqBody?.error || reqRes.status}`);
+
+  const requestedAtMs = Date.parse(reqBody?.requestedAt || '') || Date.now();
+  const deadline = Date.now() + Math.max(1000, waitMs);
+  let latest = null;
+
+  while (Date.now() <= deadline) {
+    const pollRes = await fetchImpl(`${origin}/api/installer`, { headers: authHeader });
+    if (pollRes.ok) {
+      const pollJson = await pollRes.json().catch(() => null);
+      if (pollJson?.diagnostics) {
+        latest = pollJson.diagnostics;
+        const collectedMs = Date.parse(latest.collectedAt || '') || 0;
+        if (!pollJson.diagnosticPending && collectedMs >= requestedAtMs - 1000) {
+          break;
+        }
+      }
+    }
+    if (Date.now() + pollIntervalMs > deadline) break;
+    await new Promise((r) => setTimeout(r, pollIntervalMs));
+  }
+
+  const rawLogs = typeof latest?.logs === 'string' ? latest.logs : '';
+  const trimmedLogs = rawLogs ? rawLogs.split('\n').slice(-maxLines).join('\n') : '';
+
+  return {
+    ok: Boolean(latest),
+    server: origin,
+    appId: reqBody?.appId ?? latest?.appId ?? null,
+    collectedAt: latest?.collectedAt ?? null,
+    containerStatus: latest?.containerStatus ?? 'pending',
+    restartCount: latest?.restartCount ?? 0,
+    stats: latest?.stats ?? null,
+    logs: trimmedLogs,
+    ...(latest ? {} : { note: 'DIAGNOSTICS_PENDING_WORKER_POLL' }),
+  };
+}
+
 function usage() {
   return [
     'OpenInfinite / AILAB 插件 CLI (V1.2 · 支持 macOS / Windows / Linux)',
@@ -1433,6 +1550,8 @@ function usage() {
     '  ailab pack [项目目录] [--out <输出.zip>] [--static-dir <目录>] [--skip-build] [--docker]',
     '  ailab verify <插件包.zip> [--timeout <ms>]',
     '  ailab deploy <项目目录|插件包.zip> --server <https://...> --token <ailab_dep_...> [--skip-build] [--skip-verify] [--docker]',
+    '  ailab status --server <https://...> --token <ailab_dep_...> [--no-probe]',
+    '  ailab logs --server <https://...> --token <ailab_dep_...> [--lines 120]',
     '  ailab inspect <插件包.zip>',
     '  ailab release-manifest <插件包.zip> --repo <owner/repo> [--out ailab-release.json]',
     '',
@@ -1442,6 +1561,8 @@ function usage() {
     '  node scripts/ailab.mjs pack ./paper-cards',
     '  node scripts/ailab.mjs verify ./paper-cards/dist/paper-cards-1.0.0.zip',
     '  node scripts/ailab.mjs deploy ./paper-cards --server https://ailab.example.com --token ailab_dep_xxx',
+    '  node scripts/ailab.mjs status --server https://ailab.example.com --token ailab_dep_xxx',
+    '  node scripts/ailab.mjs logs --server https://ailab.example.com --token ailab_dep_xxx --lines 80',
   ].join('\n');
 }
 
@@ -1527,14 +1648,39 @@ async function main() {
 
   if (command === 'deploy') {
     const [target = '.'] = positional;
-    const server = typeof flags.server === 'string' ? flags.server : process.env.AILAB_SERVER;
-    const token = typeof flags.token === 'string' ? flags.token : process.env.AILAB_DEPLOY_TOKEN;
+    const server = typeof flags.server === 'string' ? flags.server : (process.env.OPENINFINITE_SERVER || process.env.AILAB_SERVER);
+    const token = typeof flags.token === 'string' ? flags.token : (process.env.OPENINFINITE_DEPLOY_TOKEN || process.env.AILAB_DEPLOY_TOKEN);
     const result = await deployPlugin(target, {
       server,
       token,
       skipBuild: Boolean(flags['skip-build']),
       skipVerify: Boolean(flags['skip-verify']),
       docker: Boolean(flags.docker),
+    });
+    process.stdout.write(JSON.stringify(result, null, 2) + '\n');
+    return;
+  }
+
+  if (command === 'status') {
+    const server = typeof flags.server === 'string' ? flags.server : (process.env.OPENINFINITE_SERVER || process.env.AILAB_SERVER);
+    const token = typeof flags.token === 'string' ? flags.token : (process.env.OPENINFINITE_DEPLOY_TOKEN || process.env.AILAB_DEPLOY_TOKEN);
+    const result = await statusPlugin({
+      server,
+      token,
+      probe: !flags['no-probe'],
+    });
+    process.stdout.write(JSON.stringify(result, null, 2) + '\n');
+    return;
+  }
+
+  if (command === 'logs') {
+    const server = typeof flags.server === 'string' ? flags.server : (process.env.OPENINFINITE_SERVER || process.env.AILAB_SERVER);
+    const token = typeof flags.token === 'string' ? flags.token : (process.env.OPENINFINITE_DEPLOY_TOKEN || process.env.AILAB_DEPLOY_TOKEN);
+    const result = await logsPlugin({
+      server,
+      token,
+      lines: typeof flags.lines === 'string' ? Number.parseInt(flags.lines, 10) || 120 : 120,
+      waitMs: typeof flags.timeout === 'string' ? Number.parseInt(flags.timeout, 10) || 15000 : 15000,
     });
     process.stdout.write(JSON.stringify(result, null, 2) + '\n');
     return;

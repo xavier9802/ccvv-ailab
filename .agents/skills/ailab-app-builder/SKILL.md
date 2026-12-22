@@ -51,7 +51,7 @@ When building or updating a standard AILAB V1.0.x plugin, **DO NOT**:
   2. **Native Next.js 16 Standalone (`runtime: "node22"`, default) — for stateful PostgreSQL / custom server apps**:
      - Declared memory: 128–2048 MiB; CPU: 0.1–4.0; actual admission depends on host profile (`NP_HOST_PROFILE`) and live `/proc/meminfo` `MemAvailable` guardrails.
 - Fresh servers deployed via `sudo bash infra/selfhost/scripts/ailab-host.sh init` automatically verify & bind the official `ailab-node22-v1` runtime digest (`ghcr.io/xavier9802/ailab-node22-v1`) and enable Plugin ZIP 2.0 + Updater out of the box.
-- Use the app-scoped deploy token via `AILAB_DEPLOY_TOKEN` (HTTPS), not a platform administrator credential. Local verification does not replace production capability and health acceptance.
+- Use the app-scoped deploy token via `OPENINFINITE_DEPLOY_TOKEN` / `AILAB_DEPLOY_TOKEN` (HTTPS), not a platform administrator credential. For closed-loop coding, connect `scripts/openinfinite-mcp.mjs` (stdio MCP server exposing `openinfinite_init`, `openinfinite_pack`, `openinfinite_verify`, `openinfinite_deploy`, `openinfinite_status`, `openinfinite_logs`) or use `node scripts/ailab.mjs status` / `logs` to inspect live probe results and redacted container logs and self-heal errors. Local verification does not replace production capability and health acceptance.
 
 ## Workflow (5 Steps)
 

@@ -18,6 +18,7 @@ import {
   inspectAppPackage,
   specFrom,
   validateHostRoot,
+  checkDeployTokenEscalation,
 } from './installer-engine.mjs';
 import { provisionDatabase, purgeDatabase, databaseIdentity } from './database-provisioner.mjs';
 import { purgeDirectoryStorage } from './app-storage-manager.mjs';
@@ -330,6 +331,11 @@ async function tick() {
 
       if (j.operation !== 'attach') {
         verifyUnsignedCapabilities(p.info, spec, j);
+      }
+      if (j.byDeployToken === true && j.operation === 'upgrade') {
+        const targetForEscalation = (await store.read()).apps.find((a) => a.id === j.appId && a.installer);
+        if (!targetForEscalation) throw Error('APP_NOT_FOUND');
+        checkDeployTokenEscalation(targetForEscalation.installer, spec);
       }
 
       if (j.configEnvelope) {
