@@ -1031,7 +1031,7 @@ export default function Console({
                   target="_blank"
                   rel="noopener noreferrer"
                 >
-                  完整 V0.8.0 权威规范 <Icon name="external" />
+                  完整 V1.2.1 权威规范 <Icon name="external" />
                 </a>
               </div>
 

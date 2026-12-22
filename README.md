@@ -1,6 +1,6 @@
 # OpenInfinite
 
-**AI Native Application Platform · 面向 Next.js 的轻量级自托管应用基础设施（CCVV 出品，原工程代号 CCVV AILAB）**
+**AI Native Application Platform · 面向轻量静态 AI 与 Next.js 全栈应用的自托管应用平台（CCVV 出品）**
 
 ![Version](https://img.shields.io/badge/version-V1.2.1-2563eb) ![Runtime](https://img.shields.io/badge/runtime-Node.js%2022%20%2B%20Static%200MB-43853d) ![Delivery](https://img.shields.io/badge/app%20delivery-Plugin%20ZIP%202.0-64748b)
 
@@ -94,38 +94,49 @@ OpenInfinite 将独立开发的 Next.js 全栈应用与零内存静态 AI 应用
 
 ## 核心能力
 
-| 模块 | V1.0.2 能力 |
+| 模块 | V1.2.1 能力 |
 | --- | --- |
-| 应用门户 | 统一入口、目录、账号及管理后台 |
-| 插件安装 | Plugin ZIP 2.0 管理员直接导入；兼容 App ZIP 1.0 与 NPKG2/NPKG3 |
-| Native Runtime | Node.js 22 / Linux AMD64，独立容器、固定应用子路径、资源限制与健康检查 |
-| 生命周期 | 安装、启动、停止、更新、上一版本回滚及卸载，按包类型及数据兼容性执行 |
-| 数据库 | 宿主策略与管理员授权后提供独立 PostgreSQL；支持 dataVersion、声明式迁移及受控升级回滚 |
-| 文件存储 | 经批准的应用专属持久化存储；默认独立配额文件系统，可选目录模式 |
-| 服务端配置 | config 声明与后台加密录入，配置值不写入插件包 |
-| PWA | 按需启用，应用级 Manifest、Service Worker 与范围校验 |
-| AI 网关 | 应用级凭据、模型别名、主备切换、SSE、请求与 Token 预算 |
-| 统一身份 | OAuth2+PKCE、平台微信登录、按应用角色授权 |
-| 宿主资源 | 规格档位、实时水位、运行中配额调整 |
-| AI 辅助开发 | App Builder Skill、跨平台 CLI、verify / deploy、Runtime SDK |
-| 部署中心 | Direct Deploy 来源证明、精确基线校验、备份、镜像切换、健康检查与回滚 |
+| 应用门户与目录 | 统一门户首页（`/`）、实时应用中心（`/applications`）、可见范围与管理后台（`/admin`） |
+| 零内存静态 AI 插件 | Plugin ZIP 2.0 `runtime: "static"`（0 MiB 增量常驻内存）+ 零配置 Traefik 双层 SPA 回退 |
+| 内置远程 MCP | 原生 Streamable HTTP `/api/mcp`、`openinfinite_deploy_static` 一句话新建/更新静态 AI 应用、平台级限权密钥与一键本地接入 |
+| OpenInfinite 轻 BaaS | 同域身份（`/api/app-sdk/me`）、按用户强隔离轻数据（`/api/app-sdk/data`）、沙箱轻文件（`/api/app-sdk/files`）与 `/sdk/openinfinite.js` |
+| 统一 AI 大模型网关 | 服务端（`/api/ai/v1/*`）与同域浏览器（`/api/ai/browser/v1/*`）双通道、模型别名、主备降级、SSE 流式与预算熔断 |
+| Native Runtime（Next.js） | Node.js 22 / Linux AMD64，独立只读容器、固定子路径、资源限制与健康检查 |
+| 插件安装与生命周期 | Plugin ZIP 2.0（ABI `1.2.x` / `1.0.x`）直装与启停、升级、回滚、强制卸载及保留数据治理 |
+| 独立数据库与文件存储 | 策略授权独立 PostgreSQL（支持增量迁移与快照）与 `/data` 持久化存储 |
+| 服务端加密配置 | `config` 声明与浏览器端公钥加密录入、独立加密密钥环与零停机重加密轮换 |
+| 统一身份与门禁 | OAuth2+PKCE、微信公众号/开放平台扫码登录、应用级 `forwardAuth` 访问门禁 |
+| 宿主资源治理 | 无硬应用数上限、`2C2G` 软超卖 + `MemAvailable` 红线、冷备待机与免重启调配额 |
+| 平台在线更新 | GitHub Release SLSA 来源证明强制验签、自动备份、零插件重启与失败自动回滚 |
 
-## 应用开发 · Plugin ZIP 2.0
+## AI Agent 一键直发 · 内置远程 MCP（V1.2.1 推荐）
+
+面向日常个人与团队轻量 AI 应用，无需本地 clone 仓库或手动打包 ZIP：
+
+1. 登录 OpenInfinite 管理后台 → **「MCP 与开发」**，签发一把平台级限权 Agent 密钥（`oi_mcp_*`，默认仅允许零内存静态沙箱直发与只读观测，支持随时吊销与一键全局暂停）。
+2. 复制后台生成的**纯本地一条配置命令**（支持 Antigravity / Cursor / Claude Code，不下载任何远程脚本，完整保留已有 MCP 配置）在终端运行一次。
+3. 直接用自然语言让 AI 调用 `openinfinite_deploy_static`、`openinfinite_list_apps`、`openinfinite_status` 与 `openinfinite_logs` 闭环新建、迭代并上线 0 内存静态 AI 应用。
+
+## 应用开发 · Plugin ZIP 2.0（静态 AI & Next.js 全栈）
 
 ```mermaid
 flowchart LR
-  A["自然语言需求 / 专业开发"] --> B["Next.js 开发与测试"]
-  B --> C["ailab pack"]
-  C --> D["Plugin ZIP"]
-  D --> E["管理员上传与权限确认"]
-  E --> F["隔离运行与健康检查"]
+  A["自然语言需求 / 专业开发"] --> B["静态 AI + 轻 BaaS 或 Next.js 全栈"]
+  B --> C["远程 MCP 直发 / ailab pack"]
+  C --> D["Plugin ZIP 2.0"]
+  D --> E["安全校验与权限确认"]
+  E --> F["0 MiB 静态托管 / 容器隔离运行"]
 ```
 
 ### 1. 初始化
 
-从 AILAB 工具仓库根目录执行（建议使用 Node.js 22）：
+从 OpenInfinite 工具仓库根目录执行（建议使用 Node.js 22）：
 
 ```sh
+# 零内存静态 AI 插件（0 MiB 增量常驻内存，支持 SPA + AI 网关 + 轻数据/轻文件）
+node scripts/ailab.mjs init paper-cards --static --spa --with-ai --with-data --with-files --name "论文精读卡片"
+
+# Next.js 全栈容器插件
 node scripts/ailab.mjs init my-tool --name "我的工具"
 ```
 
@@ -151,7 +162,7 @@ npm install
 npm run dev
 ```
 
-完成开发和实际测试后，在 AILAB 工具仓库根目录执行：
+完成开发和实际测试后，在 OpenInfinite 工具仓库根目录执行：
 
 ```sh
 node scripts/ailab.mjs pack ./my-tool
@@ -168,7 +179,7 @@ Docker 路线以 Linux AMD64 / Node.js 22 构建。不同 CPU 架构及原生依
 
 ### 3. 管理员上传与更新
 
-在 AILAB 管理后台的应用安装与插件中心上传 ZIP，审查来源、权限、配置、依赖及行为后确认。安装器执行包校验、容量预检、隔离启动和健康检查。声明配置时在后台录入值，禁止将密钥写入 ZIP。后续保持应用 ID、slug 与路由一致，提升版本号后重新打包；涉及数据迁移时必须满足对应升级与回滚门禁。
+在 OpenInfinite 管理后台的「应用管理」上传 ZIP，审查来源、权限、配置、依赖及行为后确认。安装器执行包校验、容量预检、隔离启动和健康检查。声明配置时在后台录入值，禁止将密钥写入 ZIP。后续保持应用 ID、slug 与路由一致，提升版本号后重新打包；涉及数据迁移时必须满足对应升级与回滚门禁。
 
 标准包结构：
 
@@ -182,16 +193,18 @@ my-tool-1.0.0.zip
 
 建议使用官方 CLI，保持依赖锁定并审查真实许可证。Plugin ZIP 支持标准 ZIP 结构，但仍拒绝路径穿越、包内符号链接、敏感文件、重复或冲突路径、非法压缩结构及超限数据。当前大小上限：压缩包 200 MiB、展开 384 MiB、单文件 96 MiB、12,000 条目。
 
-### V1.0.0 验证与单应用部署
+### CLI 验证、部署与状态观测
 ```sh
 # 可按需初始化完整骨架（DB + Auth + AI + PWA；存储另加 --with-storage）
 node scripts/ailab.mjs init my-tool --full
-# 打包后运行本地 standalone 探针
+# 打包后运行本地探针校验（支持静态插件与 Next.js standalone）
 node /path/to/ccvv-ailab/scripts/ailab.mjs verify ./dist/my-tool-1.0.0.zip
-# 预先安全设置 AILAB_DEPLOY_TOKEN（后台颁发的单应用发布令牌）
-node /path/to/ccvv-ailab/scripts/ailab.mjs deploy ./dist/my-tool-1.0.0.zip --server https://ailab.example.com
+# 预先安全设置 OPENINFINITE_DEPLOY_TOKEN（单应用令牌或开启容器升级的 oi_mcp_* 密钥）
+node /path/to/ccvv-ailab/scripts/ailab.mjs deploy ./dist/my-tool-1.0.0.zip --server https://openinfinite.example.com
+node /path/to/ccvv-ailab/scripts/ailab.mjs status --server https://openinfinite.example.com
+node /path/to/ccvv-ailab/scripts/ailab.mjs logs --server https://openinfinite.example.com --lines 120
 ```
-本地 verify 不替代真实数据库、微信、AI 网关、宿主策略和生产健康验收。使用 HTTPS，令牌通过环境变量提供，不进入源码、命令示例真实值或日志。单应用令牌不得用于平台升级；管理员上传 ZIP 仍是标准备选路径。
+本地 verify 不替代真实数据库、微信、AI 网关、宿主策略和生产健康验收。使用 HTTPS，令牌通过环境变量提供，不进入源码、命令示例真实值或日志。发布令牌与 MCP 密钥均不得用于平台升级或管理员操作；管理员上传 ZIP 仍是标准备选路径。
 
 ## 有状态插件与权限
 
@@ -204,7 +217,8 @@ V0.8.0 不再把发行者签名作为管理员直装有状态插件的唯一途�
 | 持久化存储 | capabilities.storage | 宿主策略授权存储，管理员确认，满足存储预检 |
 | 自动目录存储 | capabilities.storage | 额外开启 allowAdminUnsignedStorageDirectory |
 | 统一身份及微信 | capabilities.auth | 平台配置与应用授权 |
-| AI 网关 | capabilities.ai | 平台配置、应用凭据及用量预算 |
+| AI 网关 | capabilities.ai | 平台配置、应用凭据（或同域登录会话）及用量预算 |
+| 轻数据 / 轻文件（轻 BaaS） | capabilities.appData / appFiles | 平台内置 `/api/app-sdk/*`，按 `(appId, userId)` 隔离与配额保护 |
 
 宿主机 installer-trust.json 可使用 allowAdminUnsignedStateful 或细粒度 adminUpload.allowDatabase、allowStorage、allowDbSchema、allowStatefulUpgrade 开关。安装 Worker 还会校验管理员提交的 approvedCapabilities；插件声明本身不能授权。
 
@@ -216,29 +230,30 @@ V0.8.0 不再把发行者签名作为管理员直装有状态插件的唯一途�
 
 | 资源 | 用途 |
 | --- | --- |
-| [Plugin ZIP 2.0 快速指南](apps/platform-web/public/developer/app-zip-guide.md) | V1.0.2 默认开发、构建与安装流程 |
+| [Plugin ZIP 2.0 快速指南](apps/platform-web/public/developer/app-zip-guide.md) | V1.2.1 零内存静态 AI、远程 MCP 与 Next.js 全栈开发流程 |
 | [ailab.json 完整示例](apps/platform-web/public/developer/ailab.example.json) | 配置、后台入口、图标与可选能力声明 |
-| [跨平台 CLI 源码](scripts/ailab.mjs) | init / pack / inspect / verify / deploy / release-manifest |
-| [专业开发规范 V1.0.2](docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md) | 当前权威应用与插件开发规范（ABI 1.0.x） |
-| [Plugin ZIP 2.0 契约](docs/PLUGIN-ZIP-2.0.md) | 插件包结构、Manifest、权限与安全校验 |
-| [App Builder Skill](.agents/skills/ailab-app-builder/SKILL.md) | V1.0.2 Agent 开发工作流与反回退约束 |
+| [跨平台 CLI 源码](scripts/ailab.mjs) | init / pack / inspect / verify / deploy / status / logs / release-manifest |
+| [内置远程 MCP 引擎](apps/platform-web/lib/remote-mcp.mjs) / [本地 stdio MCP](scripts/openinfinite-mcp.mjs) | Streamable HTTP `/api/mcp` 远程接入与本地闭环工具 |
+| [专业开发规范 V1.2.1](docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md) | 当前权威应用与插件开发规范（ABI 1.2.x / 1.0.x） |
+| [Plugin ZIP 2.0 契约](docs/PLUGIN-ZIP-2.0.md) | 静态/全栈插件包结构、Manifest、权限与安全校验 |
+| [App Builder Skill](.agents/skills/ailab-app-builder/SKILL.md) | V1.2.1 Agent 开发工作流、远程 MCP 与反回退约束 |
 | [新服务器一键部署手册](infra/selfhost/README.md) | `ailab-host.sh` 预检、一键装机、恢复与运维 |
 | [Plugin ZIP / App ZIP 实现](packages/contracts/app-zip.mjs) | 包格式、校验与能力声明的实际代码 |
 | [Runtime SDK](sdk/native/README.md) | 应用身份、健康接口及批准能力 |
 | [Native Builder 3.0](apps/platform-web/public/developer/native-builder-guide.md) | 传统构建与签名 NPKG3 路线 |
-| [V0.7.0 专业开发规范](docs/archive/APP-DEVELOPMENT-STANDARD-V0.7.0.md) / [App ZIP 1.0 契约](docs/APP-ZIP-1.0.md) | 历史兼容参考；不能覆盖 V1.0.x 新插件规则 |
+| [V0.7.0 专业开发规范](docs/archive/APP-DEVELOPMENT-STANDARD-V0.7.0.md) / [App ZIP 1.0 契约](docs/APP-ZIP-1.0.md) | 历史兼容参考；不能覆盖 V1.2.x 新插件规则 |
 | [质量规范](docs/QUALITY_STANDARD.md) / [AGENTS.md](AGENTS.md) | Performance First、PWA 推荐实践及工程约束 |
 
-V1.0.2 专业开发规范、Plugin ZIP 2.0 契约、App Builder Skill、AGENTS.md 与快速指南统一采用新版开发流程。V0.7.0 文档仅供历史兼容参考；平台能力以实际代码和验证结果为准。
+V1.2.1 专业开发规范、Plugin ZIP 2.0 契约、App Builder Skill、AGENTS.md 与快速指南统一采用新版开发流程。V0.7.0 文档仅供历史兼容参考；平台能力以实际代码和验证结果为准。
 
 ## 应用交付与平台发行
 
 | 格式 | 用途 | 信任方式 |
 | --- | --- | --- |
-| Plugin ZIP 2.0 | V1.0.0 默认 Next.js 插件，支持按策略授权的有状态能力 | 登录管理员审核与明确权限确认 |
+| Plugin ZIP 2.0（Static / Native） | V1.2.1 默认静态 AI 插件与 Next.js 全栈插件，支持按策略授权的有状态与轻 BaaS 能力 | 登录管理员审核确认，或受控远程 MCP 静态沙箱直发 |
 | App ZIP 1.0 | V0.7.x 兼容无状态应用 | 管理员审核上传，旧包契约 |
 | NPKG3 / NPKG2 | 签名发行及历史兼容 | 发行者签名及适用服务器策略 |
-| Direct Deploy / OTA | AILAB Core、Worker 等平台更新 | 构建来源证明或签名 Feed |
+| Direct Deploy / OTA | OpenInfinite Core、Worker 等平台更新 | GitHub Release SLSA 构建来源证明或签名 Feed |
 
 应用 ZIP 与平台部署 ZIP 不可混用。无签名 ZIP 不证明作者身份或代码安全；共享 Origin 仅适用于可信应用。不得在应用包中指定任意容器镜像、启动命令、宿主端口、网络或挂载目录。
 
@@ -248,17 +263,17 @@ V1.0.2 专业开发规范、Plugin ZIP 2.0 契约、App Builder Skill、AGENTS.m
 
 - **全新服务器一键部署（推荐）**：准备域名 A 记录、80/443 端口及 `docker` / `python3` / `/usr/bin/gh`，执行两条命令即可完成 SLSA 验签拉取镜像、自动配置档位、启用插件直装（含 `ailab-node22-v1` 运行底座）与在线更新代理（详见 [自托管新机部署手册](infra/selfhost/README.md)）：
   ```bash
-  sudo git clone --branch v1.0.2 --depth 1 https://github.com/xavier9802/ccvv-ailab.git /opt/next-platform
-  sudo bash /opt/next-platform/infra/selfhost/scripts/ailab-host.sh init
+  sudo git clone --branch v1.2.1 --depth 1 https://github.com/xavier9802/ccvv-ailab.git /opt/next-platform
+  sudo bash /opt/next-platform/infra/selfhost/scripts/ailab-host.sh init --version v1.2.1
   ```
 - **已部署环境在线升级**：直接在管理后台 **系统更新 → 检查最新版本 → 确认升级**（基于宿主机本地 `gh` + 信任根校验 GitHub Release SLSA 来源证明，自动备份、零插件重启、失败自动回滚）；详见 [Updater 手册](infra/updater/README.md)。
 - **故障恢复**：参考 [自托管新机部署手册](infra/selfhost/README.md)、[Updater 手册](infra/updater/README.md) 和 [安装器 Runbook](docs/INSTALLER-RUNBOOK.md)，切勿删除 `.env` 或执行 `docker compose down -v`。
 
-### 发行状态（V1.0.2）
+### 发行状态（V1.2.1）
 
-- [正式 GitHub Release v1.0.2](https://github.com/xavier9802/ccvv-ailab/releases/tag/v1.0.2) 已发布，包含不可变 `Core` / `Worker` / `Plugin Runtime (ailab-node22-v1)` 三镜像摘要、`ailab-release.json`（format 2）与 SLSA v1 来源证明文件（`ailab-release.attestation.jsonl`）；[发行工作流](https://github.com/xavier9802/ccvv-ailab/actions/runs/48696664614) 通过。
+- [正式 GitHub Release v1.2.1](https://github.com/xavier9802/ccvv-ailab/releases/tag/v1.2.1) 已发布，包含不可变 `Core` / `Worker` / `Plugin Runtime (ailab-node22-v1)` 三镜像摘要、`ailab-release.json`（format 2）与 SLSA v1 来源证明文件（`ailab-release.attestation.jsonl`）；[发行工作流](https://github.com/xavier9802/ccvv-ailab/actions/runs/51078090310) 通过。
 - GHCR 三大核心镜像（`ccvv-ailab-core`、`ccvv-ailab-worker`、`ailab-node22-v1`）均已公开可匿名拉取；且 `ailab-node22-v1` 跨常规版本复用完全相同的稳定底座摘要，不会增加老宿主机 Runtime 磁盘占用。
-- [自托管镜像归档构建](https://github.com/xavier9802/ccvv-ailab/actions/workflows/ailab-v070-release.yml) 从源码版本自动生成 `CCVV-AILAB-v<version>-selfhost-amd64` 制品（tar.gz + SHA256），仅作为离线参考包，**不是在线升级包或 Direct Deploy ZIP**。
+- [自托管镜像归档构建](https://github.com/xavier9802/ccvv-ailab/actions/workflows/ailab-v070-release.yml) 仅用于生成离线参考归档包，**不是在线升级包或 Direct Deploy ZIP**。
 - 历史发行记录及版本演进参见 [CHANGELOG](CHANGELOG.md) 和 [Releases](https://github.com/xavier9802/ccvv-ailab/releases)。
 
 ## 本地开发
@@ -298,8 +313,8 @@ docs/                     版本化规范
 
 ## 许可与品牌
 
-CCVV AILAB 为对外品牌，Next Platform 为内部开发代号。项目并非 Vercel / Next.js 官方产品，也非 nextjs/saas-starter 的完整 Fork。上游参考基线为 nextjs/saas-starter 提交 6e33e58b1e553a41fe22e6b941a7229a002de361；第三方归属以原始许可与 NOTICE 为准。
+**OpenInfinite**（CCVV 出品）为对外正式发布品牌；历史工程名 `ccvv-ailab` 与内部代号 `Next Platform` 仅作为仓库地址、GHCR 镜像与既有兼容协议标识保留。项目并非 Vercel / Next.js 官方产品，也非 nextjs/saas-starter 的完整 Fork。上游参考基线为 nextjs/saas-starter 提交 6e33e58b1e553a41fe22e6b941a7229a002de361；第三方归属以原始许可与 NOTICE 为准。
 
 主仓代码、GitHub Releases 与 GHCR 核心镜像当前公开用于查看与自托管部署，但原创部分尚未选定或批准公开开源许可（保留所有权利；仓库可访问不等于授予开源二次分发授权）。请阅读 [LICENSE](LICENSE)、[NOTICE](NOTICE)、[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)、[COMPLIANCE.md](COMPLIANCE.md) 和 [TRADEMARK.md](TRADEMARK.md)。对外商业或开源再分发需权利人另行批准。
 
-历史版本介绍可在 Git 提交记录及相应版本文档查阅。当前开发以 V1.0.2 实际代码、[专业开发规范](docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md)、[Plugin ZIP 2.0 契约](docs/PLUGIN-ZIP-2.0.md) 与 [自托管新机部署手册](infra/selfhost/README.md) 为准；历史规范用于兼容参考。
+历史版本介绍可在 Git 提交记录及相应版本文档查阅。当前开发以 V1.2.1 实际代码、[专业开发规范](docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md)、[Plugin ZIP 2.0 契约](docs/PLUGIN-ZIP-2.0.md) 与 [自托管新机部署手册](infra/selfhost/README.md) 为准；历史规范用于兼容参考。

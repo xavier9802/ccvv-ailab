@@ -1,6 +1,6 @@
 # NPAS V2.1-alpha · Performance First / PWA by Default
 
-适用：CCVV AILAB V5 Blue Orbit 集成候选生态内所有新建、迁移、重构和重大升级应用，包括 Static、Native Runtime、Registered、External。此修订仅升级质量规范，不改变现有 Manifest/NPKG 或运行时能力；历史 V2.0/V1.x 文档如与本质量门禁冲突，以本文件为准。既有签名制品不重签、不自动拦截历史安装。新应用必须在需求和架构阶段纳入两项约束。
+适用：OpenInfinite 生态内所有新建、迁移、重构和重大升级应用，包括 Static、Native Runtime、Registered、External。此修订仅升级质量规范，不改变现有 Manifest/NPKG 或运行时能力；历史 V2.0/V1.x 文档如与本质量门禁冲突，以本文件为准。既有签名制品不重签、不自动拦截历史安装。新应用必须在需求和架构阶段纳入两项约束。
 
 ## MUST 01：Performance First（性能前置）
 

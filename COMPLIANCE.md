@@ -1,4 +1,4 @@
-# CCVV AILAB 合规与开源门禁说明
+# OpenInfinite 合规与开源门禁说明
 
 ## 1. 公开状态与许可边界（Source-Available / All Rights Reserved）
 - **仓库与官方镜像可见性**：主仓 `xavier9802/ccvv-ailab`、正式 GitHub Releases（`ailab-release.json` + SLSA v1 来源证明）以及 GHCR 三大核心镜像（`ccvv-ailab-core`、`ccvv-ailab-worker`、`ailab-node22-v1`）当前均为 **Public**，可供查看、评估与自托管一键部署（见 `infra/selfhost/README.md`）。

@@ -1,4 +1,4 @@
-# CCVV AILAB 自托管新机部署与运维指南
+# OpenInfinite 自托管新机部署与运维指南
 
 本手册面向全新 Linux AMD64（推荐 Ubuntu Server 24.04 LTS）服务器，通过统一入口 `infra/selfhost/scripts/ailab-host.sh` 完成一键部署、诊断与备份。
 
@@ -15,14 +15,14 @@
 ## 2. 新服务器一键部署（交互向导）
 
 ```bash
-# 1. 拉取当前最新稳定版本源码（以 v1.0.2 为例）
-sudo git clone --branch v1.0.2 --depth 1 https://github.com/xavier9802/ccvv-ailab.git /opt/next-platform
+# 1. 拉取当前最新稳定版本源码（以 v1.2.1 为例）
+sudo git clone --branch v1.2.1 --depth 1 https://github.com/xavier9802/ccvv-ailab.git /opt/next-platform
 
 # 2. （可选）只读环境预检
 sudo bash /opt/next-platform/infra/selfhost/scripts/ailab-host.sh preflight
 
-# 3. 一键初始化与部署（默认读取本地 package.json 版本 v1.0.2；也可加 --version latest）
-sudo bash /opt/next-platform/infra/selfhost/scripts/ailab-host.sh init
+# 3. 一键初始化与部署（默认读取本地 package.json 版本 v1.2.1；也可加 --version latest）
+sudo bash /opt/next-platform/infra/selfhost/scripts/ailab-host.sh init --version v1.2.1
 ```
 
 执行 `init` 时会自动完成以下步骤（全程无需手工复制镜像 `@sha256` 摘要）：
@@ -39,8 +39,8 @@ sudo bash /opt/next-platform/infra/selfhost/scripts/ailab-host.sh init
 
 ```bash
 sudo bash /opt/next-platform/infra/selfhost/scripts/ailab-host.sh init \
-  --version v1.0.2 \
-  --domain ailab.example.com \
+  --version v1.2.1 \
+  --domain openinfinite.example.com \
   --email ops@example.com \
   --profile auto \
   --password-file /root/.ailab-init-password \

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// CCVV AILAB Plugin CLI (V0.8.0) — cross-platform (macOS / Windows / Linux).
+// OpenInfinite Plugin CLI (V1.2.1) — cross-platform (macOS / Windows / Linux).
 // Discuz!-style simple plugin workflow:
 //   ailab init <slug>   -> scaffold a ready-to-run Next.js standalone plugin
 //   ailab pack [dir]    -> build (optional) + assemble + verify Plugin ZIP 2.0
@@ -901,7 +901,7 @@ export async function chatCompletion(messages: { role: string; content: string }
 
   await writeFile(
     join(targetDir, 'README.md'),
-    `# ${name}\n\nCCVV AILAB 插件应用（路由 \`${basePath}\`）。\n\n## 三步开发与上线\n\n1. 安装依赖并本地调试：\n   \`\`\`sh\n   npm install\n   npm run dev\n   \`\`\`\n2. 一键打包插件 ZIP（支持 macOS / Windows / Linux）：\n   \`\`\`sh\n   node /path/to/ccvv-ailab/scripts/ailab.mjs pack .\n   \`\`\`\n   如项目引入了需要编译的原生模块（如 sharp / bcrypt），追加 \`--docker\` 即可在 Linux AMD64 容器中自动构建打包。\n3. 登录 AILAB 管理后台 → **应用安装与插件中心** → 上传生成的 \`dist/${slug}-1.0.0.zip\` → 确认安装即上线。\n`
+    `# ${name}\n\nOpenInfinite 插件应用（路由 \`${basePath}\`）。\n\n## 三步开发与上线\n\n1. 安装依赖并本地调试：\n   \`\`\`sh\n   npm install\n   npm run dev\n   \`\`\`\n2. 一键打包插件 ZIP（支持 macOS / Windows / Linux）：\n   \`\`\`sh\n   node /path/to/ccvv-ailab/scripts/ailab.mjs pack .\n   \`\`\`\n   如项目引入了需要编译的原生模块（如 sharp / bcrypt），追加 \`--docker\` 即可在 Linux AMD64 容器中自动构建打包。\n3. 登录 OpenInfinite 管理后台 → **应用管理** → 上传生成的 \`dist/${slug}-1.0.0.zip\` → 确认安装即上线。\n`
   );
 
   return { dir: targetDir, slug, name, basePath, manifest: ailabManifest };
@@ -1548,7 +1548,7 @@ export async function logsPlugin({ server, token, appId, lines = 120, waitMs = 1
 
 function usage() {
   return [
-    'OpenInfinite / AILAB 插件 CLI (V1.2 · 支持 macOS / Windows / Linux)',
+    'OpenInfinite 插件 CLI (V1.2.1 · 支持 macOS / Windows / Linux)',
     '',
     '用法:',
     '  ailab init <slug> [--static] [--spa] [--dir <目录>] [--name <名称>] [--full] [--with-db] [--with-storage] [--with-auth] [--with-ai] [--with-data] [--with-files] [--with-pwa]',

@@ -1,5 +1,5 @@
-# CCVV AILAB V5 目标品牌系统 · Blue Orbit
-对外品牌 CCVV AILAB；内部开发代号 Next Platform。品牌副标题：企业级 AI 应用平台（品牌愿景，不代表 AI Gateway 等尚未实现的功能已上线）。视觉基准为用户确认的 A 字母、环绕轨道、星芒方案。此版以 SVG 手工重构图形，非原始设计矢量源文件，需视觉验收。
+# OpenInfinite 控制台品牌视觉规范（历史 Blue Orbit 参考）
+对外正式品牌：**OpenInfinite**（CCVV 出品）；`Next Platform` 与仓库名 `ccvv-ailab` 为内部/历史工程兼容代号。门户首页采用 `OpenInfinite` 极简工程视觉体系（`homepage.css`），管理控制台沿用下方蓝白语义色板（`brand.css`）。
 
 | Token | Value |
 |---|---|

@@ -1,21 +1,31 @@
-# AILAB V1.0.2 插件化应用开发与打包快速指南（Plugin ZIP 2.0）
+# OpenInfinite V1.2.1 插件化应用开发与打包快速指南（Plugin ZIP 2.0）
 
-**默认路线：Plugin ZIP 2.0（`ailab.json` / ABI `1.0.x`）。** 对标 Discuz! 插件开发体验：开发者或 AI Agent 只需要按约定写标准 Next.js 应用 + 极简 `ailab.json`，在 **macOS / Windows / Linux** 上一条命令打包成 `.zip`，管理员在后台上传并确认权限即可上线，无需签名、无需手填服务器镜像摘要、不强制 SBOM 或 PWA。
+**默认路线：Plugin ZIP 2.0（`ailab.json` / ABI `1.2.x` & `1.0.x`）。** 支持**零内存静态 AI 插件（0 MiB 内存 + 轻 BaaS + 远程 MCP 一句话直发）**与 **Next.js 全栈容器插件**双引擎：开发者或 AI Agent 可通过内置远程 MCP（`/api/mcp`）直接新建上线轻量 AI 应用，或在 **macOS / Windows / Linux** 上一条命令打包 `.zip` 上传上线，无需签名、无需手填服务器镜像摘要、不强制 SBOM 或 PWA。
 
-完整权威规范：[CCVV AILAB 应用与插件开发规范 V1.0.2](https://github.com/xavier9802/ccvv-ailab/blob/main/docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md) · [Plugin ZIP 2.0 协议契约](https://github.com/xavier9802/ccvv-ailab/blob/main/docs/PLUGIN-ZIP-2.0.md) · [AI Agent Skill](https://github.com/xavier9802/ccvv-ailab/blob/main/.agents/skills/ailab-app-builder/SKILL.md) · [新服务器一键部署手册](https://github.com/xavier9802/ccvv-ailab/blob/main/infra/selfhost/README.md)。
+完整权威规范：[OpenInfinite 应用与插件开发规范 V1.2.1](https://github.com/xavier9802/ccvv-ailab/blob/main/docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md) · [Plugin ZIP 2.0 协议契约](https://github.com/xavier9802/ccvv-ailab/blob/main/docs/PLUGIN-ZIP-2.0.md) · [AI Agent Skill](https://github.com/xavier9802/ccvv-ailab/blob/main/.agents/skills/ailab-app-builder/SKILL.md) · [新服务器一键部署手册](https://github.com/xavier9802/ccvv-ailab/blob/main/infra/selfhost/README.md)。
 
 平台仍完全保留容器强隔离（非 root、只读根文件系统、无宿主端口、CPU/内存/PID 限额）、ZIP 安全校验、加密配置通道，以及 App ZIP 1.0 和签名 NPKG2/NPKG3 向后兼容。
 
 ---
 
-## 三步上线
+## 极速路线：远程 MCP 一句话部署零内存静态 AI 应用（V1.2.1 推荐）
+
+1. 登录 OpenInfinite 管理后台 → 左侧 **「MCP 与开发」** → 签发平台级限权密钥（`oi_mcp_*`）→ 复制纯本地一键写入命令接入 Antigravity / Cursor / Claude Code。
+2. 在前端页面引入 `<script src="/sdk/openinfinite.js"></script>`，使用 `const oi = OpenInfinite.createClient()` 调用 `oi.auth.me()`、`oi.ai.chat()` / `oi.ai.stream()`、`oi.db.collection(...)` 与 `oi.files.upload(...)`。
+3. 让 AI 直接调用 `openinfinite_deploy_static`，无需手动打包上传即可 0 内存上线并获取访问链接。
+
+---
+
+## CLI 三步上线（静态插件 & Next.js 全栈插件通用）
 
 ### 1. 一键初始化插件项目
 
 ```sh
-node scripts/ailab.mjs init my-tool --name "我的工具"
-# 按需组合独立数据库、持久化目录 /data 与一键统一身份认证（SSO）：
-node scripts/ailab.mjs init my-tool --name "我的工具" --with-storage --with-db --with-auth
+# 零内存静态 AI 插件（0 MiB 增量常驻内存，含 SPA + AI 网关 + 轻 BaaS）
+node scripts/ailab.mjs init paper-cards --static --spa --with-ai --with-data --with-files --name "论文精读卡片"
+
+# Next.js 全栈容器插件（按需组合独立数据库、持久化目录 /data 与统一身份认证 SSO）
+node scripts/ailab.mjs init my-tool --name "我的工具" --with-storage --with-db --with-auth --with-ai
 ```
 
 生成的 `ailab.json` 只需最核心字段：
@@ -52,7 +62,7 @@ node /path/to/ccvv-ailab/scripts/ailab.mjs pack .
 
 ### 3. 后台上传启用与运维
 
-登录 AILAB 管理后台 → **应用管理** → 点击 **上传安装插件 (.zip)** 选择 `dist/<slug>-<version>.zip`：
+登录 OpenInfinite 管理后台 → **应用管理** → 点击 **上传安装插件 (.zip)** 选择 `dist/<slug>-<version>.zip`：
 1. 后台自动解析 `ailab.json`，展示应用名称、版本、路由路径、资源配额和申请能力（数据库 / 存储 / 统一 SSO / AI）；
 2. 若声明了 `config` 配置项，直接在表单填写（经浏览器端公钥加密传输，绝不写入插件包）；后续可在「管理 → 运行配置」中回显非敏感项并保留原密钥做增量轮换；
 3. 若申请了独立 PostgreSQL 数据库或 `/data` 持久化存储，勾选权限授权确认框（通过 `ailab-host.sh init` 部署的新服务器已默认自动开启插件模式并绑定官方 `ailab-node22-v1` 运行底座；旧机可运行 `sudo bash infra/selfhost/scripts/enable-plugin-mode.sh --approve` 补启）；
@@ -72,17 +82,19 @@ node /path/to/ccvv-ailab/scripts/ailab.mjs pack .
 - **`config`**（可选）：声明服务端环境变量 `{ name, label?, description?, required?, secret? }`，配置值由管理员在后台加密录入并支持增量轮换。
 - **`capabilities.storage`**（可选）：设为 `true`（默认 256 MiB + 缓存）或 `{ quotaMiB, cache, dataVersion }`，容器内通过 `APP_DATA_DIR`（`/data`）读写持久化文件；卸载后自动保留，可在重装时复用或在「已保留的数据资源」二次确认销毁。
 - **`capabilities.database`**（可选）：设为 `true` 或 `{ dataVersion: "1" }`，为应用分配独立隔离 PostgreSQL 数据库与受限角色（通过 `DATABASE_URL` 访问），需提供 `/api/ready` 接口；卸载后自动保留，支持复用或二次确认销毁。
-- **团队插件源分发（V0.9.0+）**：运行 `node scripts/ailab.mjs release-manifest dist/<slug>-<version>.zip --repo owner/repo --out dist/ailab-release.json`，将 `.zip` 与 `ailab-release.json` 一并上传到 GitHub Release，即可在 AILAB「应用市场」审核上架并一键在线安装/升级。
+- **团队插件源分发（V0.9.0+）**：运行 `node scripts/ailab.mjs release-manifest dist/<slug>-<version>.zip --repo owner/repo --out dist/ailab-release.json`，将 `.zip` 与 `ailab-release.json` 一并上传到 GitHub Release，即可在 OpenInfinite「应用市场」审核上架并一键在线安装/升级。
 - **PWA / SBOM / `licenses/`**（可选）：按需放入即自动校验启用，不放亦可正常上线；新建或迁移打包应用时，若用户未明确表态，AI Agent 与开发者应**主动询问用户是否需要写入 PWA 体验**（桌面图标、独立全屏窗口与安全静态缓存）。
 
-### V1.0.0 验证与单应用部署
+### CLI 验证、推送部署与状态日志观测
 ```sh
 # 可按需初始化完整骨架（DB + Auth + AI + PWA；存储另加 --with-storage）
 node scripts/ailab.mjs init my-tool --full
-# 打包后运行本地 standalone 探针
+# 打包后运行本地探针校验（支持静态与 Next.js standalone）
 node /path/to/ccvv-ailab/scripts/ailab.mjs verify ./dist/my-tool-1.0.0.zip
-# 预先安全设置 AILAB_DEPLOY_TOKEN（后台颁发的单应用发布令牌）
-node /path/to/ccvv-ailab/scripts/ailab.mjs deploy ./dist/my-tool-1.0.0.zip --server https://ailab.example.com
+# 预先安全设置 OPENINFINITE_DEPLOY_TOKEN（单应用令牌或开启容器升级的 oi_mcp_* 密钥）
+node /path/to/ccvv-ailab/scripts/ailab.mjs deploy ./dist/my-tool-1.0.0.zip --server https://openinfinite.example.com
+node /path/to/ccvv-ailab/scripts/ailab.mjs status --server https://openinfinite.example.com
+node /path/to/ccvv-ailab/scripts/ailab.mjs logs --server https://openinfinite.example.com --lines 120
 ```
 本地 verify 不替代真实数据库、微信、AI 网关、宿主策略和生产健康验收。使用 HTTPS，令牌通过环境变量提供，不进入源码、命令示例真实值或日志。单应用令牌不得用于平台升级；管理员上传 ZIP 仍是标准备选路径。
 

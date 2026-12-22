@@ -1,4 +1,4 @@
-// CCVV AILAB Unified AI Gateway (OpenAI-compatible proxy + encrypted provider store + alias routing + fallback + budgets).
+// OpenInfinite Unified AI Gateway (OpenAI-compatible proxy + encrypted provider store + alias routing + fallback + budgets).
 // Real upstream LLM API keys are AES-256-GCM encrypted at rest and never exposed to plugins or browsers.
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { actor, fail } from './catalog.mjs';
