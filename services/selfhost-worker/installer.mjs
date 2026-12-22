@@ -332,7 +332,7 @@ async function tick() {
       if (j.operation !== 'attach') {
         verifyUnsignedCapabilities(p.info, spec, j);
       }
-      if (j.byDeployToken === true && j.operation === 'upgrade') {
+      if ((j.byDeployToken === true || (j.byMcpKey && spec.kind === 'native')) && j.operation === 'upgrade') {
         const targetForEscalation = (await store.read()).apps.find((a) => a.id === j.appId && a.installer);
         if (!targetForEscalation) throw Error('APP_NOT_FOUND');
         checkDeployTokenEscalation(targetForEscalation.installer, spec);
@@ -374,6 +374,9 @@ async function tick() {
           ) {
             throw Error('APP_OR_ROUTE_CONFLICT');
           }
+          const initAccess = ['public', 'authenticated', 'granted', 'admin'].includes(j.initialAccessMode)
+            ? j.initialAccessMode
+            : undefined;
           state.apps.push({
             id: m.id,
             name: m.name,
@@ -382,6 +385,7 @@ async function tick() {
             url: origin + spec.basePath + '/',
             version: m.version,
             ...(spec.icon ? { icon: spec.icon } : {}),
+            ...(initAccess ? { accessMode: initAccess } : {}),
             visible: false,
             archived: false,
             managementMode: 'managed',
@@ -732,7 +736,7 @@ async function tick() {
       const result = await switchRelease(effectiveSpec(app), spec, {
         oldPrepared: oldTemp,
         newPrepared: temp,
-        ctx,
+        ctx: { ...ctx, accessMode: app.accessMode || 'public' },
         operation: j.operation,
         rollbackState: j.operation === 'rollback-data' ? app.previousRelease : null,
       });
@@ -794,11 +798,14 @@ async function tick() {
       const runtimeSpec = j.operation === 'install' ? spec : effectiveSpec(app);
       const isForceUninstall = j.operation === 'force-uninstall';
       const shouldPurgeData = isForceUninstall && j.purgeData === true;
+      const initialAccess = ['public', 'authenticated', 'granted', 'admin'].includes(j.initialAccessMode)
+        ? j.initialAccessMode
+        : 'public';
       const result = await activate(runtimeSpec, j.operation, {
         ...ctx,
         prepared: temp,
         swapMiB: effectiveSwapMiB,
-        accessMode: app?.accessMode || 'public',
+        accessMode: app?.accessMode || (j.operation === 'install' ? initialAccess : 'public'),
         allowColdStandby: j.operation === 'install' && j.startMode !== 'strict',
         startMode: j.startMode || 'auto',
         ...((j.operation === 'uninstall' && j.confirmDatabaseRetain === true) || isForceUninstall

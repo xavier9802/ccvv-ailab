@@ -124,20 +124,48 @@ const admin = (s, req, env) => {
 
 const sha256 = (v) => createHash('sha256').update(String(v)).digest('hex');
 
+function deployTokenAllowsApp(dt, appId) {
+  if (!dt || !appId) return false;
+  if (dt.isMcpKey) {
+    return !dt.allowedApps.length || dt.allowedApps.includes(appId);
+  }
+  return dt.appId === appId;
+}
+
 function deployTokenAuth(s, req) {
   const auth = req.headers.get('authorization') || '';
-  if (!auth.startsWith('Bearer ailab_dep_')) return null;
+  const isLegacyDeploy = auth.startsWith('Bearer ailab_dep_');
+  const isMcpKey = auth.startsWith('Bearer oi_mcp_');
+  if (!isLegacyDeploy && !isMcpKey) return null;
   if (req.headers.has('cookie')) fail('DEPLOY_TOKEN_NO_COOKIE', 403);
   const raw = auth.slice(7).trim();
   if (raw.length < 24 || raw.length > 160) fail('DEPLOY_TOKEN_INVALID', 401);
   const h = sha256(raw);
+  if (isMcpKey) {
+    if (s.mcpDisabled === true) fail('MCP_GLOBALLY_DISABLED', 503);
+    const entry = (s.mcpKeys ?? []).find((k) => {
+      if (typeof k.tokenHash !== 'string' || k.tokenHash.length !== h.length) return false;
+      return timingSafeEqual(Buffer.from(k.tokenHash), Buffer.from(h));
+    });
+    if (!entry) fail('DEPLOY_TOKEN_INVALID', 401);
+    if (Date.parse(entry.expiresAt) <= Date.now()) fail('DEPLOY_TOKEN_EXPIRED', 401);
+    if (entry.scopes?.nativeUpgrade !== true) fail('MCP_NATIVE_UPGRADE_DISABLED', 403);
+    return {
+      id: entry.id,
+      appId: null,
+      isMcpKey: true,
+      allowedApps: Array.isArray(entry.allowedApps) ? entry.allowedApps : [],
+      scopes: entry.scopes ?? {},
+      name: `mcp:${entry.name}`,
+    };
+  }
   const entry = (s.deployTokens ?? []).find((t) => {
     if (typeof t.tokenHash !== 'string' || t.tokenHash.length !== h.length) return false;
     return timingSafeEqual(Buffer.from(t.tokenHash), Buffer.from(h));
   });
   if (!entry) fail('DEPLOY_TOKEN_INVALID', 401);
   if (Date.parse(entry.expiresAt) <= Date.now()) fail('DEPLOY_TOKEN_EXPIRED', 401);
-  return { id: entry.id, appId: entry.appId, name: `deploy-token:${entry.appId}` };
+  return { id: entry.id, appId: entry.appId, isMcpKey: false, allowedApps: [entry.appId], scopes: { logs: true }, name: `deploy-token:${entry.appId}` };
 }
 
 async function smallBody(req, limit) {
@@ -302,19 +330,26 @@ export async function installerHandler(req, store, env = process.env, { statfsIm
       const s = await store.read();
       if (depToken) {
         const dt = deployTokenAuth(s, req);
-        const target = s.apps.find((a) => a.id === dt.appId && a.installer);
-        const recentJobs = (s.installerHistory ?? [])
-          .filter((h) => h?.appId === dt.appId)
-          .slice(0, 10)
-          .map(publicInstallerJob);
-        const diag = s.installerDiagnostics?.appId === dt.appId ? s.installerDiagnostics : null;
+        const queryAppId = new URL(req.url, 'http://localhost').searchParams.get('appId') || '';
+        const scopedAppId = dt.isMcpKey ? queryAppId || (dt.allowedApps.length === 1 ? dt.allowedApps[0] : '') : dt.appId;
+        if (dt.isMcpKey && scopedAppId && !deployTokenAllowsApp(dt, scopedAppId)) {
+          fail('DEPLOY_TOKEN_SCOPE_MISMATCH', 403);
+        }
+        const target = scopedAppId ? s.apps.find((a) => a.id === scopedAppId && a.installer) : null;
+        const recentJobs = scopedAppId
+          ? (s.installerHistory ?? [])
+              .filter((h) => h?.appId === scopedAppId)
+              .slice(0, 10)
+              .map(publicInstallerJob)
+          : [];
+        const diag = scopedAppId && s.installerDiagnostics?.appId === scopedAppId ? s.installerDiagnostics : null;
         return json({
-          appId: dt.appId,
-          job: s.installerJob?.appId === dt.appId ? publicInstallerJob(s.installerJob) : null,
+          appId: scopedAppId || null,
+          job: scopedAppId && s.installerJob?.appId === scopedAppId ? publicInstallerJob(s.installerJob) : null,
           recentJobs,
           app: target ? mapInstallerApp(target) : null,
           diagnostics: diag,
-          diagnosticPending: Boolean(s.installerDiagnosticRequest?.appId === dt.appId),
+          diagnosticPending: Boolean(scopedAppId && s.installerDiagnosticRequest?.appId === scopedAppId),
         });
       }
       admin(s, req, env);
@@ -357,7 +392,7 @@ export async function installerHandler(req, store, env = process.env, { statfsIm
             j.status !== 'UPLOADING' ||
             j.offset !== offset ||
             offset + data.length > j.size ||
-            (dt && j.appId !== dt.appId)
+            (dt && !deployTokenAllowsApp(dt, j.appId))
           ) {
             fail('UPLOAD_CONFLICT', 409);
           }
@@ -386,8 +421,11 @@ export async function installerHandler(req, store, env = process.env, { statfsIm
       const s = await store.read();
       const dt = deployTokenAuth(s, req);
       if (!dt) admin(s, req, env);
-      const targetId = dt ? dt.appId : String(input.appId || '');
-      if (dt && input.appId && input.appId !== dt.appId) {
+      const targetId = dt ? (dt.isMcpKey ? String(input.appId || '') : dt.appId) : String(input.appId || '');
+      if (dt && !dt.isMcpKey && input.appId && input.appId !== dt.appId) {
+        fail('DEPLOY_TOKEN_SCOPE_MISMATCH', 403);
+      }
+      if (dt && dt.isMcpKey && !deployTokenAllowsApp(dt, targetId)) {
         fail('DEPLOY_TOKEN_SCOPE_MISMATCH', 403);
       }
       const a = s.apps.find((x) => x.id === targetId && x.installer);
@@ -576,7 +614,7 @@ export async function installerHandler(req, store, env = process.env, { statfsIm
           }
           const operation = input.operation ?? 'install';
           if (!['install', 'upgrade', 'attach'].includes(operation)) fail('OPERATION_UNSUPPORTED');
-          if (dt && (operation !== 'upgrade' || input.appId !== dt.appId)) {
+          if (dt && (operation !== 'upgrade' || !deployTokenAllowsApp(dt, input.appId))) {
             fail('DEPLOY_TOKEN_SCOPE_MISMATCH', 403);
           }
 
@@ -613,15 +651,16 @@ export async function installerHandler(req, store, env = process.env, { statfsIm
         }
 
         if (op === 'submit' || op === 'cancel') {
-          if (j?.id !== input.id || j.status !== 'UPLOADING' || (dt && j.appId !== dt.appId)) fail('UPLOAD_CONFLICT', 409);
+          if (j?.id !== input.id || j.status !== 'UPLOADING' || (dt && !deployTokenAllowsApp(dt, j.appId))) fail('UPLOAD_CONFLICT', 409);
           if (op === 'submit') {
             if (j.offset !== j.size || (await stat(file(j.id))).size !== j.size || input.trusted !== true) {
               fail('UPLOAD_INCOMPLETE');
             }
             if (dt) {
-              const target = s.apps.find((x) => x.id === dt.appId && x.installer);
+              const target = s.apps.find((x) => x.id === j.appId && x.installer);
               if (!target) fail('APP_NOT_FOUND', 404);
               j.byDeployToken = true;
+              if (dt.isMcpKey) j.byMcpKey = dt.id;
               // Scoped deploy token inherits ALREADY-approved stateful capabilities only; never escalates privileges.
               const inherited = {
                 ...(target.installer.database ? { database: true } : {}),
@@ -667,16 +706,22 @@ export async function installerHandler(req, store, env = process.env, { statfsIm
         }
 
         if (op === 'diagnostics') {
-          if (dt && input.appId && input.appId !== dt.appId) {
+          if (dt && dt.isMcpKey && dt.scopes?.logs === false) {
+            fail('FORBIDDEN', 403);
+          }
+          if (dt && !dt.isMcpKey && input.appId && input.appId !== dt.appId) {
             fail('DEPLOY_TOKEN_SCOPE_MISMATCH', 403);
           }
-          const targetId = dt ? dt.appId : String(input.appId || '');
+          const targetId = dt ? (dt.isMcpKey ? String(input.appId || '') : dt.appId) : String(input.appId || '');
+          if (dt && dt.isMcpKey && !deployTokenAllowsApp(dt, targetId)) {
+            fail('DEPLOY_TOKEN_SCOPE_MISMATCH', 403);
+          }
           const a = s.apps.find((x) => x.id === targetId && x.installer);
           if (!a) fail('APP_NOT_FOUND', 404);
           if (
             dt &&
             s.installerDiagnosticRequest &&
-            s.installerDiagnosticRequest.appId !== dt.appId &&
+            s.installerDiagnosticRequest.appId !== targetId &&
             Date.now() - Date.parse(s.installerDiagnosticRequest.requestedAt || '') < 30000
           ) {
             fail('DIAGNOSTICS_BUSY', 409);

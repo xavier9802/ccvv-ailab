@@ -5,6 +5,7 @@ import MarketplacePanel from './marketplace-panel';
 import IdentityPanel from './identity-panel';
 import AiGatewayPanel from './ai-gateway-panel';
 import InstallerPanel, { type ConsoleApp, type ConsoleManifest } from './installer-panel';
+import McpPanel from './mcp-panel';
 import UpdatePanel from './update-panel';
 import ReleaseCenterPanel from './release-center-panel';
 import { readUpdateResponse } from '../lib/update-response.mjs';
@@ -57,7 +58,7 @@ const primaryMenu: [string, string, string][] = [
   ['users', '用户与权限', 'users'],
   ['identity', '统一身份认证', 'shield'],
   ['audit', '操作审计', 'list'],
-  ['developer', '开发者中心', 'code'],
+  ['developer', 'MCP 与开发', 'code'],
   ['updates', '系统更新', 'activity'],
   ['settings', '系统设置', 'settings'],
 ];
@@ -1004,8 +1005,10 @@ export default function Console({
           })()}
 
           {page === 'developer' && (
-            <section className="panel section">
-              <h2>插件与开发规范（Plugin ZIP 2.0）</h2>
+            <>
+              <McpPanel />
+              <section className="panel section">
+                <h2>插件与开发规范（Plugin ZIP 2.0 · 静态 AI + Next.js 全栈）</h2>
               <p>
                 OpenInfinite 采用对标 Discuz! 的极简插件包协议：使用标准 Next.js standalone 工程，根目录只需一份
                 <code>ailab.json</code>（必填仅 <code>slug</code>、<code>name</code>、<code>version</code>
@@ -1061,6 +1064,7 @@ export default function Console({
                 </a>
               </div>
             </section>
+            </>
           )}
 
           {page === 'updates' && (

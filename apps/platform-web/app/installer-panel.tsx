@@ -1400,11 +1400,9 @@ export default function InstallerPanel({
                             {
                               mcpServers: {
                                 openinfinite: {
-                                  command: 'node',
-                                  args: ['/path/to/ccvv-ailab/scripts/openinfinite-mcp.mjs'],
-                                  env: {
-                                    OPENINFINITE_SERVER: originUrl,
-                                    OPENINFINITE_DEPLOY_TOKEN: freshTok.token,
+                                  url: `${originUrl}/api/mcp`,
+                                  headers: {
+                                    Authorization: `Bearer ${freshTok.token}`,
                                   },
                                 },
                               },
@@ -1416,7 +1414,7 @@ export default function InstallerPanel({
                       return (
                         <>
                           <p>
-                            生成单应用限权发布令牌后，本地 CLI 或 AI Coding Agent（Cursor / Claude Code / Antigravity）可闭环完成打包、自检、在线升级、健康探针与只读脱敏日志排错（严格限定当前应用，禁止静默新增权限）。
+                            单应用限权令牌仅作用于当前应用（支持 CLI 升级、状态探针与只读脱敏日志，严禁静默新增权限）。如需<strong>配一次管理全部应用并一句话新建静态 AI 应用</strong>，请前往左侧「MCP 与开发」签发平台级远程 MCP 密钥。
                           </p>
                           {activeTok && (
                             <small style={{ display: 'block', marginBottom: 8 }}>

@@ -40,7 +40,7 @@ function parseFlags(argv) {
       } else {
         const key = arg.slice(2);
         const next = argv[i + 1];
-        if (['dir', 'name', 'description', 'out', 'docker-image', 'static-dir', 'server', 'token', 'repo', 'timeout', 'lines'].includes(key) && next && !next.startsWith('--')) {
+        if (['dir', 'name', 'description', 'out', 'docker-image', 'static-dir', 'server', 'token', 'repo', 'timeout', 'lines', 'app'].includes(key) && next && !next.startsWith('--')) {
           flags[key] = next;
           i++;
         } else {
@@ -1347,6 +1347,8 @@ export async function verifyPlugin(zipPathArg, { timeoutMs = 15000, allowHostNat
 /**
  * One-command controlled deploy to a self-hosted AILAB server using a single-app scoped deploy token.
  */
+const isValidDeployBearer = (t) => typeof t === 'string' && (t.startsWith('ailab_dep_') || t.startsWith('oi_mcp_'));
+
 export async function deployPlugin(
   targetArg,
   {
@@ -1361,7 +1363,7 @@ export async function deployPlugin(
   } = {}
 ) {
   if (!server || !/^https?:\/\//.test(server)) fail('AILAB_DEPLOY_SERVER_REQUIRED');
-  if (!token || !token.startsWith('ailab_dep_')) fail('AILAB_DEPLOY_TOKEN_REQUIRED');
+  if (!isValidDeployBearer(token)) fail('AILAB_DEPLOY_TOKEN_REQUIRED');
   const origin = server.replace(/\/+$/, '');
   const targetPath = resolve(targetArg || '.');
   const st = await lstat(targetPath);
@@ -1433,7 +1435,7 @@ export async function deployPlugin(
   while (Date.now() < pollDeadline) {
     if (['SUCCEEDED', 'FAILED', 'CANCELLED', 'NEEDS_ATTENTION'].includes(finalJob?.status)) break;
     await new Promise((r) => setTimeout(r, 2000));
-    const pollRes = await fetchImpl(`${origin}/api/installer`, { headers: authHeader });
+    const pollRes = await fetchImpl(`${origin}/api/installer?appId=${encodeURIComponent(appId)}`, { headers: authHeader });
     if (pollRes.ok) {
       const pollJson = await pollRes.json();
       if (pollJson?.job?.id === uploadId) finalJob = pollJson.job;
@@ -1450,13 +1452,14 @@ export async function deployPlugin(
  * Inspect live status, recent deployment jobs, and optional live HTTP probe
  * for the single application bound to a scoped deploy token (`ailab_dep_*`).
  */
-export async function statusPlugin({ server, token, probe = true, fetchImpl = fetch } = {}) {
+export async function statusPlugin({ server, token, appId, probe = true, fetchImpl = fetch } = {}) {
   if (!server || !/^https?:\/\//.test(server)) fail('AILAB_DEPLOY_SERVER_REQUIRED');
-  if (!token || !token.startsWith('ailab_dep_')) fail('AILAB_DEPLOY_TOKEN_REQUIRED');
+  if (!isValidDeployBearer(token)) fail('AILAB_DEPLOY_TOKEN_REQUIRED');
   const origin = server.replace(/\/+$/, '');
   const authHeader = { Authorization: `Bearer ${token}` };
+  const qs = appId ? `?appId=${encodeURIComponent(appId)}` : '';
 
-  const res = await fetchImpl(`${origin}/api/installer`, { headers: authHeader });
+  const res = await fetchImpl(`${origin}/api/installer${qs}`, { headers: authHeader });
   const data = await res.json().catch(() => null);
   if (!res.ok) fail(`AILAB_STATUS_FAILED: ${data?.error || res.status}`);
 
@@ -1490,9 +1493,9 @@ export async function statusPlugin({ server, token, probe = true, fetchImpl = fe
  * Trigger and fetch read-only redacted container diagnostics and logs
  * for the single application bound to a scoped deploy token (`ailab_dep_*`).
  */
-export async function logsPlugin({ server, token, lines = 120, waitMs = 15000, pollIntervalMs = 1500, fetchImpl = fetch } = {}) {
+export async function logsPlugin({ server, token, appId, lines = 120, waitMs = 15000, pollIntervalMs = 1500, fetchImpl = fetch } = {}) {
   if (!server || !/^https?:\/\//.test(server)) fail('AILAB_DEPLOY_SERVER_REQUIRED');
-  if (!token || !token.startsWith('ailab_dep_')) fail('AILAB_DEPLOY_TOKEN_REQUIRED');
+  if (!isValidDeployBearer(token)) fail('AILAB_DEPLOY_TOKEN_REQUIRED');
   const origin = server.replace(/\/+$/, '');
   const authHeader = { Authorization: `Bearer ${token}` };
   const maxLines = Math.min(Math.max(Number.parseInt(String(lines || 120), 10) || 120, 1), 400);
@@ -1500,17 +1503,19 @@ export async function logsPlugin({ server, token, lines = 120, waitMs = 15000, p
   const reqRes = await fetchImpl(`${origin}/api/installer`, {
     method: 'POST',
     headers: { ...authHeader, 'x-installer-action': 'diagnostics', 'content-type': 'application/json' },
-    body: JSON.stringify({}),
+    body: JSON.stringify(appId ? { appId } : {}),
   });
   const reqBody = await reqRes.json().catch(() => null);
   if (!reqRes.ok) fail(`AILAB_LOGS_REQUEST_FAILED: ${reqBody?.error || reqRes.status}`);
 
   const requestedAtMs = Date.parse(reqBody?.requestedAt || '') || Date.now();
+  const resolvedAppId = reqBody?.appId || appId || '';
+  const qs = (appId || token.startsWith('oi_mcp_')) && resolvedAppId ? `?appId=${encodeURIComponent(resolvedAppId)}` : '';
   const deadline = Date.now() + Math.max(1000, waitMs);
   let latest = null;
 
   while (Date.now() <= deadline) {
-    const pollRes = await fetchImpl(`${origin}/api/installer`, { headers: authHeader });
+    const pollRes = await fetchImpl(`${origin}/api/installer${qs}`, { headers: authHeader });
     if (pollRes.ok) {
       const pollJson = await pollRes.json().catch(() => null);
       if (pollJson?.diagnostics) {
@@ -1664,9 +1669,12 @@ async function main() {
   if (command === 'status') {
     const server = typeof flags.server === 'string' ? flags.server : (process.env.OPENINFINITE_SERVER || process.env.AILAB_SERVER);
     const token = typeof flags.token === 'string' ? flags.token : (process.env.OPENINFINITE_DEPLOY_TOKEN || process.env.AILAB_DEPLOY_TOKEN);
+    const appArg = typeof flags.app === 'string' ? flags.app.trim() : '';
+    const appId = appArg ? (appArg.includes('.') ? appArg : `app.ailab.${appArg}`) : undefined;
     const result = await statusPlugin({
       server,
       token,
+      appId,
       probe: !flags['no-probe'],
     });
     process.stdout.write(JSON.stringify(result, null, 2) + '\n');
@@ -1676,9 +1684,12 @@ async function main() {
   if (command === 'logs') {
     const server = typeof flags.server === 'string' ? flags.server : (process.env.OPENINFINITE_SERVER || process.env.AILAB_SERVER);
     const token = typeof flags.token === 'string' ? flags.token : (process.env.OPENINFINITE_DEPLOY_TOKEN || process.env.AILAB_DEPLOY_TOKEN);
+    const appArg = typeof flags.app === 'string' ? flags.app.trim() : '';
+    const appId = appArg ? (appArg.includes('.') ? appArg : `app.ailab.${appArg}`) : undefined;
     const result = await logsPlugin({
       server,
       token,
+      appId,
       lines: typeof flags.lines === 'string' ? Number.parseInt(flags.lines, 10) || 120 : 120,
       waitMs: typeof flags.timeout === 'string' ? Number.parseInt(flags.timeout, 10) || 15000 : 15000,
     });
