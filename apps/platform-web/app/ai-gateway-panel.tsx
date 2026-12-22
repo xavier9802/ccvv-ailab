@@ -23,6 +23,8 @@ type AliasTarget = {
 type ClientRow = {
   appId: string;
   appName: string;
+  appKind?: string;
+  mode?: 'browser' | 'container';
   appStatus: string;
   enabled: boolean;
   dailyRequestLimit: number | null;
@@ -472,6 +474,11 @@ export default function AiGatewayPanel() {
                   <tr key={c.appId}>
                     <td>
                       <b>{c.appName}</b>
+                      {c.mode === 'browser' && (
+                        <span className="pill" style={{ marginLeft: 6 }}>
+                          零内存静态 · 会话代理
+                        </span>
+                      )}
                       <small style={{ display: 'block' }}>{c.appId}</small>
                     </td>
                     <td>
@@ -494,17 +501,19 @@ export default function AiGatewayPanel() {
                         >
                           {c.enabled ? '熔断' : '恢复'}
                         </button>
-                        <button
-                          className="secondary"
-                          disabled={busy || data.rotatePendingAppId === c.appId}
-                          onClick={() => {
-                            if (confirm(`轮换「${c.appName}」的 AI 网关令牌？将更新容器只读凭据文件。`)) {
-                              void post({ action: 'rotate-client', appId: c.appId }, '已提交令牌轮换任务');
-                            }
-                          }}
-                        >
-                          {data.rotatePendingAppId === c.appId ? '轮换中…' : '轮换令牌'}
-                        </button>
+                        {c.mode !== 'browser' && (
+                          <button
+                            className="secondary"
+                            disabled={busy || data.rotatePendingAppId === c.appId}
+                            onClick={() => {
+                              if (confirm(`轮换「${c.appName}」的 AI 网关令牌？将更新容器只读凭据文件。`)) {
+                                void post({ action: 'rotate-client', appId: c.appId }, '已提交令牌轮换任务');
+                              }
+                            }}
+                          >
+                            {data.rotatePendingAppId === c.appId ? '轮换中…' : '轮换令牌'}
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>

@@ -1,9 +1,9 @@
 ---
 name: ailab-app-builder
-description: Build, modify, test, verify, deploy, and package Next.js plugin applications for CCVV AILAB V1.0.2 (ABI 1.0.x) using Plugin ZIP 2.0 (ailab.json) and scripts/ailab.mjs. Use whenever the user describes an app idea, asks to create a new AILAB app/plugin, or wants to update and package an existing AILAB app on macOS, Windows, or Linux.
+description: Build, modify, test, verify, deploy, and package Next.js standalone or zero-memory static AI plugin applications for OpenInfinite / CCVV AILAB V1.2.0 (Plugin ZIP 2.0) using ailab.json and scripts/ailab.mjs. Use whenever the user describes an app idea, asks to create a new OpenInfinite/AILAB app/plugin, or wants to update and package an existing app on macOS, Windows, or Linux.
 ---
 
-# AILAB App Builder Skill — V1.0.2 (Plugin ZIP 2.0 / ABI 1.0.x)
+# OpenInfinite / AILAB App Builder Skill — V1.2.0 (Plugin ZIP 2.0)
 
 ## Goal
 
@@ -36,11 +36,22 @@ When building or updating a standard AILAB V1.0.x plugin, **DO NOT**:
 
 ---
 
-## V1.0.2 baseline
+## V1.2.0 baseline (Dual-Engine: Native Next.js + Zero-Memory Static AI)
 
-- Manifest accepts ABI `1.0.x` plus `0.8.x` and `0.9.x`; omission is valid. Declared memory: 128–2048 MiB; CPU: 0.1–4.0; actual admission depends on host profile (`NP_HOST_PROFILE`) and live capacity.
+- **Two runtime engines** under Plugin ZIP 2.0 (`ailab.json`, accepts ABI `0.8.x`–`1.2.x`):
+  1. **Zero-Memory Static / SPA (`runtime: "static"`) — recommended for lightweight personal/team AI tools**:
+     - Runs on the host's shared `installer-static` Nginx (`0 MiB` incremental RAM per app). Optional `spa: true` enables zero-config HTTP 200 SPA fallback routing.
+     - Scaffold with `node scripts/ailab.mjs init <slug> --static [--spa] [--with-ai] [--with-data] [--with-files] [--with-pwa]`.
+     - Load `<script src="/sdk/openinfinite.js"></script>` and use `const oi = OpenInfinite.createClient()` for:
+       - `oi.auth.me()` (`/api/app-sdk/me`) — same-origin logged-in user identity
+       - `oi.ai.chat()` / `oi.ai.stream()` / `oi.ai.models()` / `oi.ai.embeddings()` (`/api/ai/browser/v1/*`, requires `capabilities.ai: true`; upstream LLM keys never reach the browser)
+       - `oi.db.collection(name)` (`/api/app-sdk/data/*`, requires `capabilities.appData: true`; strict `(appId, userId)` isolated JSON docs)
+       - `oi.files.list/upload/url/remove` (`/api/app-sdk/files/*`, requires `capabilities.appFiles: true`; sandboxed per-user files)
+     - Pack with `node scripts/ailab.mjs pack .` (auto-detects `dist/` / `out/` / `build/` or packs root static files) and verify with `node scripts/ailab.mjs verify dist/<slug>-<ver>.zip`.
+  2. **Native Next.js 16 Standalone (`runtime: "node22"`, default) — for stateful PostgreSQL / custom server apps**:
+     - Declared memory: 128–2048 MiB; CPU: 0.1–4.0; actual admission depends on host profile (`NP_HOST_PROFILE`) and live `/proc/meminfo` `MemAvailable` guardrails.
 - Fresh servers deployed via `sudo bash infra/selfhost/scripts/ailab-host.sh init` automatically verify & bind the official `ailab-node22-v1` runtime digest (`ghcr.io/xavier9802/ailab-node22-v1`) and enable Plugin ZIP 2.0 + Updater out of the box.
-- Use the app-scoped deploy token via `AILAB_DEPLOY_TOKEN` (HTTPS), not a platform administrator credential. Local verification does not replace production capability and health acceptance.
+- Use the app-scoped deploy token via `OPENINFINITE_DEPLOY_TOKEN` / `AILAB_DEPLOY_TOKEN` (HTTPS), not a platform administrator credential. For closed-loop coding, connect `scripts/openinfinite-mcp.mjs` (stdio MCP server exposing `openinfinite_init`, `openinfinite_pack`, `openinfinite_verify`, `openinfinite_deploy`, `openinfinite_status`, `openinfinite_logs`) or use `node scripts/ailab.mjs status` / `logs` to inspect live probe results and redacted container logs and self-heal errors. Local verification does not replace production capability and health acceptance.
 
 ## Workflow (5 Steps)
 

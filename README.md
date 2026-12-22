@@ -2,13 +2,25 @@
 
 **AI Native Application Platform · 面向 Next.js 的轻量级自托管应用基础设施（CCVV 出品，原工程代号 CCVV AILAB）**
 
-![Version](https://img.shields.io/badge/version-V1.0.4-2563eb) ![Runtime](https://img.shields.io/badge/runtime-Node.js%2022-43853d) ![Delivery](https://img.shields.io/badge/app%20delivery-Plugin%20ZIP%202.0-64748b)
+![Version](https://img.shields.io/badge/version-V1.2.0-2563eb) ![Runtime](https://img.shields.io/badge/runtime-Node.js%2022%20%2B%20Static%200MB-43853d) ![Delivery](https://img.shields.io/badge/app%20delivery-Plugin%20ZIP%202.0-64748b)
 
-OpenInfinite 将独立开发的 Next.js 应用集中到统一门户、独立应用中心与管理后台，提供标准插件包、受控运行环境、统一 AI 网关、统一身份认证、新服务器一键装机及 SLSA 验签在线更新能力。面向个人开发者、团队与 AI Coding Agent，支持自托管部署。
+OpenInfinite 将独立开发的 Next.js 全栈应用与零内存静态 AI 应用集中到统一门户、独立应用中心与管理后台，提供标准插件包、受控运行环境、统一 AI 网关、轻 BaaS（身份/轻数据/轻文件）、统一身份认证、新服务器一键装机及 SLSA 验签在线更新能力。面向个人开发者、团队与 AI Coding Agent，支持自托管部署。
 
-**当前源码版本：V1.0.4 · Plugin ZIP 2.0（ABI 1.0.x）。** 为保证老节点平滑升级与现有工具链兼容，代码仓库、GHCR 镜像与 CLI 保留历史工程名 `ccvv-ailab` / `ailab`。借鉴 Discuz! 插件开发体验：开发者在自己的环境中开发、构建并打包 Next.js 插件，管理员在后台上传 ZIP（或通过单应用发布令牌 `ailab deploy` 一键推送）、确认权限并上线。普通插件无需发行者签名；有状态插件、统一 AI 网关与微信统一登录均在宿主策略允许且管理员确认后免签名直装。
+**当前源码版本：V1.2.0 · Plugin ZIP 2.0（ABI 1.0.x / 1.2.x）。** 为保证老节点平滑升级与现有工具链兼容，代码仓库、GHCR 镜像与 CLI 保留历史工程名 `ccvv-ailab` / `ailab`。借鉴 Discuz! 插件开发体验：开发者在自己的环境中开发、构建并打包 Next.js 全栈插件或零内存静态 AI 插件，管理员在后台上传 ZIP（或通过单应用发布令牌 `ailab deploy` 一键推送）、确认权限并上线。
 
 [新服务器一键部署](infra/selfhost/README.md) · [专业开发规范](docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md) · [Plugin ZIP 2.0 契约](docs/PLUGIN-ZIP-2.0.md) · [快速开发指南](apps/platform-web/public/developer/app-zip-guide.md) · [App Builder Skill](.agents/skills/ailab-app-builder/SKILL.md) · [开发者入口](apps/platform-web/public/developer/guide.md) · [更新日志](CHANGELOG.md)
+
+## V1.2.0 更新内容
+
+- **零内存轻量 AI 插件（`runtime: "static"` + `spa: true`）**：Plugin ZIP 2.0 新增静态/SPA 运行时，由平台共享 `installer-static` Nginx 直接托管，**单个应用增量常驻内存为 0 MiB**（不占 2C2G 容器内存预算）；声明 `spa: true` 时由 Traefik 自动生成双层无刷新回退路由，老宿主机一键升级后免改 `nginx.conf` 即刻生效。
+- **同域浏览器 AI 网关（`/api/ai/browser/v1/*`）**：静态与前端插件声明 `capabilities.ai: true` 后，通过同域登录会话（`np_session` + `Origin` 校验 + `X-OpenInfinite-App` 权限校验）直接调用统一模型别名、主备降级与 SSE 流式对话，真实上游 API Key 永不进入前端。
+- **OpenInfinite 轻 BaaS 4 件套（`/api/app-sdk/*` + `/sdk/openinfinite.js`）**：为静态与全栈插件内置统一身份（`/api/app-sdk/me`）、按 `(appId, userId)` 强隔离的云端轻文档库（`/api/app-sdk/data`）与沙箱轻文件存储（`/api/app-sdk/files`，强制 `CSP: sandbox` + `nosniff`），搭配零依赖 `/sdk/openinfinite.js` 与 `ailab init --static --with-ai --with-data --with-files` 脚手架。
+- **Agent 闭环部署 MCP（`scripts/openinfinite-mcp.mjs`）与单应用只读观测 API**：为单应用限权发布令牌（`ailab_dep_*`）补齐严格单应用隔离的实时状态、HTTP 健康/就绪探针（`probe`）与脱敏容器日志（`diagnostics`），同时阻止令牌静默扩权（`DEPLOY_TOKEN_CAPABILITY_ESCALATION_BLOCKED`）；内置零依赖标准 stdio MCP Server（暴露 `init / pack / verify / deploy / status / logs` 6 个闭环工具）与 CLI `ailab status` / `ailab logs`，管理后台一键生成 Cursor / Claude Code / Antigravity MCP 配置片段。
+
+## V1.1.0 / V1.1.1 / V1.1.2 更新内容
+
+- **独立加密密钥环与 AI 网关韧性（V1.1.2）**：引入 `NP_DATA_ENCRYPTION_KEY`（与登录会话密钥解耦）和 `v2:<kid>` 密钥指纹密文，支持零停机一键重加密迁移、启动密文健康检查与备用服务商自动故障切换。
+- **2C2G 无上限应用数、软超卖内存治理与登录门禁（V1.1.0 / V1.1.1）**：取消默认容器数量硬上限，改由 `MemAvailable` 硬红线 + 软超卖上限 + `--oom-score-adj 300` + V8 堆限制与冷备安装治理；新增应用级登录门禁（`public / authenticated / granted / admin`）与零闪烁 `/admin` SSR 鉴权。
 
 ## V1.0.4 更新内容
 

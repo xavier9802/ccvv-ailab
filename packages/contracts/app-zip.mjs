@@ -18,7 +18,9 @@ import { storageSchema } from './app-storage.mjs';
 import { databaseSchema } from './app-db-schema.mjs';
 
 export const APP_ZIP_MAX_PACKAGE = 200 * 1024 ** 2;
+export const APP_ZIP_MAX_STATIC_PACKAGE = 50 * 1024 ** 2;
 export const APP_ZIP_MAX_RAW = 384 * 1024 ** 2;
+export const APP_ZIP_MAX_STATIC_RAW = 128 * 1024 ** 2;
 export const APP_ZIP_MAX_FILES = 12000;
 export const APP_ZIP_MAX_FILE = 96 * 1024 ** 2;
 
@@ -326,6 +328,9 @@ export function normalizePluginManifest(m, { detectedEntrypoint } = {}) {
     'storage',
     'auth',
     'ai',
+    'appData',
+    'appFiles',
+    'spa',
     'adminPath',
     'icon',
   ];
@@ -358,17 +363,33 @@ export function normalizePluginManifest(m, { detectedEntrypoint } = {}) {
   if (m.basePath !== undefined && m.basePath !== basePath) {
     fail('APP_ZIP_MANIFEST_INVALID');
   }
-  if (m.kind !== undefined && m.kind !== 'native') {
+  if (m.kind !== undefined && !['native', 'static'].includes(m.kind)) {
     fail('APP_ZIP_MANIFEST_INVALID');
   }
-  if (m.platform !== undefined && !['0.8.x', '0.9.x', '1.0.x', '1.1.x'].includes(m.platform)) {
+  if (m.platform !== undefined && !['0.8.x', '0.9.x', '1.0.x', '1.1.x', '1.2.x'].includes(m.platform)) {
     fail('APP_ZIP_MANIFEST_INVALID');
   }
-  if (m.runtime !== undefined && !['node22', 'ailab-node22-v1'].includes(m.runtime)) {
+  if (m.runtime !== undefined && !['node22', 'ailab-node22-v1', 'static'].includes(m.runtime)) {
     fail('APP_ZIP_MANIFEST_INVALID');
   }
+  if (
+    (m.kind === 'static' && m.runtime !== undefined && m.runtime !== 'static') ||
+    (m.kind === 'native' && m.runtime === 'static')
+  ) {
+    fail('APP_ZIP_MANIFEST_INVALID');
+  }
+  const isStatic = m.kind === 'static' || m.runtime === 'static';
+  if (m.spa !== undefined && typeof m.spa !== 'boolean') {
+    fail('APP_ZIP_MANIFEST_INVALID');
+  }
+  if (m.spa === true && !isStatic) {
+    fail('APP_ZIP_MANIFEST_INVALID');
+  }
+  const spa = isStatic && m.spa === true;
+
   if (m.runtimeDigest !== undefined) {
     if (
+      isStatic ||
       typeof m.runtimeDigest !== 'string' ||
       !HEX.test(m.runtimeDigest) ||
       /^0{64}$/.test(m.runtimeDigest)
@@ -376,23 +397,31 @@ export function normalizePluginManifest(m, { detectedEntrypoint } = {}) {
       fail('APP_ZIP_MANIFEST_INVALID');
     }
   }
-  if (m.arch !== undefined && m.arch !== 'linux/amd64') {
+  if (m.arch !== undefined && (isStatic || m.arch !== 'linux/amd64')) {
     fail('APP_ZIP_MANIFEST_INVALID');
   }
 
-  const memoryMiB = m.memoryMiB === undefined ? 256 : m.memoryMiB;
-  if (!Number.isInteger(memoryMiB) || memoryMiB < 128 || memoryMiB > 2048) {
-    fail('APP_ZIP_MANIFEST_INVALID');
-  }
-  const cpu = m.cpu === undefined ? 0.25 : m.cpu;
-  if (typeof cpu !== 'number' || !Number.isFinite(cpu) || cpu < 0.1 || cpu > 4.0) {
-    fail('APP_ZIP_MANIFEST_INVALID');
-  }
-
-  const rawEntry = m.entrypoint ?? detectedEntrypoint ?? 'server.js';
-  const entry = nativeLayout(rawEntry).entrypoint;
-  if (m.entrypoint !== undefined && entry !== m.entrypoint) {
-    fail('APP_ZIP_ENTRYPOINT_INVALID');
+  let memoryMiB = 0;
+  let cpu = 0;
+  let entry;
+  if (isStatic) {
+    if (m.memoryMiB !== undefined && m.memoryMiB !== 0) fail('APP_ZIP_MANIFEST_INVALID');
+    if (m.cpu !== undefined && m.cpu !== 0) fail('APP_ZIP_MANIFEST_INVALID');
+    if (m.entrypoint !== undefined) fail('APP_ZIP_MANIFEST_INVALID');
+  } else {
+    memoryMiB = m.memoryMiB === undefined ? 256 : m.memoryMiB;
+    if (!Number.isInteger(memoryMiB) || memoryMiB < 128 || memoryMiB > 2048) {
+      fail('APP_ZIP_MANIFEST_INVALID');
+    }
+    cpu = m.cpu === undefined ? 0.25 : m.cpu;
+    if (typeof cpu !== 'number' || !Number.isFinite(cpu) || cpu < 0.1 || cpu > 4.0) {
+      fail('APP_ZIP_MANIFEST_INVALID');
+    }
+    const rawEntry = m.entrypoint ?? detectedEntrypoint ?? 'server.js';
+    entry = nativeLayout(rawEntry).entrypoint;
+    if (m.entrypoint !== undefined && entry !== m.entrypoint) {
+      fail('APP_ZIP_ENTRYPOINT_INVALID');
+    }
   }
 
   let adminPath;
@@ -417,11 +446,14 @@ export function normalizePluginManifest(m, { detectedEntrypoint } = {}) {
     }
   }
 
-  // Configuration: accept either `config` or `configuration`, not both
+  // Configuration: accept either `config` or `configuration`, not both (native only)
   if (m.config !== undefined && m.configuration !== undefined) {
     fail('APP_ZIP_MANIFEST_INVALID');
   }
   const rawConfig = m.config ?? m.configuration;
+  if (isStatic && rawConfig !== undefined) {
+    fail('APP_ZIP_MANIFEST_INVALID');
+  }
   let configuration;
   let configMeta;
   if (rawConfig !== undefined) {
@@ -430,12 +462,12 @@ export function normalizePluginManifest(m, { detectedEntrypoint } = {}) {
     configMeta = parsedConfig.configMeta;
   }
 
-  // Capabilities: allow nested `capabilities` or top-level `database`/`storage`/`dbSchema`
+  // Capabilities: allow nested `capabilities` or top-level flags
   const caps = m.capabilities ?? {};
   if (caps !== undefined && (typeof caps !== 'object' || Array.isArray(caps) || caps === null)) {
     fail('APP_ZIP_MANIFEST_INVALID');
   }
-  const allowedCapKeys = ['database', 'databaseDataVersion', 'storage', 'dbSchema', 'auth', 'ai'];
+  const allowedCapKeys = ['database', 'databaseDataVersion', 'storage', 'dbSchema', 'auth', 'ai', 'appData', 'appFiles'];
   if (Object.keys(caps).some((k) => !allowedCapKeys.includes(k))) {
     fail('APP_ZIP_MANIFEST_INVALID');
   }
@@ -445,7 +477,9 @@ export function normalizePluginManifest(m, { detectedEntrypoint } = {}) {
     (caps.storage !== undefined && m.storage !== undefined) ||
     (caps.dbSchema !== undefined && m.dbSchema !== undefined) ||
     (caps.auth !== undefined && m.auth !== undefined) ||
-    (caps.ai !== undefined && m.ai !== undefined)
+    (caps.ai !== undefined && m.ai !== undefined) ||
+    (caps.appData !== undefined && m.appData !== undefined) ||
+    (caps.appFiles !== undefined && m.appFiles !== undefined)
   ) {
     fail('APP_ZIP_MANIFEST_INVALID');
   }
@@ -462,12 +496,27 @@ export function normalizePluginManifest(m, { detectedEntrypoint } = {}) {
   }
   const ai = rawAi === true;
 
+  const rawAppData = caps.appData ?? m.appData;
+  if (rawAppData !== undefined && typeof rawAppData !== 'boolean') {
+    fail('APP_ZIP_MANIFEST_INVALID');
+  }
+  const appData = rawAppData === true;
+
+  const rawAppFiles = caps.appFiles ?? m.appFiles;
+  if (rawAppFiles !== undefined && typeof rawAppFiles !== 'boolean') {
+    fail('APP_ZIP_MANIFEST_INVALID');
+  }
+  const appFiles = rawAppFiles === true;
+
   const storage = normalizeStorageInput(caps.storage ?? m.storage);
   const { database, dbSchema, dbDataVersion } = normalizeDatabaseInput(
     caps.database ?? m.database,
     caps.dbSchema ?? m.dbSchema,
     caps.databaseDataVersion ?? m.databaseDataVersion
   );
+  if (isStatic && (database || storage)) {
+    fail('APP_ZIP_MANIFEST_INVALID');
+  }
 
   const isStateless = !database && !storage;
   if (m.stateless !== undefined && m.stateless !== isStateless) {
@@ -490,34 +539,60 @@ export function normalizePluginManifest(m, { detectedEntrypoint } = {}) {
     pwa = pwaProfile(m.pwa, basePath);
   }
 
-  const normalized = {
-    format: 2,
-    id,
-    slug: m.slug,
-    version: m.version,
-    name: m.name.trim(),
-    description,
-    kind: 'native',
-    basePath,
-    platform: '0.8.x',
-    runtime: 'ailab-node22-v1',
-    ...(m.runtimeDigest ? { runtimeDigest: m.runtimeDigest } : {}),
-    entrypoint: entry,
-    arch: 'linux/amd64',
-    memoryMiB,
-    cpu,
-    stateless: isStateless,
-    ...(pwa ? { pwa } : {}),
-    ...(configuration ? { configuration } : {}),
-    ...(storage ? { storage } : {}),
-    ...(database ? { database } : {}),
-    ...(dbDataVersion ? { dbDataVersion } : {}),
-    ...(dbSchema ? { dbSchema } : {}),
-    ...(auth ? { auth: true } : {}),
-    ...(ai ? { ai: true } : {}),
-    ...(adminPath ? { adminPath } : {}),
-    ...(icon ? { icon } : {}),
-  };
+  const normalized = isStatic
+    ? {
+        format: 2,
+        id,
+        slug: m.slug,
+        version: m.version,
+        name: m.name.trim(),
+        description,
+        kind: 'static',
+        basePath,
+        platform: '1.2.x',
+        runtime: 'static',
+        memoryMiB: 0,
+        cpu: 0,
+        stateless: true,
+        ...(spa ? { spa: true } : {}),
+        ...(pwa ? { pwa } : {}),
+        ...(auth ? { auth: true } : {}),
+        ...(ai ? { ai: true } : {}),
+        ...(appData ? { appData: true } : {}),
+        ...(appFiles ? { appFiles: true } : {}),
+        ...(adminPath ? { adminPath } : {}),
+        ...(icon ? { icon } : {}),
+      }
+    : {
+        format: 2,
+        id,
+        slug: m.slug,
+        version: m.version,
+        name: m.name.trim(),
+        description,
+        kind: 'native',
+        basePath,
+        platform: '0.8.x',
+        runtime: 'ailab-node22-v1',
+        ...(m.runtimeDigest ? { runtimeDigest: m.runtimeDigest } : {}),
+        entrypoint: entry,
+        arch: 'linux/amd64',
+        memoryMiB,
+        cpu,
+        stateless: isStateless,
+        ...(pwa ? { pwa } : {}),
+        ...(configuration ? { configuration } : {}),
+        ...(storage ? { storage } : {}),
+        ...(database ? { database } : {}),
+        ...(dbDataVersion ? { dbDataVersion } : {}),
+        ...(dbSchema ? { dbSchema } : {}),
+        ...(auth ? { auth: true } : {}),
+        ...(ai ? { ai: true } : {}),
+        ...(appData ? { appData: true } : {}),
+        ...(appFiles ? { appFiles: true } : {}),
+        ...(adminPath ? { adminPath } : {}),
+        ...(icon ? { icon } : {}),
+      };
 
   return { manifest: normalized, formatVersion: 2, configMeta, pwaMode };
 }
@@ -781,8 +856,9 @@ export async function inspectAppZip(path) {
       }
       ({ manifest, formatVersion, configMeta } = validateLegacyV1Manifest(parsedRaw));
     } else {
+      const isStaticRaw = parsedRaw?.kind === 'static' || parsedRaw?.runtime === 'static';
       const detectedEntrypoint =
-        parsedRaw.entrypoint === undefined ? detectEntrypoint([...byName.keys()]) : undefined;
+        !isStaticRaw && parsedRaw.entrypoint === undefined ? detectEntrypoint([...byName.keys()]) : undefined;
       ({ manifest, formatVersion, configMeta, pwaMode } = normalizePluginManifest(parsedRaw, {
         detectedEntrypoint,
       }));
@@ -804,35 +880,48 @@ export async function inspectAppZip(path) {
       validateSpdxDocument(sbom);
     }
 
-    // Next.js standalone verification
-    const layout = nativeLayout(manifest.entrypoint);
-    const rootPrefix = layout.root ? layout.root + '/' : '';
-    const requiredCore = [
-      'payload/' + manifest.entrypoint,
-      'payload/' + rootPrefix + '.next/BUILD_ID',
-      'payload/' + rootPrefix + 'node_modules/next/package.json',
-    ];
-    for (const reqFile of requiredCore) {
-      if (!byName.has(reqFile)) fail('APP_ZIP_NEXT_STANDALONE_INCOMPLETE');
-    }
-    if (![...byName.keys()].some((n) => n.startsWith('payload/' + rootPrefix + '.next/static/'))) {
-      fail('APP_ZIP_NEXT_STATIC_MISSING');
+    let webManifestPath;
+    let swPath;
+    let iconRoot;
+
+    if (manifest.kind === 'static') {
+      if (st.size > APP_ZIP_MAX_STATIC_PACKAGE) fail('APP_ZIP_SIZE');
+      if (!byName.has('payload/index.html')) fail('APP_ZIP_STATIC_INDEX_MISSING');
+      if (byName.has('payload/ailab-health.json')) fail('APP_ZIP_RESERVED_HEALTH_FILE');
+      webManifestPath = 'payload/manifest.webmanifest';
+      swPath = 'payload/sw.js';
+      iconRoot = 'payload/';
+    } else {
+      // Next.js standalone verification
+      const layout = nativeLayout(manifest.entrypoint);
+      const rootPrefix = layout.root ? layout.root + '/' : '';
+      const requiredCore = [
+        'payload/' + manifest.entrypoint,
+        'payload/' + rootPrefix + '.next/BUILD_ID',
+        'payload/' + rootPrefix + 'node_modules/next/package.json',
+      ];
+      for (const reqFile of requiredCore) {
+        if (!byName.has(reqFile)) fail('APP_ZIP_NEXT_STANDALONE_INCOMPLETE');
+      }
+      if (![...byName.keys()].some((n) => n.startsWith('payload/' + rootPrefix + '.next/static/'))) {
+        fail('APP_ZIP_NEXT_STATIC_MISSING');
+      }
+      webManifestPath = 'payload/' + rootPrefix + 'public/manifest.webmanifest';
+      swPath = 'payload/' + rootPrefix + 'public/sw.js';
+      iconRoot = 'payload/' + rootPrefix + 'public/';
     }
 
     // PWA verification: mandatory in v1, optional / auto-detected in v2
-    const webManifestPath = 'payload/' + rootPrefix + 'public/manifest.webmanifest';
-    const swPath = 'payload/' + rootPrefix + 'public/sw.js';
     const hasPwaFiles = byName.has(webManifestPath) && byName.has(swPath);
     const shouldValidatePwa =
       formatVersion === 1 || pwaMode === 'required' || (pwaMode === 'auto' && hasPwaFiles);
 
     if (shouldValidatePwa) {
       if (!byName.has(webManifestPath) || !byName.has(swPath)) {
-        fail('APP_ZIP_NEXT_STANDALONE_INCOMPLETE');
+        fail(manifest.kind === 'static' ? 'APP_ZIP_STATIC_PWA_INCOMPLETE' : 'APP_ZIP_NEXT_STANDALONE_INCOMPLETE');
       }
       const web = JSON.parse((await readEntryBuffer(path, byName.get(webManifestPath), 65536)).toString('utf8'));
       validateWebManifest(web, manifest.basePath, 'https://ailab.invalid');
-      const iconRoot = 'payload/' + rootPrefix + 'public/';
       for (const icon of web.icons) {
         const u = new URL(icon.src, 'https://ailab.invalid' + manifest.basePath + '/manifest.webmanifest');
         const iconEntry = iconRoot + decodeURIComponent(u.pathname.slice((manifest.basePath + '/').length));
@@ -853,7 +942,9 @@ export async function inspectAppZip(path) {
     }
 
     const total = files.reduce((sum, x) => sum + x.usize, 0);
-    if (total > APP_ZIP_MAX_RAW) fail('APP_ZIP_RAW_LIMIT');
+    if (total > (manifest.kind === 'static' ? APP_ZIP_MAX_STATIC_RAW : APP_ZIP_MAX_RAW)) {
+      fail('APP_ZIP_RAW_LIMIT');
+    }
 
     const manifestDigest = hash(rawManifest);
     const packageDigest = await hashFile(path);
@@ -1061,8 +1152,9 @@ export async function buildAppZip({ stage, manifest, out, format, ignoreJunk = f
   if (isV1) {
     validatedManifest = validateLegacyV1Manifest(manifest).manifest;
   } else {
+    const isStaticManifest = manifest?.kind === 'static' || manifest?.runtime === 'static';
     const detectedEntrypoint =
-      manifest?.entrypoint === undefined ? detectEntrypoint(files.map((x) => x.name)) : undefined;
+      !isStaticManifest && manifest?.entrypoint === undefined ? detectEntrypoint(files.map((x) => x.name)) : undefined;
     // Preserve raw user-friendly fields (e.g. config label/description) after validation
     normalizePluginManifest(manifest, { detectedEntrypoint });
     validatedManifest = manifest;

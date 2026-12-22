@@ -82,8 +82,8 @@ async function readZipEntryFromFile(file, targetNames) {
     const name = decoder.decode(cdBuf.subarray(pos + 46, pos + 46 + nl));
     pos += 46 + nl + el + cl;
 
-    if (name.endsWith('/public/manifest.webmanifest')) hasPwaManifest = true;
-    if (name.endsWith('/public/sw.js')) hasPwaSw = true;
+    if (name.endsWith('/public/manifest.webmanifest') || name === 'payload/manifest.webmanifest') hasPwaManifest = true;
+    if (name.endsWith('/public/sw.js') || name === 'payload/sw.js') hasPwaSw = true;
 
     if (targetNames.includes(name)) {
       found.set(name, { name, method, csize, usize, localOffset });
@@ -201,6 +201,7 @@ export async function inspectUploadPreview(file, cryptoApi = globalThis.crypto) 
           ? { quotaMiB: rawStorage.quotaMiB ?? 256, cache: rawStorage.cache ?? true }
           : null;
 
+    const isStatic = manifest.kind === 'static' || manifest.runtime === 'static';
     return {
       format: 'plugin-zip-v2',
       unsigned: true,
@@ -213,16 +214,20 @@ export async function inspectUploadPreview(file, cryptoApi = globalThis.crypto) 
         name: manifest.name,
         version: manifest.version,
         description: manifest.description || '',
+        kind: isStatic ? 'static' : 'native',
         basePath: manifest.basePath ?? `/apps/${manifest.slug}`,
-        memoryMiB: manifest.memoryMiB ?? 256,
-        cpu: manifest.cpu ?? 0.25,
+        memoryMiB: isStatic ? 0 : (manifest.memoryMiB ?? 256),
+        cpu: isStatic ? 0 : (manifest.cpu ?? 0.25),
       },
       capabilities: {
-        database: hasDatabase,
-        dbMigrations: Array.isArray(rawDbSchema?.migrations) ? rawDbSchema.migrations.length : 0,
-        storage,
+        database: isStatic ? false : hasDatabase,
+        dbMigrations: isStatic ? 0 : (Array.isArray(rawDbSchema?.migrations) ? rawDbSchema.migrations.length : 0),
+        storage: isStatic ? null : storage,
         auth: Boolean(caps.auth ?? manifest.auth),
         ai: Boolean(caps.ai ?? manifest.ai),
+        appData: Boolean(caps.appData ?? manifest.appData),
+        appFiles: Boolean(caps.appFiles ?? manifest.appFiles),
+        spa: Boolean(isStatic && manifest.spa === true),
         pwa: manifest.pwa === false ? false : Boolean(manifest.pwa) || hasPwaFiles,
       },
     };

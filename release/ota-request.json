@@ -1,9 +1,9 @@
 {
-  "version": "1.1.2",
+  "version": "1.2.0",
   "channel": "stable",
   "stage": "stable",
   "worker": true,
-  "notes": "OpenInfinite V1.1.2：彻底根治 AI 网关与微信密钥解密失效问题——新增独立数据加密主密钥（NP_DATA_ENCRYPTION_KEY）与旧密钥无缝回退（*_PREVIOUS）、v2 密文指纹、后台一键迁移重加密与主动密文自检告警；修复 AI 网关解密失败返回笼统 AI_GATEWAY_ERROR 及测试卡片卡在「测试中…」的问题，支持主服务商密文异常时自动降级备用模型。",
+  "notes": "OpenInfinite V1.2.0：推出零内存轻量 AI 插件（Plugin ZIP 2.0 `runtime: \"static\"` + 零配置 Traefik 双层 SPA 回退）、同域浏览器 AI 网关（`/api/ai/browser/v1/*`）、OpenInfinite 轻 BaaS 4 件套（`/api/app-sdk/{me,data,files}` + `/sdk/openinfinite.js`），以及 Agent 闭环部署 MCP（`scripts/openinfinite-mcp.mjs` + 单应用只读 `status/logs/probe` 观测 API 与防静默扩权护栏）。",
   "rollbackCompatible": true,
   "waivers": {},
   "catchupCompatibility": null

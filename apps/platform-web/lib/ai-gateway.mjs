@@ -2,6 +2,7 @@
 // Real upstream LLM API keys are AES-256-GCM encrypted at rest and never exposed to plugins or browsers.
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { actor, fail } from './catalog.mjs';
+import { assertSameOrigin, extractAppRef, findActivePluginApp, userCanAccessApp } from './app-sdk.mjs';
 
 const ALIAS_KEYS = ['default', 'fast', 'strong', 'embedding'];
 const MAX_PROVIDERS = 16;
@@ -282,7 +283,9 @@ export function sanitizeAdminView(state, env = null) {
       const app = state.apps.find((a) => a.id === c.appId);
       return {
         ...c,
+        mode: c.mode || (app?.installer?.kind === 'static' ? 'browser' : 'container'),
         appName: app?.name || c.appId,
+        appKind: app?.installer?.kind || 'native',
         appStatus: app?.managed?.status || 'UNKNOWN',
         todayUsage: byApp[c.appId] ?? { requests: 0, promptTokens: 0, completionTokens: 0, errors: 0 },
       };
@@ -391,6 +394,29 @@ function authenticateAppClient(state, req) {
   if (gw.enabled !== true) fail('AI_GATEWAY_DISABLED', 503);
   if (client.enabled === false) fail('AI_APP_DISABLED', 403);
   return { gw, client, app };
+}
+
+function authenticateBrowserAppClient(state, req, env, { requireOriginHeader = false } = {}) {
+  assertSameOrigin(req, env, { requireOriginHeader });
+  const user = actor(state, sessionToken(req), env);
+  if (!user) fail('AI_LOGIN_REQUIRED', 401);
+  const appRef = extractAppRef(req);
+  const app = findActivePluginApp(state, appRef);
+  if (!app) fail('AI_APP_INACTIVE', 403);
+  if (app.installer?.ai !== true) fail('AI_CAPABILITY_NOT_ENABLED', 403);
+  if (!userCanAccessApp(state, app, user)) fail('APP_ACCESS_DENIED', 403);
+  const gw = ensureState(state);
+  if (gw.enabled !== true) fail('AI_GATEWAY_DISABLED', 503);
+  const existing = gw.clients.find((c) => c.appId === app.id);
+  if (existing && existing.enabled === false) fail('AI_APP_DISABLED', 403);
+  const client = existing ?? {
+    appId: app.id,
+    mode: app.installer.kind === 'static' ? 'browser' : 'container',
+    enabled: true,
+    dailyRequestLimit: null,
+    dailyTokenLimit: null,
+  };
+  return { gw, client, app, user };
 }
 
 export async function aiGatewayHandler(req, store, segments, env = process.env, { fetchImpl = fetch } = {}) {
@@ -567,6 +593,10 @@ export async function aiGatewayHandler(req, store, segments, env = process.env, 
         } else if (input.action === 'rotate-client') {
           const client = gw.clients.find((c) => c.appId === input.appId);
           if (!client) fail('AI_CLIENT_NOT_FOUND', 404);
+          const app = state.apps.find((a) => a.id === client.appId);
+          if (client.mode === 'browser' || app?.installer?.kind === 'static') {
+            fail('AI_BROWSER_CLIENT_NO_TOKEN', 400);
+          }
           state.aiRotateRequest = { id: randomUUID(), appId: client.appId, requestedAt: new Date().toISOString() };
           target = client.appId;
         } else if (input.action === 'reencrypt-secrets') {
@@ -603,11 +633,18 @@ export async function aiGatewayHandler(req, store, segments, env = process.env, 
       return json(out);
     }
 
-    // 2. OpenAI-Compatible Runtime Endpoints (/api/ai/v1/...)
-    if (route === 'v1/models') {
+    // 2. OpenAI-Compatible Runtime Endpoints:
+    //    - Container bearer auth: /api/ai/v1/{models,chat/completions,embeddings}
+    //    - Same-origin browser session auth (for zero-memory static & web plugins): /api/ai/browser/v1/...
+    const isBrowserRoute = route.startsWith('browser/v1/');
+    const runtimeRoute = isBrowserRoute ? route.slice('browser/'.length) : route;
+
+    if (runtimeRoute === 'v1/models') {
       if (req.method !== 'GET') fail('METHOD', 405);
       const state = await store.read();
-      const { gw } = authenticateAppClient(state, req);
+      const { gw } = isBrowserRoute
+        ? authenticateBrowserAppClient(state, req, env, { requireOriginHeader: false })
+        : authenticateAppClient(state, req);
       const ids = new Set(Object.keys(gw.aliases ?? {}));
       for (const p of gw.providers ?? []) {
         if (p.enabled !== false && p.apiKeyEnc) {
@@ -616,14 +653,16 @@ export async function aiGatewayHandler(req, store, segments, env = process.env, 
       }
       return json({
         object: 'list',
-        data: [...ids].map((id) => ({ id, object: 'model', owned_by: 'ccvv-ailab' })),
+        data: [...ids].map((id) => ({ id, object: 'model', owned_by: 'openinfinite' })),
       });
     }
 
-    if (route === 'v1/chat/completions' || route === 'v1/embeddings') {
+    if (runtimeRoute === 'v1/chat/completions' || runtimeRoute === 'v1/embeddings') {
       if (req.method !== 'POST') fail('METHOD', 405);
       const state = await store.read();
-      const { gw, client } = authenticateAppClient(state, req);
+      const { gw, client } = isBrowserRoute
+        ? authenticateBrowserAppClient(state, req, env, { requireOriginHeader: true })
+        : authenticateAppClient(state, req);
       checkBudgets(gw, client);
 
       const payload = await readJsonBody(req);
@@ -631,8 +670,8 @@ export async function aiGatewayHandler(req, store, segments, env = process.env, 
       const candidates = resolveModelCandidates(gw, requestedModel);
       if (!candidates.length) fail('AI_MODEL_UNAVAILABLE', 503);
 
-      const endpointPath = route === 'v1/embeddings' ? '/embeddings' : '/chat/completions';
-      const wantStream = route === 'v1/chat/completions' && payload.stream === true;
+      const endpointPath = runtimeRoute === 'v1/embeddings' ? '/embeddings' : '/chat/completions';
+      const wantStream = runtimeRoute === 'v1/chat/completions' && payload.stream === true;
       let lastStatus = 502;
       let lastErrorText = 'UPSTREAM_FAILED';
       let lastErrorCode = 'AI_UPSTREAM_UNAVAILABLE';
